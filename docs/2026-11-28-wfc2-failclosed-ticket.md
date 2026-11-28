@@ -138,3 +138,76 @@ RED→GREEN 判定单（e2e，八格）+ 审计 PASS + 域机判腿（格 7 钉�
 - **注记 1（已折格 8）**：cli 三连→四连表述删（本波零 AtlasCode 版号无新
   构建账）。
 - 处置留痕毕 → 审计点核候；判词侧审视另线，双门齐才双信号。
+
+## §8 判词侧审视（Atlasweb-F4，2026-11-28 @ 折入版 `e4afb2d`）
+
+> 审视对象 = **审计折入版**（§0/格 2/格 5/格 7/修形 2 随必改 1/2 收窄形 + §7 审计
+> 采记），非出稿版 `13c860d`。八锚活码独立实勘（非转抄 §0）。角色注记：§5「审视
+> 记录」六自决系 Main 出稿期定形决策，判词侧于本节逐条裁定（W-FC-1 工单 §7→§8
+> 撞号修整同法）；§7 尾行「审计点核候」系折入时点陈注，点核 PASS 已随 AtlasCode
+> 排程单 @9ac07ca5（4c06b6ed 折平）落面——时序陈注不阻。
+
+### §8-1 八锚活码实勘（判词侧独立直证）
+
+| 锚 | 实勘 | 对表 |
+|---|---|---|
+| ② parse 零校验 | `launchCli.ts:63-67` `--workspace` 仅 `id=dir` 格拆分入数组，循环内零存在性检查 | = §0 行 1 ✓ |
+| ② 消费后置失败 | `upstream.ts:99-103` runTurn cwd 直传 spawn（缺席目录 → 运行期 ENOENT 后置） | = §0 行 3 fail-closed 定性 ✓ |
+| ② 同族校验先例 | `httpHost.ts:223-228` `--static` statSync + isDirectory + realpathSync throw | = §0 行 2 ✓ |
+| ① replay 侧区分 | `controller.ts:218-221` 429→resourceLimit→paging-walk 在产 | = §0 行 5 ✓ |
+| ① follow 侧零区分 | `controller.ts:264-287` 订阅直落泛 error 态（:19-20/:90-104），同码异义零 source 维度 | = §0 行 6/7 ✓ |
+| ① connectionLost code 面 | `index.ts:199-202` 合成形 `{code:'connectionLost'}` 与引擎错形 code **既有区分**；:275-306 流内 error 帧穿透消费 + :318 终态不重连 | = 必改 1 勘正 ✓（grep 权威 :199-202 采） |
+| ① cursorExpired 先例实址 | `ConversationView.tsx:221-223` connectionLost Retry + `:227-229` cursorExpired 显性 Reload（`data-conn-retry-kind`）——view 层先例在产 | 修形 2 先例形锚 view 层成立（§8-3 注记 2） |
+| 域勘正复证 | AtlasCode 全后缀 `--workspace` 扫描：`src/tui/main.tsx:2872` `server` 子命令同名旗标 → `startServer` = `src/tui/server/server.ts:1` 一行 stub（`(()=>({}))`），config.workspace 零消费 = **stub lane 非活面** | = 自决 1 域勘正核真补强（§8-4 登记） |
+
+### §8-2 裁定（逐点）
+
+1. **格 1/格 2 + 非目标集：采认**。格 2 三分面随必改 1 收窄后语义精确（重心 = 同码
+   异义 follow 流内 resourceLimit ∥ replay 429；connectionLost = code 直通不坍缩）；
+   自决 2（重连 = S1 三态语义变更险面）/自决 3（相对路径独立语义面）弃采理由核
+   成立，⑧ 登记行落面防悬空。
+2. **修形 1 候选 A 采：成立**。补强论据 = `workspaceAuth.ts:15` 文件头合同「零外部
+   依赖；零副作用 at import」——校验置 parse 收敛后（launchCli 本地）不触该合同；
+   候选 B（消费面懒校验）失败面后置违背 fail-closed 定性，弃有据。注记：statSync
+   跟随 symlink——格 1 RED「symlink 指向存在目录合法入」与 A 形（existsSync +
+   isDirectory 双真）自然吻合，零额外分支。
+3. **修形 2 候选 A 采（必改 1 收窄形）：成立**。source 维度仅对同码异义面必要 =
+   最小区分面；双通道可行性直证 = controller replay 侧（:218-221）与 follow 侧
+   （:264-287）为独立消费点，source 标记加于 web-code 消费点即可，web-connection
+   零触碰可达（格 5「零 adapter 变更」自洽）。
+4. **格 3 顺序面：采认**（G3 机制复核成立——:87 检查对空 workspaces 恒触发，dir
+   校验循环空转，先报错面与校验置位无关，机判可行）。
+5. **格 7 机判钉形：采认**（log 区间空 + porcelain 空 + carrier kind/code 枚举
+   diff 逐字——「零触碰」由口头断言升机判钉形，0.1.129 七字段纪律同族）。
+6. **自决 1-6：全部成立**（自决 1 与判词侧独立复证合流；自决 4 版本面 = server+
+   client 双 bundle 变 → 锚 #5 链 + AtlasCode 零版号带不消耗核真；自决 5 ⑦ 改归
+   W-FC-4 与排程单勘正 @62807934 一致；自决 6 构造面主路径 = follow 投影超帽
+   :409/:561 站，措辞随 §8-3 注记 1）。
+7. **§7 审计采记全项采认**：必改 1 与判词侧 :199-202 独立直读一致（非盲采）；
+   必改 2 / 建议 1/2/3 / 注记 1 折入位置逐项核真。
+
+### §8-3 精化注记（2，非阻）
+
+1. **格 4「唯一」措辞不锚**：follow.ts 同码 resourceLimit 产生站 ≥10 处（:293
+   serialization-limit / :360 baseline 超界 / :409+:561 投影超帽 / :433 W-FC-1
+   ledger oversized / :510+:537+:661 record 面 / :585 catch 腿等）——格 4 判据只须
+   「构造出流内 resourceLimit + closed 终态」不须「唯一超帽路径」；判定单落形去
+   「唯一」或改「主构造路径」（:409/:561 投影站即 >16 MiB follow 帽构造实址）。
+2. **cursorExpired 先例行引**：实址 = `ConversationView.tsx:227-229`（view 层显性
+   Reload + `data-conn-retry-kind='cursorExpired'`），connectionLost Retry 同层
+   :221-223；判定单落形引用以 view 层实址为准（controller :296 面为注释非先例）。
+
+### §8-4 登记面（1，非阻）
+
+- **AtlasCode `server --workspace` stub lane 预注记**：`src/tui/main.tsx:2872` 同名
+  旗标现挂一行 stub（server.ts:1），config.workspace 零消费——server lane 实装时
+  波前须补目录校验定性（与修形 1 同形 fail-closed），登记防悬空（onActiveEvict
+  呈批书先例同法）。归 AtlasCode 侧预注记池，不随本波执行、不入格。
+
+### §8-5 判定
+
+**审视 PASS**——八格 + 两修形 + 非目标 + 信号面与活码实勘合流，审计折入收窄语义
+全部成立，六自决闭环，报裁项确无。**双门齐**（审计门关 @e4afb2d/4c06b6ed 点核
+PASS + 本节 PASS）→ **双信号候**：Main 落码 §3 两修形 / e2e 判据 §2 八格（RED
+先行，§8-3 两注记随判定单落形采），先判后版，载体候 AtlasWeb **0.1.4**、AtlasCode
+零版号带不消耗。
