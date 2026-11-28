@@ -91,20 +91,19 @@ interface PairingRollbackAttestation {
 
 const EXPECTED = {
   kind: 'pairing-rollback-attestation',
-  upgradeVersion: '0.1.130',
-  // 0.1.130 = follow baseline 投影限根修 carrier（候选 A 三件同落 8d32182a +
-  // release 70492cb0；双 org published round-trip 双 MATCH——SRI
-  // docs/sri/v0.1.130.md @AtlasCode 1c590aef）：runtime 101,656B 5710d056…
-  // （A1 新常量 + readonlyRuntime follow limits fork 接线 + A2/A3 常量，
-  // +106B）+ execution 291,871B 0fd96bfa…（web/entry 126 模块超集同源
-  // +106B，预注册「恒等」偏离一格按实况报）；
-  // cli.js 锚 18,244,289B 62bbc6cf… **恒等 0.1.129 连续第二版**（web limits
-  // 域不入 cli bundle——Δ 账预估兑现）⇒ 本轮 upgrade/downgrade 锚同值
-  // （cli.js 字节级恒等的直接后果，非抄写错误）。
-  // downgrade 锚 = 0.1.129 cli.js（同值 62bbc6cf…；0.1.128 腿
-  // 45259d7d… 在案 SRI v0.1.129.md 可回溯）。
+  upgradeVersion: '0.1.131',
+  // 0.1.131 = W-FC-1 cursorLedger 行为修 carrier（修形 1 issue 前置拒绝 +
+  // 修形 2 onActiveEvict 接线 @a4552457 + release 40f891cf；双 org published
+  // round-trip 双 MATCH——SRI docs/sri/v0.1.131.md @AtlasCode 582a0251）：
+  // runtime 9bbb766a…（cursorLedger/follow/readonlyRuntime 入 runtime 域）
+  // + execution b14e2ea5…（126 模块超集同源；134 entries 恒等）；
+  // cli.js 锚 18,244,289B 62bbc6cf… **恒等 0.1.129 连续第三版**（web-session
+  // runtime 域不入 cli bundle——Δ 账预注册兑现）⇒ 本轮 upgrade/downgrade
+  // 锚同值（cli.js 字节级恒等的直接后果，非抄写错误）。
+  // downgrade 锚 = 0.1.130 cli.js（同值 62bbc6cf…；0.1.129 同值在案
+  // 上一版 EXPECTED，0.1.128 腿 45259d7d… 在案 SRI v0.1.129.md 可回溯）。
   upgradeSha256Prefix: '62bbc6cfce86cc59',
-  downgradeVersion: '0.1.129',
+  downgradeVersion: '0.1.130',
   downgradeSha256Prefix: '62bbc6cfce86cc59',
 } as const
 

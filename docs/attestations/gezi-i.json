@@ -3,12 +3,12 @@
   "kind": "pairing-rollback-attestation",
   "verdict": "closed",
   "date": "2026-11-28",
-  "reportCommit": "58edf575b28fc2d8b876efc207f4b18b5ac79636",
+  "reportCommit": "55fe42c3053c280315f81cd99ce3f513f78dd826",
   "carrier": {
     "packageName": "@atlaswork/atlascode",
-    "upgradeVersion": "0.1.130",
+    "upgradeVersion": "0.1.131",
     "upgradeSha256Prefix": "62bbc6cfce86cc59",
-    "downgradeVersion": "0.1.129",
+    "downgradeVersion": "0.1.130",
     "downgradeSha256Prefix": "62bbc6cfce86cc59"
   },
   "suites": {
