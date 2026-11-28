@@ -226,6 +226,21 @@ export function ConversationView(props: ConversationViewProps) {
         {conversation.error?.code === 'cursorExpired' && props.onRetry !== undefined && (
           <button type='button' data-conn-retry data-conn-retry-kind='cursorExpired' onClick={props.onRetry}>Reload</button>
         )}
+        {/* W-FC-2 修形 2（格 4/5，收窄形）：follow 流内引擎错形 source 分面——
+            同码异义（流内 resourceLimit ∥ replay 429 分页行进）显性区分
+            （label/code 可见 + Reload 处置入口，cursorExpired 先例形）。
+            connectionLost 保持既有 Retry 直通面（格 5 零新标记）、cursorExpired
+            既有 Reload 分面优先（不双渲）；replay 侧（无 source）零回归。 */}
+        {conversation.error?.source === 'follow-stream'
+          && conversation.error.code !== 'connectionLost'
+          && conversation.error.code !== 'cursorExpired' && (
+          <div className='web-code-stream-error' data-stream-error={conversation.error.code} role='alert'>
+            Live stream error ({conversation.error.code}): {conversation.error.message}
+            {props.onRetry !== undefined && (
+              <button type='button' data-conn-retry-kind='follow-stream' onClick={props.onRetry}>Reload</button>
+            )}
+          </div>
+        )}
         {/* F6-PAGE 格 1：超帽分页行进进度面（行进中可见，行进完 follow 接管即隐）。 */}
         {conversation.status === 'paging-walk' && (
           <div className='web-code-paging-progress' data-paging-progress role='status'>

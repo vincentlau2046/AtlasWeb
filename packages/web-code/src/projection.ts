@@ -42,8 +42,14 @@ export interface ConversationModel {
   messages: MessageVM[]
   /** Skip annotations accumulated by fail-closed handling (RF3), in order. */
   annotations: Array<{ reason: string }>
-  /** Error face when status is 'error'. */
-  error?: { code: string; message: string }
+  /**
+   * Error face when status is 'error'. W-FC-2 修形 2：source = 产生通道
+   * 区分维度（收窄形，仅 follow 流内消费点落 'follow-stream'）——同码异义
+   * 面（流内 resourceLimit ∥ replay 429 分页行进）在 UI 可区分；replay 侧
+   * errorFace 路径零标记（对照面）。carrier 契约零新增 kind/code（web-code
+   * 模型内部字段，非 wire 形）。
+   */
+  error?: { code: string; message: string; source?: string }
   /** Annotation count mirror (cheap selector target). */
   annotationCount: number
   /** F6-PAGE 分页行进进度面（paging-walk 态由视图渲染行进指示）。 */
@@ -254,7 +260,12 @@ export function applyFollowEvent(model: ConversationModel, event: unknown): Conv
       const message = error !== null && typeof error === 'object' && typeof (error as Record<string, unknown>).message === 'string'
         ? (error as Record<string, unknown>).message as string
         : 'unspecified error'
-      return withAnnotations({ ...model, status: 'error', error: { code, message } }, [`stream error: ${code}`])
+      // W-FC-2 修形 2（格 4/5）：follow 流内错形落 source='follow-stream'
+      // ——本函数是流内唯一消费点（replay 侧走 controller errorFace，零
+      // 标记），同码异义（流内 resourceLimit ∥ replay 429 分页行进）在
+      // UI 可区分；connectionLost 合成形同被标记但 code 直通语义不变
+      // （格 5：UI 零新标记、web-connection 零触碰）。
+      return withAnnotations({ ...model, status: 'error', error: { code, message, source: 'follow-stream' } }, [`stream error: ${code}`])
     }
     case 'closed':
       return { ...model, status: 'closed' }

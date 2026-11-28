@@ -219,3 +219,48 @@ describe('ConversationView — F6-PAGE 行进面', () => {
     expect(html).not.toContain('data-conn-retry-kind')
   })
 })
+
+// W-FC-2 修形 2（格 4/5，判据八格预注册）：follow 流内引擎错形 source 分面
+// 呈现——流内 resourceLimit 显性分面（label/code 可见 + Reload 处置入口，
+// cursorExpired 先例形）区分于 replay 429 分页行进面；replay 侧（无 source）
+// 零回归不落分面；connectionLost 保持既有 Retry 直通面（零新标记）。
+describe('ConversationView — W-FC-2 follow-stream error face', () => {
+  const errModel = (code: string, message: string, source?: string): ConversationModel => ({
+    sessionId: 's1', status: 'error', messages: [], annotations: [], annotationCount: 0,
+    error: source === undefined ? { code, message } : { code, message, source },
+  })
+
+  test('follow-stream resourceLimit renders the distinct stream-error face with Reload entry (格 4)', () => {
+    const html = renderToString(
+      <ConversationView conversation={errModel('resourceLimit', 'projection exceeds follow cap', 'follow-stream')} onRetry={() => {}} />,
+    )
+    expect(html).toContain('data-stream-error="resourceLimit"')
+    expect(html).toContain('Live stream error')
+    expect(html).toContain('projection exceeds follow cap')
+    expect(html).toContain('data-conn-retry-kind="follow-stream"')
+  })
+
+  test('replay-side resourceLimit (no source) keeps the plain face — zero regression (F2 族)', () => {
+    const html = renderToString(
+      <ConversationView conversation={errModel('resourceLimit', 'too big')} onRetry={() => {}} />,
+    )
+    expect(html).not.toContain('data-stream-error')
+    expect(html).not.toContain('data-conn-retry-kind')
+  })
+
+  test('connectionLost keeps the existing Retry face, no stream-error marker (格 5 直通不坍缩)', () => {
+    const html = renderToString(
+      <ConversationView conversation={errModel('connectionLost', 'budget exhausted', 'follow-stream')} onRetry={() => {}} />,
+    )
+    expect(html).toContain('data-conn-retry')
+    expect(html).not.toContain('data-stream-error')
+  })
+
+  test('cursorExpired keeps its own Reload face even when source-tagged (分面不双渲)', () => {
+    const html = renderToString(
+      <ConversationView conversation={errModel('cursorExpired', 'anchor drift', 'follow-stream')} onRetry={() => {}} />,
+    )
+    expect(html).toContain('data-conn-retry-kind="cursorExpired"')
+    expect(html).not.toContain('data-stream-error')
+  })
+})

@@ -27,6 +27,7 @@ import { createHttpHost } from './httpHost'
 import { createExecutionUpstream } from './execution/upstream'
 import { createWorkspaceAuthorizer } from './execution/workspaceAuth'
 import { randomBytes } from 'node:crypto'
+import { existsSync, statSync } from 'node:fs'
 
 interface CliArgs {
   port: number
@@ -90,6 +91,22 @@ function parseArgs(argv: string[]): CliArgs {
     }
   } else if (args.workspaces.length > 0 || (args.actorId !== undefined && args.actorId.length > 0)) {
     throw new Error('--workspace/--actor-id only valid together with --execution')
+  }
+  // W-FC-2 修形 1（格 1/2，fail-closed 家族）：--workspace dir 存在性启动期
+  // 校验——缺席或 file 形（存在但非目录）显性 throw（message 显性
+  // workspaceId + dir 逐字），禁静默接受（消费面懒校验会把失败后置到运行期
+  // ENOENT）。statSync 跟随 symlink：指向存在目录的 symlink 合法入（格 1
+  // 零回归腿，existsSync + isDirectory 双真自然覆盖，对照 --static
+  // httpHost.ts 同形先例）。置位在 execution 配套检查之后：:87/:92 先报错
+  // 面与顺序保持（格 3——空 workspaces 时本循环空转，先报错面与校验置位
+  // 无关；多 workspace 混合首错抛即停）。
+  for (const { workspaceId, dir } of args.workspaces) {
+    if (!existsSync(dir)) {
+      throw new Error(`--workspace ${workspaceId}: directory does not exist: ${dir}`)
+    }
+    if (!statSync(dir).isDirectory()) {
+      throw new Error(`--workspace ${workspaceId}: not a directory: ${dir}`)
+    }
   }
   return args
 }

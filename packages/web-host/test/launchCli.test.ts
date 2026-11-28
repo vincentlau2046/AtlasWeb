@@ -6,7 +6,7 @@ import { describe, expect, test } from 'bun:test'
 // GET /auth/redeem 兑换 cookie → /sessions 200（父进程零直造 cookie）；
 // SIGTERM → 优雅退出（exit code 0/143 视关闭竞态，端口释放）。
 import { spawn } from 'node:child_process'
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, writeFileSync, rmSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -101,6 +101,94 @@ describe('launchCli seam (E2E-01/02 anchor)', () => {
       expect(stdout).not.toContain('"ready"')
       rmSync(dir, { recursive: true, force: true })
     }
+  })
+
+  // W-FC-2 修形 1（格 1/2/3，判据八格预注册）：--workspace dir 存在性
+  // fail-closed——缺席/file 形启动期显性 throw（message 显性 id=dir 逐字、
+  // 非零退出、零 ready 行）；symlink 指向存在目录合法入（格 1 零回归）；
+  // :87 「--execution requires at least one --workspace id=dir」先报错面
+  // 逐字保持（格 3，空 workspaces 先触发、与校验置位无关）。
+  describe('W-FC-2 修形 1: --workspace dir fail-closed', () => {
+    /**
+     * Spawn helper: run the CLI with a mandatory scope, collect stdout/stderr.
+     * Resolves on process exit (fail-closed legs) or on the ready line
+     * (happy-path legs, code=null — the process keeps serving until killed).
+     */
+    const runCli = async (scopeDir: string, extraArgs: string[]): Promise<{ code: number | null; stdout: string; stderr: string }> => {
+      const child = spawn('bun', [CLI, '--port', '0', '--scope', `main=${scopeDir}`, ...extraArgs], { stdio: ['ignore', 'pipe', 'pipe'] })
+      let stdout = ''
+      let stderr = ''
+      child.stdout.on('data', (d: Buffer) => { stdout += d.toString() })
+      child.stderr.on('data', (d: Buffer) => { stderr += d.toString() })
+      const code = await Promise.race([
+        new Promise<number | null>(resolve => child.once('exit', c => resolve(c))),
+        new Promise<null>(resolve => {
+          const t = setInterval(() => {
+            if (stdout.includes('"ready"')) { clearInterval(t); resolve(null) }
+          }, 50)
+        }),
+      ])
+      child.kill('SIGKILL')
+      return { code, stdout, stderr }
+    }
+
+    test('格 1 零回归: existing dir → ready line; symlink to existing dir → ready line', async () => {
+      const dir = mkdtempSync(join(tmpdir(), 'atlasweb-wfc2ok-'))
+      const link = join(dir, 'link-target')
+      symlinkSync(dir, link)
+      for (const ws of [`main=${dir}`, `alt=${link}`]) {
+        const { code, stdout } = await runCli(dir, ['--execution', '--workspace', ws, '--actor-id', 'tester'])
+        expect(code, `workspace ${ws} should start`).toBeNull()
+        expect(stdout).toContain('"ready"')
+      }
+      rmSync(dir, { recursive: true, force: true })
+    })
+
+    test('格 2 缺席: missing dir → non-zero exit, zero ready, message carries id+dir verbatim', async () => {
+      const dir = mkdtempSync(join(tmpdir(), 'atlasweb-wfc2a-'))
+      const missing = join(dir, 'no-such-workspace')
+      const { code, stdout, stderr } = await runCli(dir, ['--execution', '--workspace', `main=${missing}`, '--actor-id', 'tester'])
+      expect(code).not.toBeNull()
+      expect(code).not.toBe(0)
+      expect(stdout).not.toContain('"ready"')
+      expect(stderr).toContain('main')
+      expect(stderr).toContain(missing)
+      rmSync(dir, { recursive: true, force: true })
+    })
+
+    test('格 2 file 形: existing but not a directory → non-zero exit, id+dir verbatim', async () => {
+      const dir = mkdtempSync(join(tmpdir(), 'atlasweb-wfc2b-'))
+      const filePath = join(dir, 'plain-file')
+      writeFileSync(filePath, 'not a dir\n')
+      const { code, stdout, stderr } = await runCli(dir, ['--execution', '--workspace', `ws1=${filePath}`, '--actor-id', 'tester'])
+      expect(code).not.toBe(0)
+      expect(stdout).not.toContain('"ready"')
+      expect(stderr).toContain('ws1')
+      expect(stderr).toContain(filePath)
+      rmSync(dir, { recursive: true, force: true })
+    })
+
+    test('格 2 多 workspace 混合（一正一缺）: first error thrown, process stops', async () => {
+      const dir = mkdtempSync(join(tmpdir(), 'atlasweb-wfc2c-'))
+      const missing = join(dir, 'absent')
+      const { code, stdout, stderr } = await runCli(dir, [
+        '--execution', '--workspace', `ok=${dir}`, '--workspace', `bad=${missing}`, '--actor-id', 'tester',
+      ])
+      expect(code).not.toBe(0)
+      expect(stdout).not.toContain('"ready"')
+      expect(stderr).toContain('bad')
+      expect(stderr).toContain(missing)
+      rmSync(dir, { recursive: true, force: true })
+    })
+
+    test('格 3: --execution without --workspace keeps the :87 message verbatim (先报错面)', async () => {
+      const dir = mkdtempSync(join(tmpdir(), 'atlasweb-wfc2d-'))
+      const { code, stdout, stderr } = await runCli(dir, ['--execution', '--actor-id', 'tester'])
+      expect(code).not.toBe(0)
+      expect(stdout).not.toContain('"ready"')
+      expect(stderr).toContain('--execution requires at least one --workspace id=dir')
+      rmSync(dir, { recursive: true, force: true })
+    })
   })
 
   test('--session-ttl-ms: short ttl → cookie expires → 401 (E2E-02 过期腿 seam)', async () => {

@@ -40,6 +40,38 @@ function seededBaseline(projection: unknown = seededProjection()): Record<string
   }
 }
 
+// W-FC-2 修形 2（格 4/5，判据八格预注册）：follow 流内错形 source 分面——
+// 流内引擎 errorEvent 落模时 error face 带 source='follow-stream'（同码异义
+// 区分面：流内 resourceLimit ∥ replay 429 分页行进）；replay 侧 errorFace
+// 路径不落 source（对照面）；connectionLost 合成形同被标记但 UI 呈现零新
+// 标记（格 5——code 直通 Retry 面不动）。
+describe('projection adapter — W-FC-2 follow-stream error source face', () => {
+  const errorEvent = (code: string, message: string): Record<string, unknown> => ({
+    kind: 'error', error: { code, message },
+  })
+
+  test('in-stream engine errorEvent carries source follow-stream (同码异义区分面)', () => {
+    const model = applyFollowEvent(emptyConversation(), errorEvent('resourceLimit', 'projection exceeds follow cap'))
+    expect(model.status).toBe('error')
+    expect(model.error).toMatchObject({ code: 'resourceLimit', message: 'projection exceeds follow cap' })
+    expect(model.error?.source).toBe('follow-stream')
+  })
+
+  test('malformed in-stream error (missing fields) still tags the source', () => {
+    const model = applyFollowEvent(emptyConversation(), { kind: 'error' })
+    expect(model.status).toBe('error')
+    expect(model.error?.code).toBe('unknown')
+    expect(model.error?.source).toBe('follow-stream')
+  })
+
+  test('adapter-synthesized connectionLost keeps its code direct-passthrough (格 5)', () => {
+    const model = applyFollowEvent(emptyConversation(), errorEvent('connectionLost', 'follow pump failed'))
+    expect(model.status).toBe('error')
+    expect(model.error?.code).toBe('connectionLost')
+    expect(model.error?.message).toBe('follow pump failed')
+  })
+})
+
 describe('projection adapter — replay load', () => {
   test('modelFromProjection maps a valid replay payload to the view model', () => {
     const model = modelFromProjection({ projection: seededProjection() })
