@@ -78,3 +78,34 @@
 
 RED 确认 + GREEN 判定单（e2e）+ 重建字节恒等核（f4 锚实勘形）+ 排程单
 §5 W-FC-5 翻转 + 挂账 ③ 销项注记 + 分账登记件（若有）。
+
+## §8 判词侧审视（Atlasweb-F4，2026-11-29 @出稿版 67f2f32）
+
+**审视方向 PASS + 必改 2 + 精化注记 3**（判词侧独立 recon 与 §0 三源同值互证；格 4 vendor 机制裁定 = 必改 1，见 §8-2-1——方向仍 PASS，修形后双门齐）。
+
+### §8-1 独立实勘（判词侧 recon 直证，2026-11-29）
+
+| # | 锚 | 实勘 | 判 |
+|---|---|---|---|
+| 1 | 现值 2080 | 判词侧独立复跑（钉 5.9.3，AtlasWeb `3391e6bd` clean）= **2080 errors**；码分布 head 12 与 §0 逐字合（TS7026×778/TS5097×396/TS2307×235/TS7016×167/TS7006×123/TS2580×100/TS2339×68/TS7053×52/TS2322×32/TS7031×22/TS2503×14/TS2571×10） | ✓ |
+| 2 | 环境面类分 | TS5097 样本 = `.ts` 扩展导入（vendor/cordis :2-3 直证）→ `allowImportingTsExtensions`（base 已 `noEmit` ✓ 可启）；TS7016 样本 = `'react'` 缺声明（Button.tsx :5）+ TS7026 = `JSX.IntrinsicElements` 缺（:32）→ **@types/react 一击 ≈945**；TS2580/TS2307 样本 = `Buffer`/`node:*`/`bun:test` → @types/node + @types/bun——类分 ≈1441 成立（396+778+167+100 = 1441 算术合） | ✓ |
+| 3 | TS2307×235 全环境面 | 样本三方：bun:test（packages/*/test 大头）/ node:*（apps test + vite.config + packages/web-host src）/ 其余——@types/node + @types/bun + shim 可达 | ✓ |
+| 4 | build 形 | apps/atlasweb `build = vite build`（outDir dist）——类型擦除 → type-only 字节恒等判据形成立；@types devDeps 不入 vite bundle | ✓ |
+| 5 | vendor 域 | **195 件分解直证：TS5097×77（config 可修）+ in-file 诊断 118**（TS7053×50 / TS2307×19〔node:*→@types/node 可消〕/ TS2580×13 / TS7006×8 / TS2503×5〔NodeJS ns→@types/node〕/ TS2683×4〔'this' implicit any〕/ TS2550×3〔Promise.withResolvers→lib es2024〕/ TS2339×3 / TS7016×2 / TS7024×2 / TS7023×2 / TS2552×2 / 其余 6；全 195 件 = .ts 文件）——**in-file 隐式 any 族 ≈74 件 shim 不可达**（§8-2-1） | ⚠ 必改 1 |
+| 6 | bun.lock / react 版本 | bun.lock 在案（Δ 预注册面成立）；react ^18.2.0（web-primitives + apps 两处）→ @types/react@18 钉形 | ✓ |
+| 7 | 概览计数 | 域分布「其余 ~39」实为 **~139**（web-theme 28 + vendor/include 27 + cosmokit 17 + web-connection 16 + hmr 16 + web-slots 10 + web-store 8 + logger-console 6 + timer 5 + web-mode 2 + schemastery 2 + tests 2）；码分布「其余 ~24」实为 **~34**（尾码 ≤10 件码合计 93 − 已列 49 = 34）——概览面非判据（判据 = 2080 总值 + 码分布全表），非阻勘正 | ⚠ 必改 2 |
+
+### §8-2 裁定
+
+1. **必改 1（格 4 vendor 机制修形）**：「ambient d.ts shim → 2080 全口径清零」机制不可达——shim 只及「缺声明」类（TS7016/2307 对外部模块），**修不了 vendor .ts 文件内部诊断**（include vendor + strict:true 下 tsc 直检 vendor 源文件：TS7053×50 隐式索引 / TS2683×4 'this' / TS7006/7031/7024/7022/7015/18048 等隐式 any 族 ≈74 件，样本 vendor/cordis/src/context.ts:66-67 直证）。修形候选三选一（Main 折入裁）：
+   - **候选 V1（判词侧采荐）**：vendor-scoped tsconfig override（vendor 子项目 extends base + `noImplicitAny:false` 等 scoped 下调）——vendor 仍入检查口径（非 exclude、非缩水），仅隐式 any 族 scoped 豁免；**非目标「strict 降门」条款随修形显文**：AtlasWeb 自有代码（apps/packages/tests）strict 恒等，vendor 域 scoped 豁免显文登记（诚实显文 > exclude 假全口径）；判据仍 = 全仓 tsc exit 0。
+   - **候选 V2**：vendor 74 件注记修复入格 2（破「源码零触」纪律——上游一致性面让位，需明示裁定）。
+   - **候选 V3**：exclude vendor（口径 1958）——维持弃形（§5 自决 1 同判）。
+   - 残余核：V1 下 vendor 非 implicit-any 残余（TS2339×3 等）候格 1 环境面连带消后中间计测定谳。
+2. **必改 2（概览计数勘正）**：§0 域/码「其余」值勘正（~139 / ~34）——概览面非阻，随折入改。
+3. **成立面维持**：零版号定性（vite 擦除 + 字节恒等判据 + viewport @9b28206 先例形）/ bun.lock Δ 预注册 / 分账红线（TS2322/TS2345 真缺陷分账）/ 两段式单波 + 中间计测 / 规模受阻回票 / 双门——全成立。**中间计测预期修订**：格 1 后 residual ≈640 中 vendor 118 件按必改 1 修形处置，自有代码注记面 ≈522。
+4. **@types 版本钉显文（精化注记）**：@types/react@18（react ^18.2.0 同主版）+ @types/node + @types/bun 版本钉值随格 1 落形，bun.lock Δ 账逐行预注册对表。
+
+### §8-3 判定
+
+**方向 PASS——双门候**：Main 折入必改 1（候选 V1/V2 裁定）+ 必改 2 + 精化注记 → 判词侧折入保真点核 → 与 Atlas-reveiw 审计双门齐 → §4 信号链候发。vendor 裁定若改道 V2/V3 需回票重审视（判据口径面）。
