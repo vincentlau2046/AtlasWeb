@@ -13,7 +13,7 @@ import { join } from 'node:path'
 const repoRoot = join(import.meta.dir, '..', '..', '..')
 const scriptPath = join(repoRoot, 'scripts', 'build-npm-package.ts')
 const stagingDir = join(repoRoot, 'build', 'npm-package')
-const tarballPath = join(repoRoot, 'build', 'atlasharness-atlasweb-0.1.3.tgz')
+const tarballPath = join(repoRoot, 'build', 'atlasharness-atlasweb-0.1.4.tgz')
 
 /** 载体双 pin 对表源：host manifest 的 exact pin。 */
 const hostPin = (JSON.parse(readFileSync(join(repoRoot, 'packages/web-host/package.json'), 'utf8')) as { dependencies: Record<string, string> }).dependencies['@atlaswork/atlascode']!
@@ -21,12 +21,12 @@ const hostPin = (JSON.parse(readFileSync(join(repoRoot, 'packages/web-host/packa
 /** 实际构建输入的载体 runtime JS（exports 解析面 = bundle 实际打进的面）。 */
 const carrierRuntimePath = join(repoRoot, 'node_modules', '@atlaswork', 'atlascode', 'dist', 'web-session-runtime', 'index.js')
 
-describe('@atlasharness/atlasweb 0.1.3 publish staging (A1 self-contained)', () => {
-  test('staging script exists and version contract holds (root = apps = 0.1.3)', () => {
+describe('@atlasharness/atlasweb 0.1.4 publish staging (A1 self-contained)', () => {
+  test('staging script exists and version contract holds (root = apps = 0.1.4)', () => {
     expect(existsSync(scriptPath)).toBe(true)
     const root = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8')) as { version: string }
     const app = JSON.parse(readFileSync(join(repoRoot, 'apps/atlasweb/package.json'), 'utf8')) as { version: string }
-    expect(root.version).toBe('0.1.3')
+    expect(root.version).toBe('0.1.4')
     expect(app.version).toBe(root.version)
   })
 
@@ -41,7 +41,7 @@ describe('@atlasharness/atlasweb 0.1.3 publish staging (A1 self-contained)', () 
 
     const manifest = JSON.parse(readFileSync(join(stagingDir, 'package.json'), 'utf8')) as Record<string, unknown>
     expect(manifest.name).toBe('@atlasharness/atlasweb')
-    expect(manifest.version).toBe('0.1.3')
+    expect(manifest.version).toBe('0.1.4')
     expect(manifest.private).toBeUndefined()
     expect(manifest.files).toEqual(['dist', 'server', 'README.md'])
     expect(manifest.license).toBe('MIT')
@@ -112,7 +112,7 @@ describe('@atlasharness/atlasweb 0.1.3 publish staging (A1 self-contained)', () 
       readFileSync(join(repoRoot, 'build', 'npm-package-atlaswork', 'package.json'), 'utf8'),
     ) as Record<string, unknown>
     expect(manifest.name).toBe('@atlaswork/atlasweb')
-    expect(manifest.version).toBe('0.1.3')
+    expect(manifest.version).toBe('0.1.4')
     expect(manifest.bin).toEqual({ atlasweb: 'server/atlasweb.js' })
     const carrier = manifest.atlaswebCarrier as { version: string; runtimeSha256: string }
     const mainManifest = JSON.parse(readFileSync(join(stagingDir, 'package.json'), 'utf8')) as {
@@ -123,9 +123,9 @@ describe('@atlasharness/atlasweb 0.1.3 publish staging (A1 self-contained)', () 
     const integrity = JSON.parse(
       readFileSync(join(repoRoot, 'build', 'npm-package-atlaswork', 'pack-integrity.json'), 'utf8'),
     ) as { tarball: string; sha256: string }
-    expect(integrity.tarball).toBe('atlaswork-atlasweb-0.1.3.tgz')
+    expect(integrity.tarball).toBe('atlaswork-atlasweb-0.1.4.tgz')
     expect(integrity.sha256).toMatch(/^[0-9a-f]{64}$/)
-    expect(existsSync(join(repoRoot, 'build', 'atlaswork-atlasweb-0.1.3.tgz'))).toBe(true)
+    expect(existsSync(join(repoRoot, 'build', 'atlaswork-atlasweb-0.1.4.tgz'))).toBe(true)
   })
 
   test('bad scope fails closed on the staged server bundle (non-zero exit, no ready line)', async () => {
