@@ -15,7 +15,7 @@
 | ② 消费面 | workspaces → execution workspace 绑定（B 附表；`httpHost.ts:309-315` listGranted 面）；缺席目录静默入 → 运行期失败面后置（fail-closed 家族缺陷定性成立） |
 | ① 缺陷登记出处 | F6-PAGE 工单 §8-1：「超帽 follow HTTP 200 流内错形（适配器终态处理不重连，UI 无从与 replay 429 区分）」 |
 | ① replay 侧区分现状 | `packages/web-code/src/controller.ts:218-221`：replay 429 → `errorFace(error).code === 'resourceLimit'` → 分页行进模式（UI 消费波成果在产）——replay 侧区分面已有 |
-| ① follow 侧区分现状 | `controller.ts:264-287` follow 订阅（handle + followState snapshot）——**follow 流内错形（引擎 errorEvent+closed 终态经 HTTP 200 SSE）零区分消费面**，落通用事件模型；适配器 `web-connection/src` error envelope code 面（:20 code ∈ scopeDenied\|resourceLimit\|notFound\|invalidRequest\|…）+ `connectionLost` 合成形（:200）——合成形与引擎错形 code 无区分标记 |
+| ① follow 侧区分现状 | `controller.ts:264-287` follow 订阅（handle + followState snapshot）——**follow 流内错形（引擎 errorEvent+closed 终态经 HTTP 200 SSE）零区分消费面**，落通用事件模型；适配器 `web-connection/src` error envelope code 面（:20 code ∈ scopeDenied\|resourceLimit\|notFound\|invalidRequest\|…）+ `connectionLost` 合成形（`index.ts:199-202`，error 帧 :200 = 协议嵌套形 `{code:'connectionLost',message}`，A4 定谳形）——**connectionLost 与引擎错形 code 面既有区分（审计必改 1 勘正，原「无区分标记」表述撤）**；真实缺口二分：(a) **同码异义**——follow 流内 resourceLimit ∥ replay 429 resourceLimit（同 code 异语义、零 source 维度）= ① 本义；(b) connectionLost 面 = UI 消费 collapsed（落泛 error 态），仅需 code 直通呈现 |
 | ① UI 呈现面 | controller 单一泛 error 态（`status:'error'` + `{code,message}`，:19-20/:90-104/:165-167）——follow 流内错形与 replay 429 呈现同形 |
 | 基线 | AtlasWeb 0.1.3（锚 #4 ee2218dc/4ac534b5 @9e2b0aa）；载体三值 cli 62bbc6cf（恒等三连）/ runtime 9bbb766a / execution b14e2ea5；bun canon 561/1/0 + host 125/0 + pw 8/8 |
 | 域边界（机判预登记） | AtlasCode 仓 diff 零（① 引擎侧 wire 形已正确——errorEvent resourceLimit + closed 终态形在产；两件修形均消费侧）；carrier 契约零变更 |
@@ -36,8 +36,10 @@
 
 1. **② 零回归**：dir 存在 → 启动与行为零变更（含 symlink 形——指向存在目录
    的 symlink 合法入）。
-2. **② 缺席显性**：dir 不存在 → 启动 throw（message 含 workspaceId 与 dir
-   逐字），进程非零退出；RED 基线 = 现行码静默入。
+2. **② 缺席显性（审计建议 1 扩两值）**：dir 不存在 **∨ 存在但非目录（file
+   形）** → 启动 throw（message 含 workspaceId 与 dir 逐字），进程非零退出；
+   多 `--workspace` 混合（一正一缺）首错抛即停；RED 基线 = 现行码静默入
+   （file 形同面——statSync 非 isDirectory 腿，existsSync 单腿不覆）。
 3. **② 与 --execution 配套语义不变**：缺 workspace 时既有 `--execution
    requires at least one --workspace id=dir` 报错面不变（:87 逐字 @9e2b0aa，
    先报错面保持——先于 dir 校验触发的顺序面随修形 1 维持）。
@@ -45,15 +47,26 @@
    0.1.131 carrier 后构造面）→ follow 流内 errorEvent(resourceLimit)+closed →
    UI 呈现**区分于 replay 429 分页行进面**（分面 label/code 显性可见）；F2 族
    （单记录独超页帽）维持明示 resourceLimit 不误吞不误截（格 4 既有锚）。
-5. **① connectionLost 区分**：适配器合成形 connectionLost（:200）与引擎错形
-   code 直通面可区分（code 直通 + 来源标记或等价面）。
+   构造成本备选（审计建议 2，非阻）：如 >16 MiB 巨 fixture 成本超限，可改
+   显式注入低帽（maxProjectionBytes 显式小值）替代——区分逻辑与帽值无关，
+   面等价性判定单注记；默认路径保真构造为主。
+5. **① connectionLost 直通面（审计必改 1 修正形）**：connectionLost 合成形
+   （`index.ts:199-202`）与引擎错形 code 面既有区分——本格断言 = **code 直通
+   呈现不坍缩丢失**（UI 分面可见），零新标记、**零 web-connection 变更**
+   （禁扩 adapter 面——§1 非目标 / §3 边界随件）；三分面判据重心在格 4
+   同码异义面（follow 流内 resourceLimit vs replay 429）。
 6. **零回归链**：host 125/0 + pw execution 8/8 + bun 全仓 canon（561/1/0 现值
    复核基准）不退；web-code/web-host 既有测试全绿。
-7. **域机判**：AtlasCode 仓 `git diff` 零；carrier 契约零变更（导出面 kind/code
-   零新增机判）。
+7. **域机判（审计必改 2 钉形）**：AtlasCode 零触面机判 = `git -C
+   /home/vince/projects/AtlasCode log <波起 master>..<波终 master> -- src
+   packages` 空输出 **且** 工作树 `git -C /home/vince/projects/AtlasCode
+   status --porcelain -- src packages` 空（命令形+基线随判定单落形）；carrier
+   契约零变更 = 导出面 kind/code 枚举 diff 逐字零新增（0.1.129 七字段纪律
+   同族）。
 8. **载体账**：AtlasWeb 0.1.4 候——server bundle 变（launchCli 入 host 面）+
    client bundle 变（web-code）→ **锚 #5 重出链**（确定性重建 + f4 实勘）；
-   AtlasCode 载体三值零变预期（cli 恒等三连→四连）。
+   AtlasCode 载体三值不动（0.1.131 值延续——本波零 AtlasCode 版号无新构建
+   账，审计注记 1 随件）。
 
 ## §3 修形定形（落码归 Main，候选对表）
 
@@ -61,12 +74,14 @@
   workspaces 各 dir（`existsSync` + `statSync().isDirectory()`，对照 `--static`
   :223 同形；throw message 显性 id=dir）。**候选 B（弃）：消费面懒校验**——
   失败面后置违背 fail-closed 家族定性；弃。
-- **修形 2（格 2）——候选 A（采，最小区分面）**：error face 增**来源区分维度**
-  （follow 流内引擎错形 vs replay 429 vs adapter 合成 connectionLost——
-  errorFace/事件消费点带 source 标记或等价分面），ConversationView error 呈现
-  复用 cursorExpired 显性处理先例形（分面 label + 处置入口提示）。**候选 B
-  （弃）：适配器终态重连**——S1 三态语义变更险面（重连=新语义），登记候选
-  挂账不扩格；弃。
+- **修形 2（格 4/5）——候选 A（采，最小区分面；审计必改 1 收窄形）**：source
+  区分维度仅对**同码异义面**必要——follow 流内引擎 resourceLimit vs replay
+  429 resourceLimit（errorFace/事件消费点带 source 标记或等价分面）；
+  connectionLost 面 = code 直通呈现（零新标记、零 web-connection 变更），
+  ConversationView error 呈现复用 cursorExpired 显性处理先例形（分面 label +
+  处置入口提示）。**候选 B（弃）：适配器终态重连**——S1 三态语义变更险面
+  （重连=新语义），登记候选挂账不扩格（⑧ 登记行落排程单池，审计建议 3）；
+  弃。
 - **边界**：web-connection/web-host 契约零变更（① 只动 web-code 消费/呈现 +
   web-host 校验；② 只动 launchCli）；零新 wire 形。
 
@@ -98,6 +113,28 @@ e2e 判据 §2 八格）→ 载体候 AtlasWeb **0.1.4**：gate PASS → 段 L �
 
 ## §6 验收件
 
-RED→GREEN 判定单（e2e，八格）+ 审计 PASS + 域机判腿（AtlasCode diff 零）+
+RED→GREEN 判定单（e2e，八格）+ 审计 PASS + 域机判腿（格 7 钉形命令）+
 载体 Δ 账对账单（格 8，锚 #5 时点）+ 挂账池 ①② 销项注记（排程单状态行翻转
-候本波收口）+ 挂账新增登记（重连候选，自决 2）。
+候本波收口）+ 挂账新增登记（重连候选 = 排程单 ⑧ 行）。
+
+## §7 审计采记（Atlas-reveiw 回票 @13c860d，2026-11-28 折入）
+
+- **总判**：方向 PASS + 必改 2 + 建议 3 + 注记 1；§0 活码复证 8/9 站逐字 ✓
+  （G3 顺序面机制复核成立——dir 校验循环对空 workspaces 为空循环，:87 先
+  触发与校验置位无关）；修形两候选弃理由核成立；八格骨架 G5 修正后无冒格。
+- **必改 1（事实勘正，已折 §0/格 5/修形 2）**：connectionLost 合成形
+  （index.ts:199-202，error 帧 :200 协议嵌套形）与引擎错形 code 面既有区分——
+  原「无区分标记」表述撤；真实缺口二分 = (a) 同码异义（follow
+  流内 resourceLimit ∥ replay 429，source 维度仅对此必要）+ (b) connectionLost
+  UI collapsed（code 直通即足）；f4 活码复证随件（sed :190-205 直读）。
+  行引注：审计引 :196-201，grep 权威 :199-202（±1 调和，沿 :390/:529 先例）。
+- **必改 2（机判钉形，已折格 7）**：AtlasCode 零触面机判钉命令形+基线
+  （log 区间空 + porcelain 空）；carrier 契约零新增 kind/code 枚举 diff 逐字
+  （0.1.129 七字段纪律同族）。
+- **建议 1（已折格 2）**：file 形 + 多 workspace 混合首错抛入格。
+- **建议 2（已折格 4，非阻）**：低帽注入备选登记，默认路径保真为主，双门裁。
+- **建议 3（登记落面）**：重连候选 = 排程单挂账池 **⑧** 登记行（AtlasCode
+  随件 commit），防悬空声明（onActiveEvict 呈批书先例教训）。
+- **注记 1（已折格 8）**：cli 三连→四连表述删（本波零 AtlasCode 版号无新
+  构建账）。
+- 处置留痕毕 → 审计点核候；判词侧审视另线，双门齐才双信号。
