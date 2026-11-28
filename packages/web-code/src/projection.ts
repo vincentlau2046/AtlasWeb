@@ -199,9 +199,13 @@ export function mergeProjectionPage(model: ConversationModel, payload: unknown):
     seen.add(message.id)
     appended.push(message)
   }
-  const sessionId = record?.projection !== null && typeof record.projection === 'object'
-    && typeof (record.projection as Record<string, unknown>).sessionId === 'string'
-    ? (record.projection as Record<string, unknown>).sessionId as string
+  // 注记收窄（record 为 undefined 时首链即短路面，`record?.projection !== null`
+  // 已保守序；调用序上此处 record 恒在——疑面见 W-FC-5 分账登记）。
+  // W-FC-5 修形：内联 cast 形（const 提取为运行时语句 minify 存活致 bundle
+  // +4B，工单 §2-3 终判守卫 FAIL 救回改形——cast 擦除，字节中性）。
+  const sessionId = (record as NonNullable<typeof record>)?.projection !== null && typeof (record as NonNullable<typeof record>).projection === 'object'
+    && typeof ((record as NonNullable<typeof record>).projection as Record<string, unknown>).sessionId === 'string'
+    ? ((record as NonNullable<typeof record>).projection as Record<string, unknown>).sessionId as string
     : model.sessionId
   const messages = appended.length > 0 ? [...model.messages, ...appended] : model.messages
   return withAnnotations(

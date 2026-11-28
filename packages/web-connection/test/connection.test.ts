@@ -117,7 +117,7 @@ describe('web-connection: Atlas transport adapter (fixture host)', () => {
     expect(list.sessions[0]!.sessionId).toBe('sess-1')
     const replay = await conn.replaySession('sess-1')
     expect(replay.projection.semantics).toBe('persisted-effective-conversation')
-    expect(replay.projection.messages[0]!.blocks[0]).toEqual({ kind: 'text', text: 'hi' })
+    expect((replay.projection as { messages: Array<{ blocks: unknown[] }> }).messages[0]!.blocks[0]).toEqual({ kind: 'text', text: 'hi' }) // W-FC-5 注记：unknown 投影面消费侧显式建模
     await conn.close()
   })
 

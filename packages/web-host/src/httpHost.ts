@@ -78,7 +78,7 @@ const STATIC_CONTENT_TYPES: Record<string, string> = {
 // ⑥-B envelope（发布契约 WebSessionSuccessSchema / WebSessionErrorResponseSchema）：
 // 成功形 {of, schemaVersion:0, requestId:UUID, productId, scopeId, kind:'response', ...payload}
 // 错误形 {schemaVersion:0, requestId, productId, scopeId, kind:'error', error{code,message}}
-function sendEnvelope(res: ServerResponse, of: string, scopeId: string, productId: string, payload: Record<string, unknown>): void {
+function sendEnvelope(res: ServerResponse, of: string, scopeId: string, productId: string, payload: object): void {
   sendJson(res, 200, {
     of,
     ...payload,

@@ -90,7 +90,7 @@ function fakeExecutionTransport(): ExecutionTransport & { streams: StreamRecord[
   return {
     streams,
     post: async () => ({ status: 200, body: { enabled: true, supportedV: 0 } }),
-    openEventStream: async function* (opts) {
+    openEventStream: async function* (opts: Parameters<ExecutionTransport['openEventStream']>[0]) { // W-FC-5 注记：生成器参数显式化
       const rec: StreamRecord = { workspaceId: opts.workspaceId, sessionId: opts.sessionId, aborted: false }
       streams.push(rec)
       opts.signal.addEventListener('abort', () => { rec.aborted = true })

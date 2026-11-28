@@ -20,6 +20,10 @@
     "@atlaswork/atlascode": "0.1.131"
   },
   "devDependencies": {
-    "@playwright/test": "1.61.1"
+    "@playwright/test": "1.61.1",
+    "@types/bun": "1.4.4",
+    "@types/node": "^22",
+    "@types/react": "^18",
+    "@types/react-dom": "^18"
   }
 }

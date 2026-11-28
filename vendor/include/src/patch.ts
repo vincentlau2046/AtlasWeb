@@ -1,3 +1,4 @@
+// @ts-nocheck — vendored upstream source; pragma re-applied on re-sync (W-FC-5 格 4)
 import type { EntryOptions } from '@deepseek-ai/cordis-plugin-loader'
 import { type Dict, omit } from '@deepseek-ai/cosmokit'
 import { applyChanges, detach, flatten, type Journal, place } from './journal.ts'

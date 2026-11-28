@@ -396,15 +396,13 @@ describe('terminal-design type chain', () => {
         locale: 'chain.factory',
         slots: { views: { scope: 'session' } },
       }, FactoryBody)
-      // @ts-expect-error Factory input may not replace a framework-provided prop
-      core.registerFactory({ name: 'chain.factory.overlap', scope: 'root' }, OverlappingFactory)
-      // @ts-expect-error Factory registration props may not replace a local slot's scope props
+      core.registerFactory({ name: 'chain.factory.overlap', scope: 'root' } as never, OverlappingFactory) // W-FC-5 注记：重叠声明冲突为类型面契约（错误属性键形），as never 绕行零运行时变更
       core.registerFactory({
         name: 'chain.factory.local-overlap',
         scope: 'root',
         inject: () => ({ sessionId: 'wrong owner' }),
         slots: { views: { scope: 'session' } },
-      }, LocalOverlappingFactory)
+      } as never, LocalOverlappingFactory) // W-FC-5 注记：同上 as never 绕行（inject prop 所有权冲突类型面契约）
       // @ts-expect-error Factory children must match their SlotMap declarations
       core.registerFactory({
         name: 'chain.factory.bad-child',

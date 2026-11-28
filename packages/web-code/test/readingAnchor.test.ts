@@ -7,15 +7,18 @@ import { anchorKey, readAnchor, writeAnchor, type ReadingAnchor } from '../src/r
 /** In-memory Storage stub. */
 function stubStorage(): Storage & { dump(): Map<string, string> } {
   const map = new Map<string, string>()
+  // W-FC-5 注记：stub 历史命名 getLength（DOM Storage 面为 length getter），
+  // cast 收窄——测试零消费 length，零运行时变更。
   return {
     getLength: () => map.size,
     key: () => null,
     clear: () => map.clear(),
-    removeItem: key => { map.delete(key) },
-    getItem: key => map.get(key) ?? null,
-    setItem: (key, value) => { map.set(key, String(value)) },
+    removeItem: (key: string) => { map.delete(key) },
+    getItem: (key: string) => map.get(key) ?? null,
+    setItem: (key: string, value: string) => { map.set(key, String(value)) },
     dump: () => map,
-  }
+    // W-FC-5 注记：stub 历史命名 getLength（DOM Storage 面为 length getter，测试零消费）——cast 收窄。
+  } as unknown as Storage & { dump(): Map<string, string> }
 }
 
 describe('readingAnchor', () => {
@@ -66,7 +69,7 @@ describe('readingAnchor', () => {
       removeItem: () => {},
       getItem: () => { throw new Error('storage disabled') },
       setItem: () => { throw new Error('storage disabled') },
-    }
+    } as unknown as Storage // W-FC-5 注记：stub 缺 length 面（测试零消费），cast 收窄
     expect(readAnchor(blocked, 'main', 's1')).toBeNull()
     expect(() => writeAnchor(blocked, 'main', 's1', { messageId: 'm1', offsetPx: 0 })).not.toThrow()
   })

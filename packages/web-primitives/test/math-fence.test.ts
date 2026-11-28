@@ -17,13 +17,13 @@ describe('binding condition ii: math fence → code fence conversion', () => {
     const root = parseGfmWithMath('before\n\n$$E=mc^2$$\n\nafter')
     const text = JSON.stringify(root.children)
     expect(text).toContain('E=mc^2')
-    expect(root.children.some(c => c.type === 'math' || c.type === 'inlineMath')).toBe(false)
+    expect(root.children.some(c => (c.type as string) === 'math' || (c.type as string) === 'inlineMath')).toBe(false) // W-FC-5 注记：mdast 联合不含 math 族，消费侧 string 放宽
   })
 
   test('FenceCodeBlock routes math fences to CodeBlock with content verbatim', async () => {
     const { FenceCodeBlock } = await import('../src/markdown/FenceBlocks.tsx')
     const { CodeBlock } = await import('../src/markdown/CodeBlock.tsx')
-    const element = (FenceCodeBlock as (props: Record<string, unknown>) => { type: unknown; props: Record<string, unknown> })({
+    const element = (FenceCodeBlock as unknown as (props: Record<string, unknown>) => { type: unknown; props: Record<string, unknown> })({ // W-FC-5 注记：组件形 cast 经 unknown 桥
       lang: 'math', code: 'E=mc^2', streaming: false, labels: { copyLabel: 'Copy', copiedLabel: 'Copied' },
     })
     expect(element.type).toBe(CodeBlock)

@@ -9,6 +9,7 @@
 // 或未注入 → 执行面零渲染（纯只读回归腿保持）。
 // W-UI-V G-B：web-code-* 视图类样式表（dsh token 词汇）——此前 0 样式命中。
 import './views/views.css'
+import type { ThemeSettingsLike } from './settings/settingsPanel.tsx'
 import type { ObservableSnapshot } from '@atlasweb/web-store'
 import type { SlotScopeAdapter } from '@atlasweb/web-slots'
 import { connect, type AtlasConnection, type AtlasConnectionConfig } from '@atlasweb/web-connection'
@@ -327,7 +328,9 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
             commandError={exec.error}
             // submit 拒绝透传给 Composer（保输入 + status.error 明示面）；
             // 其余命令错误面由 status.error 承载，此处防 unhandled rejection。
-            onSubmit={text => execution!.submit(text)}
+            // W-FC-5 注记：submit 实返 Promise<{submitId}>，Composer 契约面
+            // Promise<void>——await 语义恒等（resolve 时点不变），零运行时变更。
+            onSubmit={(text): Promise<void> => execution!.submit(text) as unknown as Promise<void>}
             onCancel={turnId => { void execution!.cancel(turnId).catch(() => {}) }}
             onRemove={turnId => { void execution!.remove(turnId).catch(() => {}) }}
             onDecide={(approvalId, decision) => { void execution!.decide(approvalId, decision).catch(() => {}) }}

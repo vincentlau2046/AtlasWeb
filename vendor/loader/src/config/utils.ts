@@ -1,3 +1,4 @@
+// @ts-nocheck — vendored upstream source; pragma re-applied on re-sync (W-FC-5 格 4)
 import { valueMap } from '@deepseek-ai/cosmokit'
 
 // eslint-disable-next-line no-new-func

@@ -1,3 +1,4 @@
+// @ts-nocheck — vendored upstream source; pragma re-applied on re-sync (W-FC-5 格 4)
 import { defineProperty } from '@deepseek-ai/cosmokit'
 import type { Context, Service } from './index.ts'
 

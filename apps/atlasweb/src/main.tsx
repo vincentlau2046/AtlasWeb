@@ -17,6 +17,7 @@ import { provideThemeRuntime, installThemeStyles } from '@atlasweb/web-theme/cli
 import { createThemeSettingsStore, provideBrand } from '@atlasweb/web-brand'
 import { apply as applyLayout } from '@atlasweb/web-layout'
 import { apply as applyCode, createHttpExecutionTransport } from '@atlasweb/web-code'
+import type { ThemeSettingsLike, WebCodeConfig } from '@atlasweb/web-code'
 import { connect } from '@atlasweb/web-connection'
 import type { ThemeSettingsStorage } from '@atlasweb/web-brand'
 
@@ -89,7 +90,7 @@ async function boot(): Promise<() => void> {
         }
       : undefined
     await ctx.plugin({
-      apply: applyCode,
+      apply: applyCode as (ctx: Context, config: WebCodeConfig) => Promise<void>,
       inject: ['slots'],
     }, {
       connection: {
@@ -101,7 +102,11 @@ async function boot(): Promise<() => void> {
       anchorStorage: typeof sessionStorage !== 'undefined' ? sessionStorage : null,
       // B3 设置注入（F9）：产品唯一受支持设置族 = 主题；store 结构面满足
       // web-code ThemeSettingsLike（fail-closed 校验在 web-brand host）。
-      settings: { themeHost: themeStore },
+      // W-FC-5 注记绕行 + 分账登记：ThemeSettingsStore.getSnapshot() 实返
+      // { value: ThemeSettings | undefined } 包裹形，而 ThemeSettingsLike 要求
+      // 设置对象直出（settingsPanel 读 snapshot.preference）——真缺陷疑面
+      //（面板偏好态可能读到 undefined），见工单 §2 分账登记。
+      settings: { themeHost: themeStore as unknown as ThemeSettingsLike },
       ...(execution !== undefined ? { execution } : {}),
     })
   } catch (error) {

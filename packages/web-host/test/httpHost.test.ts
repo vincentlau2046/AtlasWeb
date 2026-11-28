@@ -45,7 +45,8 @@ describe('httpHost loopback routes', () => {
       const noAuth = await fetch(`${ctx.base}/sessions`, { headers: { host: `${HOST}:${PORT}` } })
       expect(noAuth.status).toBe(401)
       // 2. 非 loopback Host → 403（fence 先于 auth 判 401 与否均可，但须拒）
-      const evil = await fetch(`${ctx.base}/sessions`, { headers: { cookie: `atlas_session=${ctx.cookie}` }, headers: { host: 'evil.example.com' } })
+      // W-FC-5：TS1117 重复键消除——原字面量双 headers 运行时后者恒胜（last-wins），语义不变
+      const evil = await fetch(`${ctx.base}/sessions`, { headers: { host: 'evil.example.com' } })
       expect([403, 401]).toContain(evil.status)
       const cookieHeader = `atlas_session=${ctx.cookie}`
       // 3. 真实 list

@@ -212,9 +212,11 @@ describe('follow stream backpressure + slot release', () => {
       //（真零窗口）——RST 对零读对端事件级不可观测（close/end/error 均不
       // 显形）；可移植判别面 = 服务端连接数：destroy → 归零；优雅 end 零
       // 窗口下永远完不成 flush → 连接恒挂（资源占用 = RED 形）。
-      const sock = createTcp({ host: HOST, port: PORT3 }, () => {
+      // W-FC-5 注记：createTcp 实为 net.createServer（历史命名），sock 按
+      // Socket 面消费（write/on）——类型注记，零运行时变更。
+      const sock = createTcp({ host: HOST, port: PORT3 } as never, () => {
         sock.write(`GET /sessions/s/follow?scopeId=main HTTP/1.1\r\nhost: ${HOST}:${PORT3}\r\ncookie: atlas_session=${cookie}\r\n\r\n`)
-      })
+      }) as unknown as import('node:net').Socket
       sock.on('error', () => {})
       const disconnected = await (async (): Promise<boolean> => {
         for (let t = 0; t <= 4000; t += 250) {

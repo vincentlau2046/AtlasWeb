@@ -13,7 +13,19 @@ import { request } from 'node:http'
 
 const HOST = '127.0.0.1'
 
-export interface SseEvent { kind: string; [k: string]: unknown }
+// W-FC-5 注记扩面：消费侧已知帧字段显式建模（reader 消费前恒先断言 kind——
+// 非本帧字段在类型面恒 truthy 属测试 reader 契约内简化，零运行时变更）。
+export interface SseEvent {
+  kind: string
+  schemaVersion: number
+  generation: string
+  baselineId: string
+  revision: number
+  cursor: string
+  reason: unknown
+  projection: { semantics?: string; messages?: unknown[]; [k: string]: unknown }
+  [k: string]: unknown
+}
 
 /** 流式 SSE 事件读取器：渐进消费 node:http response（背压/断连类用例唯一合法客户端形态） */
 export function sseReader(res: import('node:http').IncomingMessage) {

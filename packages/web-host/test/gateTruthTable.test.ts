@@ -56,8 +56,8 @@ describe('格 J: G1/G2 gate truth table (machine-evaluated)', () => {
     test('negative cases → gap: malformed / verdict-only prose / anchor mismatch / wrong verdict', () => {
       const { readFileSync } = require('node:fs') as typeof import('node:fs')
       const { join } = require('node:path') as typeof import('node:path')
-      const good = JSON.parse(readFileSync(join(import.meta.dir, '..', '..', '..', 'docs', 'attestations', 'gezi-i.json'), 'utf8')) as Record<string, unknown>
-      const cases: Array<[string, unknown]> = [
+      const good = JSON.parse(readFileSync(join(import.meta.dir, '..', '..', '..', 'docs', 'attestations', 'gezi-i.json'), 'utf8')) as Record<string, unknown> & { carrier: Record<string, unknown>; verdict: string; reportCommit: string; suites: Record<string, unknown> } // W-FC-5 注记：嵌套面窄化（读真档），零运行时变更
+      const cases: Array<[string, string]> = [ // W-FC-5 注记：cases 恒字符串字面（stringify/字面量），零运行时变更
         ['malformed', 'not json {'],
         ['verdict-only prose', '**VERDICT: CLOSED**（散文背书不被接受）'],
         ['anchor mismatch', JSON.stringify({ ...good, carrier: { ...good.carrier, upgradeSha256Prefix: 'deadbeef00000000' } })],

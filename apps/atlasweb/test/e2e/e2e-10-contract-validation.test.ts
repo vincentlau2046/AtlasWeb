@@ -75,7 +75,7 @@ describe('E2E-10 web-contract zod validation (browser-side proxy, strict)', () =
     const baseline = WebSessionEventSchema.parse(await reader.next())
     expect(baseline.kind).toBe('baseline')
     expect(baseline.schemaVersion).toBe(0)
-    expect(baseline.cursor.length).toBeGreaterThan(0) // ledger 发放（重入消费上游缺席，@71c2208）
+    expect((baseline as { cursor: string }).cursor.length).toBeGreaterThan(0) // ledger 发放（重入消费上游缺席，@71c2208）
 
     const { appendFileSync } = await import('node:fs')
     const { join } = await import('node:path')

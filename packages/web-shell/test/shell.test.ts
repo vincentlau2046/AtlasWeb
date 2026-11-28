@@ -66,7 +66,7 @@ describe('web-shell: bootClient over vendor Loader (stub module system)', () => 
     const { Context } = await import('../../../vendor/cordis/src/index.ts')
     const ctx = new Context()
     const plugins = Object.fromEntries(ATLAS_ENTRIES.map(id => [id, { ...OK }]))
-    plugins['@atlasweb/web-layout'] = new Error('bundle missing')
+    plugins['@atlasweb/web-layout'] = new Error('bundle missing') as unknown as { apply: () => void } // W-FC-5 注记：注入 Error 冒充插件形（boot 路径运行时零消费 apply），cast 收窄
     await expect(bootClient({
       ctx: ctx as never,
       modules: stubModules(plugins) as never,

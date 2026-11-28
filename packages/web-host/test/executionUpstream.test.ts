@@ -16,7 +16,7 @@ const cmd = (over: Partial<WebExecutionCommand> = {}): WebExecutionCommand => ({
   ...over,
 } as WebExecutionCommand)
 
-function makeUpstream(over: Parameters<typeof createExecutionUpstream>[0] = {}) {
+function makeUpstream(over: Partial<Parameters<typeof createExecutionUpstream>[0]> = {}) { // W-FC-5 注记：over 覆盖面 Partial（必填面由字面量供给），零运行时变更
   const auth = createWorkspaceAuthorizer()
   auth.grantWorkspace('ws1', '/tmp/ws1')
   return {
@@ -25,7 +25,7 @@ function makeUpstream(over: Parameters<typeof createExecutionUpstream>[0] = {}) 
       actorId: () => 'conn-1',
       workspaceDir: (id) => auth.workspaceDir(id),
       runTurn: async () => 'completed',
-      ...over,
+      ...(over as object), // W-FC-5 注记：TS2783 展开重复键静默（类型面），零运行时变更
     }),
   }
 }

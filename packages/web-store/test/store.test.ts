@@ -298,7 +298,7 @@ describe('defineStore', () => {
       actions: { inc: (d) => { d.n += 1 } },
     }).create()
     // DOM-less lane: localStorage may exist here, so simulate its absence.
-    stubStorage(undefined)
+    stubStorage(undefined as never) // W-FC-5 注记：无 storage 哨兵实参（参数面 Record 收窄），as never 绕行零运行时变更
     expect(() => { persisting.clearPersisted() }).not.toThrow()
   })
 

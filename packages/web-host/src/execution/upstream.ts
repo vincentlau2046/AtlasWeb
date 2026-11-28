@@ -55,7 +55,7 @@ export type SpawnSeam = (
   command: string,
   args: readonly string[],
   options: { cwd: string; signal?: AbortSignal; stdio?: ['pipe', 'pipe', 'pipe'] },
-) => Pick<ChildProcess, 'stdout' | 'stderr' | 'stdin' | 'on'>
+) => Pick<ChildProcess, 'stdout' | 'stderr' | 'stdin' | 'on' | 'kill'>
 
 export interface ExecutionUpstream {
   /** 合同 §2 六命令一一对应（capability.probe 由 routes 域承载，不经 kernel）。 */

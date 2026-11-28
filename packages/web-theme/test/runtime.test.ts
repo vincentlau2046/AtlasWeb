@@ -54,7 +54,7 @@ function stubHost(section?: Partial<ThemeSettings>) {
     mutate(ops) {
       let next = { ...(value ?? base) } as Record<string, unknown>
       for (const op of ops) next[op.path.join('.')] = op.value
-      value = next as ThemeSettings
+      value = next as unknown as ThemeSettings // W-FC-5 注记：mutate 测试通道宽形 cast 经 unknown 桥
       return Promise.resolve(true)
     },
     flush() { for (const fn of subs) fn() },

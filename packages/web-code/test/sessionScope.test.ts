@@ -23,6 +23,8 @@ function stubHandle(): AtlasFollowHandle {
   void ended
   return {
     events: (async function* () { /* 立即终态 */ })(),
+    // W-FC-5 注记：handle.state 面补员（controller 构造消费 duck-typed 形；本腿零断言）。
+    state: { getSnapshot: () => 'ended' as const, subscribe: () => () => {} },
     abort() { /* no-op */ },
     done,
   }
@@ -32,6 +34,7 @@ function stubHandle(): AtlasFollowHandle {
 function stubConnection(): AtlasConnection {
   return {
     credential: 'c',
+    listWorkspaces: async () => ({ workspaces: [] }),
     listSessions: async () => ({
       sessions: [
         { sessionId: 's1', title: 'Session one', createdAt: null, updatedAt: '2026-11-20T01:00:00Z', messageCount: 4, productId: 'atlascode', scopeId: 'main' },
@@ -78,12 +81,12 @@ describe('session scope adapter（ui-session 等价件）', () => {
     const controller = new WebCodeController(stubConnection())
     const adapter = createSessionScopeAdapter(controller)
     await controller.openSession('s1')
-    const first = bindingOf(adapter.current) as { key: string; ctx: object }
+    const first = bindingOf(adapter.current) as unknown as { key: string; ctx: object } // W-FC-5 注记：不重叠 cast 经 unknown 桥
     await controller.openSession('s1')
-    const reopen = bindingOf(adapter.current) as { key: string; ctx: object }
+    const reopen = bindingOf(adapter.current) as unknown as { key: string; ctx: object }
     expect(reopen.ctx).toBe(first.ctx)
     await controller.openSession('s2')
-    const switched = bindingOf(adapter.current) as { key: string; ctx: object }
+    const switched = bindingOf(adapter.current) as unknown as { key: string; ctx: object }
     expect(switched.key).toBe('s2')
     expect(switched.ctx).not.toBe(first.ctx)
   })
@@ -93,9 +96,11 @@ describe('session scope adapter（ui-session 等价件）', () => {
     const adapter = createSessionScopeAdapter(controller)
     await controller.openSession('s1')
     expect(adapter.bindingSource(undefined)).toBe(adapter.current)
-    expect(adapter.bindingSource(null)).toBe(adapter.current)
-    expect(adapter.bindingSource('s1')).toBe(adapter.current)
-    expect(bindingOf(adapter.bindingSource('other')).key).toBeUndefined()
+    // W-FC-5 注记：字符串/null 目标为 bindingSource 运行时支持形（typeof 分支），
+    // 契约面 SlotScopeTargetMap['session'] 为对象形——as never 绕行，零运行时变更。
+    expect(adapter.bindingSource(null as never)).toBe(adapter.current)
+    expect(adapter.bindingSource('s1' as never)).toBe(adapter.current)
+    expect(bindingOf(adapter.bindingSource('other' as never)).key).toBeUndefined()
   })
 
   test('renderArea：blank→empty 分支；selected→children', async () => {

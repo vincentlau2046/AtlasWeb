@@ -9,6 +9,7 @@ import {
   isFontSize, isThemePreference, normalizeFontFamily,
   type ThemeSettings,
 } from '@atlasweb/web-theme'
+import type { ThemeSettingsHost } from './index.ts'
 import type { ThemeSettingsStorage } from './storage.ts'
 
 /** Storage key for the durable theme settings document. */

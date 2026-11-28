@@ -77,7 +77,7 @@ describe('web-layout: layout store 动作', () => {
   test('retainMainPanels：失效选中收敛回 null（Conversation）', async () => {
     const inst = await newInstance()
     inst.actions.selectPanel(pid('p1'))
-    expect(inst.getSnapshot().panelInfo.activePanelId).toBe('p1')
+    expect(inst.getSnapshot().panelInfo.activePanelId).toBe('p1' as never) // W-FC-5 注记：branded MainPanelId 字面量绕行，零运行时变更
     inst.actions.retainMainPanels(['p2'])
     expect(inst.getSnapshot().panelInfo.activePanelId).toBeNull()
   })
@@ -101,9 +101,9 @@ describe('web-layout: LayoutController', () => {
   test('selectPanel 路由 store；未注册面板抛错且保留当前选中', async () => {
     const { inst, layout } = await makeLayout()
     layout.selectPanel(pid('p1'))
-    expect(inst.getSnapshot().panelInfo.activePanelId).toBe('p1')
+    expect(inst.getSnapshot().panelInfo.activePanelId).toBe('p1' as never) // W-FC-5 注记：branded MainPanelId 字面量绕行，零运行时变更
     expect(() => layout.selectPanel(pid('nope'))).toThrow(/not registered/)
-    expect(inst.getSnapshot().panelInfo.activePanelId).toBe('p1')
+    expect(inst.getSnapshot().panelInfo.activePanelId).toBe('p1' as never) // W-FC-5 注记：branded MainPanelId 字面量绕行，零运行时变更
   })
 
   test('beginNavigation 后发先至：前一个导航信号被 abort', async () => {

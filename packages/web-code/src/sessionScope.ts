@@ -15,7 +15,7 @@
 // ctx 身份（cordis Context 实例，registry.test 先例）：同 id 重开恒同
 // （零重挂），换 id 新建（重挂清 component-local 态——adoption 语义）。
 import { Context } from '@deepseek-ai/cordis'
-import type { SessionAreaProps, StandardSourceBinding, SlotScopeAdapter } from '@atlasweb/web-slots'
+import type { ScopedStandardSourceBinding, SessionAreaProps, StandardSourceBinding, SlotScopeAdapter } from '@atlasweb/web-slots'
 import type { WebCodeController } from './controller.ts'
 
 const BLANK: StandardSourceBinding = { key: undefined, hooks: {}, keyedHooks: {}, props: {} }
@@ -58,7 +58,7 @@ export function createSessionScopeAdapter(controller: WebCodeController): Sessio
       identityCtx = new Context()
       identityFor = id
     }
-    publish({ key: id, ctx: identityCtx!, hooks: {}, keyedHooks: {}, props: {} })
+    publish({ key: id, ctx: identityCtx!, hooks: {}, keyedHooks: {}, props: {} } as ScopedStandardSourceBinding)
   })
 
   const current = {

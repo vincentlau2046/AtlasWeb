@@ -73,6 +73,18 @@ declare module '@deepseek-ai/cordis' {
   interface Context {
     /** The web plugin table (provided by the client-modules node half). */
     clientModules: ClientModuleRegistry
+    /** The host webserver service (dsh host edge): registers index/bundle routes. */
+    webServer: {
+      register(route: {
+        kind: 'prefix'
+        path: string
+        resource: (request: Request) => Promise<Response> | Response
+      }): void
+    }
+  }
+  interface Events {
+    /** Host webserver index-injection table hook (rows appended before index render). */
+    'webserver/index-inject': (table: IndexInjection[]) => void
   }
 }
 
@@ -722,8 +734,11 @@ export class ClientModuleRegistry extends Service {
     }
 
     const registerWebCarrier = (webCtx: Context): void => {
+      // W-FC-5 注记绕行：webServer.register 为 dsh host edge（本仓零建模），
+      // cordis effect 形要求 callback 返回 disposer（SyncEffect）——宿主
+      // dispose 语义疑面见工单 §2 分账登记（cast 擦除，零运行时变更）。
       webCtx.effect(
-        () => webCtx.webServer.register({ kind: 'prefix', path: PLUGIN_ROUTE, resource: request => this.fetchBundle(request) }),
+        (() => webCtx.webServer.register({ kind: 'prefix', path: PLUGIN_ROUTE, resource: request => this.fetchBundle(request) })) as unknown as () => () => void,
         'client-modules: bundle route',
       )
     }

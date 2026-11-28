@@ -2,7 +2,7 @@
 // 会话清单/搜索/重放/follow 收敛 + RF4 切换 abort。
 import { describe, expect, test } from 'bun:test'
 import { WebCodeController } from '../src/controller.ts'
-import type { AtlasConnection, AtlasFollowHandle } from '@atlasweb/web-connection'
+import type { AtlasConnection, AtlasFollowHandle, AtlasFollowState, AtlasSessionEvent } from '@atlasweb/web-connection'
 
 /** Manual-emit follow handle stub. */
 function stubHandle(): AtlasFollowHandle & { emit(event: unknown): Promise<void>; abortCalled: boolean; setState(next: string): void } {
@@ -12,12 +12,13 @@ function stubHandle(): AtlasFollowHandle & { emit(event: unknown): Promise<void>
   let resolveDone!: () => void
   const done = new Promise<void>(resolve => { resolveDone = resolve })
   const finish = (): void => { ended = true; wake?.(); resolveDone() }
-  const events = {
+  // W-FC-5 注记：流形上下文注记（done:false 字面量随 IteratorYieldResult 语境化），零运行时变更。
+  const events: AsyncIterable<AtlasSessionEvent> = {
     [Symbol.asyncIterator]() {
       return {
         async next() {
           for (;;) {
-            if (queue.length > 0) return { value: queue.shift(), done: false }
+            if (queue.length > 0) return { value: queue.shift() as AtlasSessionEvent, done: false } // W-FC-5 注记：队列元素 cast（stub 队列 unknown 装载）
             if (ended) return { value: undefined, done: true }
             await new Promise<void>(resolve => { wake = () => { wake = null; resolve() } })
           }
@@ -27,7 +28,7 @@ function stubHandle(): AtlasFollowHandle & { emit(event: unknown): Promise<void>
   }
   // A4 状态面（控制器订阅的 duck-typed 形）。
   const stateListeners = new Set<() => void>()
-  let state: string = 'live'
+  let state: AtlasFollowState = 'live' // W-FC-5 注记：状态面收窄为协议联合（stub 原宽 string）
   const handle = {
     events,
     abortCalled: false,
@@ -35,10 +36,10 @@ function stubHandle(): AtlasFollowHandle & { emit(event: unknown): Promise<void>
       getSnapshot: () => state,
       subscribe: (fn: () => void) => { stateListeners.add(fn); return () => { stateListeners.delete(fn) } },
     },
-    setState(next: string): void { state = next; for (const l of stateListeners) l() },
+    setState(next: AtlasFollowState): void { state = next; for (const l of stateListeners) l() },
     abort() { handle.abortCalled = true; finish() },
     done,
-    emit: async event => {
+    emit: async (event: unknown) => {
       queue.push(event)
       wake?.()
       // Settle: let the detached pump drain the event before emit resolves.
@@ -53,6 +54,7 @@ function stubConnection() {
   const handles: ReturnType<typeof stubHandle>[] = []
   const connection: AtlasConnection = {
     credential: 'c',
+    listWorkspaces: async () => ({ workspaces: [] }),
     listSessions: async () => ({
       sessions: [
         { sessionId: 's1', title: 'Session one', createdAt: '2026-11-20T00:00:00Z', updatedAt: '2026-11-20T01:00:00Z', messageCount: 4, productId: 'atlascode', scopeId: 'main' },
@@ -346,6 +348,7 @@ describe('WebCodeController — F6-PAGE 超帽分页行进', () => {
     let pageCalls = 0
     const connection: AtlasConnection = {
       credential: 'c',
+      listWorkspaces: async () => ({ workspaces: [] }),
       listSessions: async () => ({ sessions: [] }),
       searchSessions: async () => ({ results: [] }),
       replaySession: (async (sessionId: string, opts?: unknown) => {

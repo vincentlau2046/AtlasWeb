@@ -143,8 +143,12 @@ export async function connect(config: AtlasConnectionConfig): Promise<AtlasConne
   function headers(): Record<string, string> {
     // 空 credential（浏览器 ambient cookie 面）→ 零 Bearer 头，凭据随
     // cookie jar 同源自动携带；Node/E2E 面 Bearer 原样。
-    if (credential.length === 0) return {}
-    return { authorization: `Bearer ${credential}` }
+    // 闭包内窄化不跨函数边界——调用序上 credential 已恒被赋值（redeem 或
+    // 预共享路径先于任何请求）。W-FC-5 修形：内联 cast 形（const 提取为运行时
+    // 语句 minify 存活致 bundle +10B，工单 §2-3 终判守卫 FAIL 救回改形——
+    // cast 擦除，字节中性）。
+    if ((credential as string).length === 0) return {}
+    return { authorization: `Bearer ${credential as string}` }
   }
 
   async function request<T>(path: string): Promise<T> {

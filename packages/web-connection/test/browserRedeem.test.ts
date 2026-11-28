@@ -12,7 +12,7 @@ import { connect, AtlasConnectionError } from '../src/index'
 
 interface CapturedCall { url: string; headers: Record<string, string> }
 
-function browserLikeFetch(payload: unknown): { fetchFn: (url: string, init?: RequestInit) => Promise<unknown>; calls: CapturedCall[] } {
+function browserLikeFetch(payload: unknown): { fetchFn: typeof fetch; calls: CapturedCall[] } {
   const calls: CapturedCall[] = []
   const fetchFn = async (url: string, init?: RequestInit): Promise<unknown> => {
     calls.push({ url, headers: (init?.headers ?? {}) as Record<string, string> })
@@ -24,10 +24,10 @@ function browserLikeFetch(payload: unknown): { fetchFn: (url: string, init?: Req
       json: async () => payload,
     }
   }
-  return { fetchFn: fetchFn as unknown as (url: string, init?: RequestInit) => Promise<unknown>, calls }
+  return { fetchFn: fetchFn as unknown as typeof fetch, calls } // W-FC-5 注记：stub 收窄 typeof fetch 面（未建模 preconnect，零消费）
 }
 
-function nodeLikeFetch(payload: unknown, setCookie: string): { fetchFn: (url: string, init?: RequestInit) => Promise<unknown>; calls: CapturedCall[] } {
+function nodeLikeFetch(payload: unknown, setCookie: string): { fetchFn: typeof fetch; calls: CapturedCall[] } {
   const calls: CapturedCall[] = []
   const fetchFn = async (url: string, init?: RequestInit): Promise<unknown> => {
     calls.push({ url, headers: (init?.headers ?? {}) as Record<string, string> })
@@ -38,7 +38,7 @@ function nodeLikeFetch(payload: unknown, setCookie: string): { fetchFn: (url: st
       json: async () => payload,
     }
   }
-  return { fetchFn: fetchFn as unknown as (url: string, init?: RequestInit) => Promise<unknown>, calls }
+  return { fetchFn: fetchFn as unknown as typeof fetch, calls } // W-FC-5 注记：stub 收窄 typeof fetch 面（未建模 preconnect，零消费）
 }
 
 const LIST_PAYLOAD = { kind: 'response', sessions: [], schemaVersion: 0 }

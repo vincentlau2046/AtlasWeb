@@ -8,7 +8,7 @@ import { StatusStrip, type StatusStripProps } from '../src/views/StatusStrip.tsx
 import { DeliverablesCard } from '../src/views/DeliverablesCard.tsx'
 import { SettingsPanel, type ThemeSettingsLike } from '../src/settings/settingsPanel.tsx'
 import type { ExecutionStatusModel } from '../src/execution/executionController.ts'
-import { emptyConversation } from '../src/projection.ts'
+import { emptyConversation, type ConversationModel } from '../src/projection.ts'
 
 function status(over: Partial<ExecutionStatusModel> = {}): ExecutionStatusModel {
   return {
@@ -58,12 +58,13 @@ describe('B3 StatusStrip（shell.bottom 产品状态条）', () => {
 
 describe('B3 DeliverablesCard（F8 转录推导 · 不造假）', () => {
   test('empty conversation → zero render', () => {
-    expect(renderToString(<DeliverablesCard conversation={emptyConversation('s1')} />)).toBe('')
+    expect(renderToString(<DeliverablesCard conversation={(emptyConversation as (id: string) => ConversationModel)('s1')} />)).toBe('') // W-FC-5 注记：契约 0 参，实参运行时被忽略，arity cast 零语义变更
   })
 
   test('derives from real kernel output: activity count + last assistant text + derived-source notice', () => {
+    // W-FC-5 注记：fixture 宽形（createdAt 数值等）经 unknown 桥收窄，消费面零依赖差异字段。
     const conversation = {
-      ...emptyConversation('s1'),
+      ...(emptyConversation as (id: string) => ConversationModel)('s1'), // W-FC-5 注记：同上 arity cast
       messages: [
         {
           id: 'm1', role: 'user' as const, createdAt: 1,
@@ -78,7 +79,7 @@ describe('B3 DeliverablesCard（F8 转录推导 · 不造假）', () => {
           ],
         },
       ],
-    }
+    } as unknown as ConversationModel
     const html = renderToString(<DeliverablesCard conversation={conversation} />)
     expect(html).toContain('data-deliverables')
     expect(html).toContain('data-deliverables-activities="2"')

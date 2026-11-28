@@ -22,7 +22,7 @@ describe('upstream @atlaswork/atlascode consumption', () => {
       const fakeEngine = {
         loadTranscriptFull: async () => ({ messages: new Map(), leafUuids: new Set() }),
         buildConversationChain: () => [],
-      }
+      } as unknown as import('@atlaswork/atlascode/web-session-runtime').ReadonlySessionEngine // W-FC-5 注记：fake 宽形收窄（测试零消费实参/元素型宽化），零运行时变更
       const runtime = createReadonlySessionRuntime({
         productId: 'atlascode',
         scopes: [{ scopeId: 'smoke', storageDir: dir }],
