@@ -5,6 +5,7 @@
  *   bun packages/web-host/src/launchCli.ts \
  *     --port 0 \
  *     --secret <>=16B> \
+ *     [--secret-file </path/to/0600-file>] \
  *     --scope main=/path/to/sessions [--scope work=/path2 ...] \
  *     [--static /path/to/atlasweb-dist] \
  *     [--follow-slow-consumer-ms 30000]
@@ -20,6 +21,11 @@
  *
  * fail-closed：secret 缺失/过短、scope 缺失或格式错、storageDir 非绝对路径
  * → 非零退出，零部分启动。
+ *
+ * --secret-file（W-USE-1 格 2）：0600 + 内容 ≥16 的持久 secret 文件——
+ * HMAC 签名密钥跨重启存活 = 已登录 cookie 跨重启（launch token 面不动：
+ * 内存 Set 进程生命周期，重启必作废，新 token 经重启就绪行重取）。与
+ * --secret 互斥；缺省即弃 randomBytes 形零变。
  */
 import { createSessionHost, type SessionHost } from './sessionHost'
 import { createLaunchAuth } from './auth'
@@ -27,12 +33,16 @@ import { createHttpHost } from './httpHost'
 import { createExecutionUpstream } from './execution/upstream'
 import { createWorkspaceAuthorizer } from './execution/workspaceAuth'
 import { randomBytes } from 'node:crypto'
-import { existsSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, statSync } from 'node:fs'
 
 interface CliArgs {
   port: number
   /** 可选：显式 secret（仅测试用——argv 经 /proc/cmdline 世界可读，CWE-214）。缺省 = 进程内 randomBytes(32) 即弃 secret。 */
   secret?: string
+  /** 可选：--secret-file 路径（W-USE-1 格 2）；解析期读入 secretFileContent。 */
+  secretFile?: string
+  /** --secret-file 内容（parseArgs fail-closed 校验后置入；main 消费）。 */
+  secretFileContent?: string
   scopes: Array<{ scopeId: string; storageDir: string }>
   followSlowConsumerMs?: number
   sessionTtlMs?: number
@@ -52,6 +62,7 @@ function parseArgs(argv: string[]): CliArgs {
     const a = argv[i]!
     if (a === '--port') args.port = Number(argv[++i] ?? '')
     else if (a === '--secret') args.secret = argv[++i] ?? ''
+    else if (a === '--secret-file') args.secretFile = argv[++i] ?? ''
     else if (a === '--scope') {
       const spec = argv[++i] ?? ''
       const eq = spec.indexOf('=')
@@ -70,6 +81,33 @@ function parseArgs(argv: string[]): CliArgs {
     else throw new Error(`unknown argument: ${a}`)
   }
   if (args.secret !== undefined && args.secret.length < 16) throw new Error('--secret (if given) must be >=16 bytes')
+  // W-USE-1 格 2（②a 持久 secret 选项）：--secret-file = HMAC 签名密钥持久
+  // 化（cookie 跨重启存活；token 面不动——auth.ts unredeemed 系内存 Set，
+  // 进程生命周期绑定，重启必作废与 secret 持久无关）。fail-closed 家族：
+  // 与 --secret 互斥 / 文件存在 + regular file / 0600 校验（CWE-214 同族：
+  // secret 文件世界可读 = 持久化收益反转）/ 内容 ≥16（content.length<16 拒
+  // ——≥16B 满足向自动成立，与 auth.ts:61 同判据防双错误面）。缺省即弃
+  // randomBytes 形零变（未给本参时行为逐字同 0.1.4）。
+  if (args.secret !== undefined && args.secretFile !== undefined) {
+    throw new Error('--secret and --secret-file are mutually exclusive')
+  }
+  if (args.secretFile !== undefined) {
+    if (!existsSync(args.secretFile)) {
+      throw new Error(`--secret-file: file does not exist: ${args.secretFile}`)
+    }
+    const st = statSync(args.secretFile)
+    if (!st.isFile()) {
+      throw new Error(`--secret-file: not a regular file: ${args.secretFile}`)
+    }
+    if ((st.mode & 0o777) !== 0o600) {
+      throw new Error(`--secret-file: must have 0600 permissions (got ${(st.mode & 0o777).toString(8).padStart(4, '0')}): ${args.secretFile}`)
+    }
+    const content = readFileSync(args.secretFile, 'utf8')
+    if (content.length < 16) {
+      throw new Error(`--secret-file: content must be >=16 bytes (got ${content.length} chars): ${args.secretFile}`)
+    }
+    args.secretFileContent = content
+  }
   if (!Number.isInteger(args.port) || args.port < 0 || args.port > 65535) throw new Error('--port invalid')
   // 数值参数 fail-closed（e2e 发现④）：NaN/Infinity 不得静默入
   // createLaunchAuth（ttl 行为未定义）/ pump 超时（setTimeout(NaN) 即触发
@@ -119,8 +157,9 @@ export async function main(argv: string[]): Promise<void> {
   })
   const auth = createLaunchAuth({
     // CWE-214：缺省即弃 secret（randomBytes 32B，仅存进程内）；--secret 形态
-    // 仅供测试复现，勿在生产使用（/proc/cmdline 世界可读）。
-    secret: args.secret ?? randomBytes(32).toString('base64url'),
+    // 仅供测试复现，勿在生产使用（/proc/cmdline 世界可读）。--secret-file
+    // （W-USE-1 格 2）= 0600 文件持久 secret（cookie 跨重启；token 面不动）。
+    secret: args.secret ?? args.secretFileContent ?? randomBytes(32).toString('base64url'),
     ...(args.sessionTtlMs !== undefined ? { sessionTtlMs: args.sessionTtlMs } : {}),
   })
   // 执行能力装配（B 附表 §1，默认 off——args.execution=false 时零构造，

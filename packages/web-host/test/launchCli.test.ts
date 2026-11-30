@@ -5,8 +5,9 @@ import { describe, expect, test } from 'bun:test'
 // → stdout 恰一行 JSON {ready:true, port, token} → 该 token 经
 // GET /auth/redeem 兑换 cookie → /sessions 200（父进程零直造 cookie）；
 // SIGTERM → 优雅退出（exit code 0/143 视关闭竞态，端口释放）。
-import { spawn } from 'node:child_process'
-import { mkdtempSync, writeFileSync, rmSync, symlinkSync } from 'node:fs'
+import { spawn, type ChildProcessByStdio } from 'node:child_process'
+import type { Readable } from 'node:stream'
+import { chmodSync, mkdirSync, mkdtempSync, writeFileSync, rmSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -224,5 +225,190 @@ describe('launchCli seam (E2E-01/02 anchor)', () => {
       child.kill('SIGKILL')
       rmSync(dir, { recursive: true, force: true })
     }
+  })
+
+  // W-USE-1 格 2（②a 持久 secret 选项）：--secret-file <path> = HMAC 密钥
+  // 持久化（cookie 跨重启存活）；token 面不动（auth.ts 内存 Set 进程生命
+  // 周期 = 单次性诚实直证，重启必作废、与 secret 持久无关）；缺省即弃
+  // randomBytes 形零变。fail-closed 家族：与 --secret 互斥 / 存在 + regular
+  // file / 0600 校验 / 内容 ≥16 判据（16 字符 ⇒ ≥16B 满足向，与 auth.ts:61
+  // 同判据防双错误面）。转办腿（e2e lane r-20261130-wuse1-red-sanitizepath
+  // 附记 → 内部闭环）：① 旧 cookie 通 ∥ ② 旧未兑换 token redeem 仍 401
+  // （负对照）③ 未配 --secret-file 重启 cookie 失效维持。单实例恰一 ready
+  // token（launchCli issueLaunchToken 恒一次）→ ①/②/③ 各独立链
+  // （spawn→redeem 或不兑换→SIGTERM→respawn→断言）。
+  describe('W-USE-1 格 2: --secret-file (cookie 跨重启, token 进程生命周期不动)', () => {
+    const SECRET = 'wuse1-persistent-secret-32bytes!!'
+
+    const mkSecretFile = (dir: string, content: string, mode: number): string => {
+      const p = join(dir, 'launch-secret')
+      writeFileSync(p, content, 'utf8')
+      chmodSync(p, mode)
+      return p
+    }
+
+    const spawnCli = (args: string[]): ChildProcessByStdio<null, Readable, Readable> =>
+      spawn('bun', [CLI, '--port', '0', ...args], { stdio: ['ignore', 'pipe', 'pipe'] })
+
+    /** spawn → stdout 恰一行 ready JSON（提前退出即 fail-fast）。 */
+    const spawnReady = async (args: string[]): Promise<{ child: ChildProcessByStdio<null, Readable, Readable>; port: number; token: string; stderr: string }> => {
+      const child = spawnCli(args)
+      let stdout = ''
+      let stderr = ''
+      child.stdout.on('data', (d: Buffer) => { stdout += d.toString() })
+      child.stderr.on('data', (d: Buffer) => { stderr += d.toString() })
+      for (let i = 0; i < 300; i++) {
+        const line = stdout.split('\n').find(l => l.trim().startsWith('{'))
+        if (line) {
+          const ready = JSON.parse(line) as { ready: boolean; port: number; token: string }
+          return { child, port: ready.port, token: ready.token, stderr }
+        }
+        if (child.exitCode !== null) break
+        await new Promise(r => setTimeout(r, 100))
+      }
+      child.kill('SIGKILL')
+      throw new Error(`no ready line; stderr=${stderr.slice(-500)}`)
+    }
+
+    /** fail-closed 腿：等进程退出收三流。 */
+    const runCliExit = async (args: string[]): Promise<{ code: number | null; stdout: string; stderr: string }> => {
+      const child = spawnCli(args)
+      let stdout = ''
+      let stderr = ''
+      child.stdout.on('data', (d: Buffer) => { stdout += d.toString() })
+      child.stderr.on('data', (d: Buffer) => { stderr += d.toString() })
+      const code = await new Promise<number | null>(resolve => child.once('exit', c => resolve(c)))
+      return { code, stdout, stderr }
+    }
+
+    const redeem = async (port: number, token: string): Promise<{ status: number; cookie: string | null }> => {
+      const res = await fetch(`http://127.0.0.1:${port}/auth/redeem?token=${encodeURIComponent(token)}`, { headers: { host: `127.0.0.1:${port}` } })
+      const m = /atlas_session=([^;]+)/.exec(res.headers.get('set-cookie') ?? '')
+      return { status: res.status, cookie: m?.[1] ?? null }
+    }
+
+    const listStatus = async (port: number, cookie: string): Promise<number> =>
+      (await fetch(`http://127.0.0.1:${port}/sessions?scopeId=main`, { headers: { host: `127.0.0.1:${port}`, cookie: `atlas_session=${cookie}` } })).status
+
+    const waitExit = (child: ChildProcessByStdio<null, Readable, Readable>): Promise<void> =>
+      new Promise(resolve => { if (child.exitCode !== null) resolve(); else child.once('exit', () => resolve()) })
+
+    test('happy path: 0600 + ≥16 → ready + redeem 链照常', async () => {
+      const dir = mkdtempSync(join(tmpdir(), 'atlasweb-use1h-'))
+      const secretFile = mkSecretFile(dir, SECRET, 0o600)
+      const { child, port, token } = await spawnReady(['--secret-file', secretFile, '--scope', `main=${dir}`])
+      try {
+        const r = await redeem(port, token)
+        expect(r.status).toBe(200)
+        expect(r.cookie).toBeTruthy()
+        expect(await listStatus(port, r.cookie!)).toBe(200)
+      } finally {
+        child.kill('SIGKILL')
+        rmSync(dir, { recursive: true, force: true })
+      }
+    }, 20_000)
+
+    test('① 旧 cookie 通：--secret-file 同形重启后已兑换 cookie 仍有效', async () => {
+      const dir = mkdtempSync(join(tmpdir(), 'atlasweb-use1a-'))
+      const secretFile = mkSecretFile(dir, SECRET, 0o600)
+      const one = await spawnReady(['--secret-file', secretFile, '--scope', `main=${dir}`])
+      const r1 = await redeem(one.port, one.token)
+      expect(r1.status).toBe(200)
+      expect(r1.cookie).toBeTruthy()
+      one.child.kill('SIGTERM')
+      await waitExit(one.child)
+      const two = await spawnReady(['--secret-file', secretFile, '--scope', `main=${dir}`])
+      try {
+        expect(await listStatus(two.port, r1.cookie!)).toBe(200)
+      } finally {
+        two.child.kill('SIGKILL')
+        rmSync(dir, { recursive: true, force: true })
+      }
+    }, 20_000)
+
+    test('② 旧未兑换 token：重启（同 --secret-file）后 redeem 仍 401（token 进程生命周期直证）', async () => {
+      const dir = mkdtempSync(join(tmpdir(), 'atlasweb-use1b-'))
+      const secretFile = mkSecretFile(dir, SECRET, 0o600)
+      const one = await spawnReady(['--secret-file', secretFile, '--scope', `main=${dir}`])
+      const staleToken = one.token // 不兑换即弃进程
+      one.child.kill('SIGTERM')
+      await waitExit(one.child)
+      const two = await spawnReady(['--secret-file', secretFile, '--scope', `main=${dir}`])
+      try {
+        expect((await redeem(two.port, staleToken)).status).toBe(401)
+        // 同进程新 token 兑换照常（对照：401 系 token 进程生命周期语义，非 redeem 面坏）
+        expect((await redeem(two.port, two.token)).status).toBe(200)
+      } finally {
+        two.child.kill('SIGKILL')
+        rmSync(dir, { recursive: true, force: true })
+      }
+    }, 20_000)
+
+    test('③ 负对照：缺省即弃形（无 --secret-file/--secret）重启后旧 cookie 失效维持', async () => {
+      const dir = mkdtempSync(join(tmpdir(), 'atlasweb-use1c-'))
+      const one = await spawnReady(['--scope', `main=${dir}`])
+      const r1 = await redeem(one.port, one.token)
+      expect(r1.status).toBe(200)
+      one.child.kill('SIGTERM')
+      await waitExit(one.child)
+      const two = await spawnReady(['--scope', `main=${dir}`])
+      try {
+        expect(await listStatus(two.port, r1.cookie!)).toBe(401)
+      } finally {
+        two.child.kill('SIGKILL')
+        rmSync(dir, { recursive: true, force: true })
+      }
+    }, 20_000)
+
+    test('fail-closed: 文件缺席 → 非零退出零 ready，message 显性', async () => {
+      const dir = mkdtempSync(join(tmpdir(), 'atlasweb-use1d-'))
+      const { code, stdout, stderr } = await runCliExit(['--secret-file', join(dir, 'absent'), '--scope', `main=${dir}`])
+      expect(code).not.toBe(0)
+      expect(code).not.toBeNull()
+      expect(stdout).not.toContain('"ready"')
+      expect(stderr).toContain('--secret-file')
+      expect(stderr).toContain('does not exist')
+      rmSync(dir, { recursive: true, force: true })
+    })
+
+    test('fail-closed: 权限非 0600（0644）→ 非零退出，message 显性 0600', async () => {
+      const dir = mkdtempSync(join(tmpdir(), 'atlasweb-use1e-'))
+      const secretFile = mkSecretFile(dir, SECRET, 0o644)
+      const { code, stdout, stderr } = await runCliExit(['--secret-file', secretFile, '--scope', `main=${dir}`])
+      expect(code).not.toBe(0)
+      expect(stdout).not.toContain('"ready"')
+      expect(stderr).toContain('0600')
+      rmSync(dir, { recursive: true, force: true })
+    })
+
+    test('fail-closed: 内容 <16 → 非零退出', async () => {
+      const dir = mkdtempSync(join(tmpdir(), 'atlasweb-use1f-'))
+      const secretFile = mkSecretFile(dir, 'short-secret', 0o600)
+      const { code, stdout, stderr } = await runCliExit(['--secret-file', secretFile, '--scope', `main=${dir}`])
+      expect(code).not.toBe(0)
+      expect(stdout).not.toContain('"ready"')
+      expect(stderr).toContain('16')
+      rmSync(dir, { recursive: true, force: true })
+    })
+
+    test('fail-closed: --secret 与 --secret-file 同给 → 互斥非零退出', async () => {
+      const dir = mkdtempSync(join(tmpdir(), 'atlasweb-use1g-'))
+      const secretFile = mkSecretFile(dir, SECRET, 0o600)
+      const { code, stdout, stderr } = await runCliExit(['--secret', 'another-secret-32-bytes!!!', '--secret-file', secretFile, '--scope', `main=${dir}`])
+      expect(code).not.toBe(0)
+      expect(stdout).not.toContain('"ready"')
+      expect(stderr).toContain('mutually exclusive')
+      rmSync(dir, { recursive: true, force: true })
+    })
+
+    test('fail-closed: 目录形路径 → 非零退出（regular file 校验）', async () => {
+      const dir = mkdtempSync(join(tmpdir(), 'atlasweb-use1i-'))
+      mkdirSync(join(dir, 'adir'))
+      const { code, stdout, stderr } = await runCliExit(['--secret-file', join(dir, 'adir'), '--scope', `main=${dir}`])
+      expect(code).not.toBe(0)
+      expect(stdout).not.toContain('"ready"')
+      expect(stderr).toContain('not a regular file')
+      rmSync(dir, { recursive: true, force: true })
+    })
   })
 })
