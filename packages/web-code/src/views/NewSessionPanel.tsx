@@ -1,19 +1,20 @@
 // W-USE-1 格 5（④ 新建会话）—— 会话列新建会话入口（纯投影）。
-// gate：probe ≠ ready → 零渲染（Composer 同族：execution off = 零渲染，
-// 不是 disabled 占位——工单字面「capability-gated Composer 同族」）；
-// workspaces 空 → 零渲染（WorkspaceListPanel fail-closed 同族）。工作区
-// 解析：单 workspace 无选择 → auto 唯一项（空实例首屏死端消除）；多
-// workspace 无选择 → hint 面 + 提交禁用（不杜撰绑定）。纪律：选择 ≠ 授权
-// ——服务端逐命令 workspaceAuth（E1）对表不变；创建错误面 = status.error
-// 同族（data-new-session-error 行，input 文本失败保留）。
+// gate（终审 Critical 1 修形）：**配置面非流相**——创建不依赖打开会话
+// （空实例 sessionId 缺 → attach disabled，phase gate 即死端）；挂点装配
+// 即 gate（config.execution 缺 → 控制器不构造 → 组件不挂，pw leg B 实证
+// 404 族），本组件不再持 phase。workspaces 空 → 零渲染（WorkspaceListPanel
+// fail-closed 同族）。工作区解析：单 workspace 无选择 → auto 唯一项（空
+// 实例首屏死端消除）；多 workspace 无选择 → hint 面 + 提交禁用（不杜撰
+// 绑定）。纪律：选择 ≠ 授权——服务端逐命令 workspaceAuth（E1）对表不变；
+// 创建错误面 = status.error 同族（data-new-session-error 行，input 文本
+// 失败保留）。pending（终审 Important 3/S3）：在途禁提交 + 输入只读 +
+// 重入守卫——创建回合引擎真跑，秒级在途，双击即双 spawn。
 import { useState } from 'react'
-import type { ExecutionPhase } from '../execution/executionController.ts'
 
 export interface NewSessionPanelProps {
-  phase: ExecutionPhase
   workspaces: Array<{ workspaceId: string }>
   selectedWorkspaceId: string | null
-  /** 创建面拒绝明示（status.error 同族；probe 失败走 phase 零渲染，不可达此处）。 */
+  /** 创建面拒绝明示（status.error 同族；挂点未装配则组件不在场）。 */
   createError?: { code: string; message: string }
   onCreate(workspaceId: string, text: string): void | Promise<void>
 }
@@ -28,9 +29,7 @@ export function resolveCreateWorkspace(
   return null
 }
 
-export function NewSessionPanel({ phase, workspaces, selectedWorkspaceId, createError, onCreate }: NewSessionPanelProps) {
-  // probe=off / disabled / error / probing → 零渲染（执行面不存在，非禁用态）。
-  if (phase !== 'ready') return null
+export function NewSessionPanel({ workspaces, selectedWorkspaceId, createError, onCreate }: NewSessionPanelProps) {
   // workspaces 空 → 零渲染（无授权工作区 = 无创建目标，fail-closed）。
   if (workspaces.length === 0) return null
   return (
@@ -43,17 +42,19 @@ export function NewSessionPanel({ phase, workspaces, selectedWorkspaceId, create
   )
 }
 
-function NewSessionForm({ workspaces, selectedWorkspaceId, createError, onCreate }: Omit<NewSessionPanelProps, 'phase'>) {
+function NewSessionForm({ workspaces, selectedWorkspaceId, createError, onCreate }: NewSessionPanelProps) {
   const [text, setText] = useState('')
+  const [pending, setPending] = useState(false)
   const workspaceId = resolveCreateWorkspace(workspaces, selectedWorkspaceId)
   const submit = (): void => {
-    if (workspaceId === null || text.trim().length === 0) return
+    if (pending || workspaceId === null || text.trim().length === 0) return
+    setPending(true)
     // 成功清输入、失败保留（Composer 同族）；错误面由 status.error 承载
-    // （props 回流 data-new-session-error），此处防 unhandled rejection。
+    // （props 回流 data-new-session-error）；finally 释放在途（失败可重试）。
     void (async () => {
       await onCreate(workspaceId, text)
       setText('')
-    })().catch(() => {})
+    })().catch(() => {}).finally(() => setPending(false))
   }
   return (
     <div className='webcode-new-session' data-new-session-panel>
@@ -70,13 +71,14 @@ function NewSessionForm({ workspaces, selectedWorkspaceId, createError, onCreate
         type='text'
         placeholder='首条消息…'
         value={text}
+        disabled={pending}
         onChange={e => setText(e.target.value)}
       />
       <button
         className='webcode-new-session-submit'
         data-new-session-submit
         type='button'
-        disabled={workspaceId === null}
+        disabled={workspaceId === null || pending}
         onClick={submit}
       >新建会话</button>
     </div>

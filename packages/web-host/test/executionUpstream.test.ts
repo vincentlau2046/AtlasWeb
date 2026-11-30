@@ -607,4 +607,30 @@ describe('createSpawnCliSessionCreator · 格 5 no-resume 新会话首发 turn',
     expect(streamJsonSessionId(line({ type: 'assistant', message: { content: [] } }))).toBeNull()
     expect(streamJsonSessionId('not json')).toBeNull()
   })
+
+  // —— 终审 S1/4（Important/Minor）修形腿：
+  // S1：result 行无 id 也须 stdin end()——end 只在 id 分支 = 无 id result 后
+  // stdin 永持 → 引擎不退（2026-11-27 定谳同形）→ close 不 fire → no-session_id
+  // 拒面不可达、POST 悬挂。
+  // 4：多 result 行 first-wins（首个带 id 的 result 行定谳；后到的 id 不得
+  // 覆写——last-wins 会返回陈旧/错误行）。
+  test('result 行无 session_id（exit 0）→ stdin 仍 end + 拒（no-session_id 面可达）', async () => {
+    const { createSpawnCliSessionCreator } = await import('../src/execution/upstream')
+    const f = fakeSpawn([line({ type: 'result', subtype: 'success' })], 0)
+    const creator = createSpawnCliSessionCreator({ workspaceDir: () => '/tmp/ws1', spawn: f.seam })
+    await expect(creator({ workspaceId: 'ws1', text: 'hi' })).rejects.toThrow(/session_id/)
+    expect(f.stdinEnds(), 'stdin must end on every result line (id or not)').toBeGreaterThanOrEqual(1)
+  })
+
+  test('多 result 行（两条带 id）→ first-wins（首带 id 行定谳，后到 id 不覆写）', async () => {
+    const { createSpawnCliSessionCreator } = await import('../src/execution/upstream')
+    const f = fakeSpawn([
+      line({ type: 'result', subtype: 'success', session_id: 'first-id' }),
+      line({ type: 'result', subtype: 'success', session_id: 'second-id' }),
+    ], 0)
+    const creator = createSpawnCliSessionCreator({ workspaceDir: () => '/tmp/ws1', spawn: f.seam })
+    const out = await creator({ workspaceId: 'ws1', text: 'hi' })
+    expect(out).toBe('first-id')
+  })
 })
+

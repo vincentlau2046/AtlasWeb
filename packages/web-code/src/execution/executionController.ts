@@ -94,6 +94,7 @@ export class ExecutionController {
   private readonly model: WritableSource<ExecutionStatusModel>
   private readonly seenEventIds = new Set<string>()
   private streamAbort: AbortController | undefined
+  private attachGen = 0
   private lastSubmit: { submitId: string; text: string } | undefined
 
   constructor(
@@ -120,16 +121,20 @@ export class ExecutionController {
     this.status = this.model
   }
 
-  /** 重新绑定并探活：abort 在途流 → probe → ready 即开流（绑定变更入口）。 */
+  /** 重新绑定并探活：abort 在途流 → probe → ready 即开流（绑定变更入口）。
+   * 代际守卫（终审 S2，latest-call-wins）：每次 attach 取 gen；probe await
+   * 后所有状态写与 startStream 仅当仍为最新代——陈旧 attach 的 probe 后到
+   * 不得开流（否则取代新流：队列/审批投影落错绑定）、不得覆写 phase。 */
   async attach(): Promise<void> {
+    const gen = ++this.attachGen
     this.streamAbort?.abort()
     this.streamAbort = undefined
     const binding = this.options.binding()
     if (binding === null) {
-      this.model.set({ ...emptyStatus(), phase: 'disabled' })
+      if (gen === this.attachGen) this.model.set({ ...emptyStatus(), phase: 'disabled' })
       return
     }
-    this.model.set({ ...emptyStatus(), phase: 'probing' })
+    if (gen === this.attachGen) this.model.set({ ...emptyStatus(), phase: 'probing' })
     let body: unknown
     try {
       const res = await this.transport.post('/execution/probe', {
@@ -139,19 +144,20 @@ export class ExecutionController {
         payload: {},
       })
       if (res.status !== 200) {
-        this.model.set({ ...emptyStatus(), phase: 'error', error: { code: 'probeFailed', message: `HTTP ${res.status}` } })
+        if (gen === this.attachGen) this.model.set({ ...emptyStatus(), phase: 'error', error: { code: 'probeFailed', message: `HTTP ${res.status}` } })
         return
       }
       body = res.body
     } catch (error) {
-      this.model.set({ ...emptyStatus(), phase: 'error', error: { code: 'probeFailed', message: String(error) } })
+      if (gen === this.attachGen) this.model.set({ ...emptyStatus(), phase: 'error', error: { code: 'probeFailed', message: String(error) } })
       return
     }
     const probe = body as { enabled?: unknown }
     if (probe?.enabled !== true) {
-      this.model.set({ ...emptyStatus(), phase: 'disabled' })
+      if (gen === this.attachGen) this.model.set({ ...emptyStatus(), phase: 'disabled' })
       return
     }
+    if (gen !== this.attachGen) return
     this.model.set({ ...emptyStatus(), phase: 'ready' })
     this.startStream(binding)
   }
@@ -227,13 +233,20 @@ export class ExecutionController {
    * session.create，bind.sessionId 必填不适用——创建时尚无会话）。200 回读
    * {sessionId}（引擎 result JSON session_id 回读形）；非 2xx / 200 缺
    * sessionId → status.error 明示 + throw（postCommand 同族错误面；fail-closed
-   * 零杜撰 id）。phase gate 同族：非 ready 零触达。
+   * 零杜撰 id）。**创建不依赖打开会话**（终审 Critical 1 修形：空实例
+   * sessionId 缺 → attach disabled 相 → phase gate 即死端；gate 在挂点装配
+   * 面——config.execution 缺则控制器不构造，见 index.tsx）。transport.post
+   * 网络拒 → commandRejected 明示 + throw（终审 Important 2：不静默）。
    */
   async createSession(input: { workspaceId: string; text: string }): Promise<{ sessionId: string }> {
-    if (this.model.getSnapshot().phase !== 'ready') {
-      throw new Error('createSession requires ready phase (execution capability gate)')
+    let res: { status: number; body: unknown }
+    try {
+      res = await this.transport.post('/execution/sessions', { workspaceId: input.workspaceId, text: input.text })
+    } catch (error) {
+      const message = `createSession rejected: ${error instanceof Error ? error.message : String(error)}`
+      this.patch({ error: { code: 'commandRejected', message } })
+      throw new Error(message)
     }
-    const res = await this.transport.post('/execution/sessions', { workspaceId: input.workspaceId, text: input.text })
     if (res.status < 200 || res.status >= 300) {
       const body = res.body as { message?: unknown } | null
       const detail = typeof body?.message === 'string' && body.message.length > 0 ? body.message : 'no detail'

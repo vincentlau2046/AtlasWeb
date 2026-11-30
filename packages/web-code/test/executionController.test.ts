@@ -303,12 +303,24 @@ describe('ExecutionController · createSession（格 5 新建会话）', () => {
     expect(last.body).toEqual({ workspaceId: 'ws1', text: '首发' })
   })
 
-  test('phase ≠ ready → throw 且 transport 零触达（gate 同族）', async () => {
+  test('无 session 绑定（disabled 相，空实例）→ 仍派发（创建不依赖打开会话——终审 Critical 1 死端消除面）', async () => {
     const transport = new CreateTransport()
     const { controller } = makeController(transport, null)
     await controller.attach()
-    await expect(controller.createSession({ workspaceId: 'ws1', text: 'hi' })).rejects.toThrow(/ready/)
-    expect(transport.posts.length).toBe(0)
+    expect(controller.status.getSnapshot().phase).toBe('disabled')
+    const r = await controller.createSession({ workspaceId: 'ws1', text: '首发' })
+    expect(r).toEqual({ sessionId: 'new-1' })
+    expect(transport.posts.at(-1)!.path).toBe('/execution/sessions')
+  })
+
+  test('transport.post 拒（网络失败）→ status.error 明示 + throw（不静默，终审 Important 2）', async () => {
+    const transport = new CreateTransport()
+    transport.post = async () => { throw new TypeError('fetch failed') }
+    const { controller } = makeController(transport)
+    await controller.attach()
+    await expect(controller.createSession({ workspaceId: 'ws1', text: 'hi' })).rejects.toThrow(/createSession/)
+    expect(controller.status.getSnapshot().error?.code).toBe('commandRejected')
+    expect(controller.status.getSnapshot().error?.message).toContain('fetch failed')
   })
 
   test('非 2xx → status.error 明示 + throw（HTTP 码 + detail 透传）', async () => {
@@ -328,5 +340,42 @@ describe('ExecutionController · createSession（格 5 新建会话）', () => {
     const { controller } = makeController(transport)
     await controller.attach()
     await expect(controller.createSession({ workspaceId: 'ws1', text: 'hi' })).rejects.toThrow(/sessionId/)
+  })
+})
+
+// —— 终审 S2（Important）：attach 代际守卫——陈旧 probe 续联不得取代新流。
+// 场景（格 5 创建胶水实证形）：select 触发 attach A（probe 慢）→ openSession
+// 触发 attach B（probe 快、开流）；A 的 probe 后到 → 不得 startStream(A 绑定)
+// 取代 B 的流（否则队列/审批投影落错绑定）。
+describe('ExecutionController · attach 代际守卫（latest-call-wins）', () => {
+  class DeferredProbeTransport extends FakeTransport {
+    gates: Array<(v: { status: number; body: unknown }) => void> = []
+    probeCalls = 0
+    override async post(path: string, body: unknown): Promise<{ status: number; body: unknown }> {
+      if (path === '/execution/probe') {
+        this.probeCalls += 1
+        const n = this.probeCalls
+        const gate = new Promise<{ status: number; body: unknown }>(resolve => { this.gates[n - 1] = resolve })
+        return gate
+      }
+      return super.post(path, body)
+    }
+  }
+
+  test('陈旧 attach 的 probe 后到 → 不开流、不覆写新流状态', async () => {
+    const transport = new DeferredProbeTransport()
+    const controller = new ExecutionController(transport, { binding: () => BINDING })
+    const a = controller.attach() // probe #1 悬
+    await new Promise(r => setTimeout(r, 10))
+    const b = controller.attach() // probe #2 悬（A 的流 abort 置空）
+    transport.gates[1]!({ status: 200, body: { enabled: true, supportedV: 0 } }) // B 先达
+    await b
+    await waitFor(() => transport.streams.length >= 1)
+    expect(transport.streams[0]).toMatchObject({ sessionId: 'sess1' })
+    // A 的 probe 后到（陈旧）——不得再开流。
+    transport.gates[0]!({ status: 200, body: { enabled: true, supportedV: 0 } })
+    await a
+    await new Promise(r => setTimeout(r, 30))
+    expect(transport.streams.length, 'stale attach must not open a second stream').toBe(1)
   })
 })

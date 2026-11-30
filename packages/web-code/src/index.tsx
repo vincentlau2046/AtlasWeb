@@ -290,13 +290,14 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
           onOpenSession={target => { void controller.openTarget(target) }}
           onSearch={query => { void controller.search(query) }}
         />
-        {/* 格 5：新建会话入口（会话列；gate 在面板内——phase ≠ ready 零
-            渲染，execution off = 零渲染 Composer 同族）。创建流 = createSession
-            → 绑定 workspace 意图 → 列表刷新 → 自动开新会话（工单 §1）。
-            错误面 = status.error（createSession 已 patch，面板行承载）。 */}
+        {/* 格 5：新建会话入口（会话列；gate = 配置面——exec 挂点在场即渲染，
+            **无 probe 相前置**（终审 Critical 1：空实例 attach disabled 相，
+            phase gate 即死端）；execution off = 挂点不装配零渲染 Composer
+            同族）。创建流 = createSession → 绑定 workspace 意图 → 列表刷新
+            → 自动开新会话（工单 §1）。错误面 = status.error（createSession
+            已 patch，面板行承载）。 */}
         {exec !== null && config.execution?.workspaces !== undefined && config.execution.workspaces.length > 0 && (
           <NewSessionPanel
-            phase={exec.phase}
             workspaces={config.execution.workspaces}
             selectedWorkspaceId={wsSelected}
             createError={exec.error}

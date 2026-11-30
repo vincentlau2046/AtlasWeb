@@ -367,12 +367,13 @@ export function createSpawnCliSessionCreator(options: {
           continue
         }
         const id = streamJsonSessionId(line)
-        if (id !== null) {
-          sessionId = id
-          // result 后 stdin 零用途：end() 释放管道（引擎 stdin 句柄持住
-          // 事件循环 → 不退/悬挂——runTurn 侧 2026-11-27 定谳同形）。
-          child.stdin?.end()
-        }
+        if (id !== null && sessionId === null) sessionId = id
+        // result 行（id 有无皆然）即 stdin 出口：end() 释放管道（引擎 stdin
+        // 句柄持住事件循环 → 不退/悬挂——runTurn 侧 2026-11-27 定谳同形）。
+        // 终审 S1：end 若只在 id 分支，无 id result 后 stdin 永持 → close
+        // 不 fire → no-session_id 拒面不可达、POST 悬挂。first-wins（终审
+        // 4）：首个带 id 的 result 行定谳，后到 id 不覆写。
+        if (streamJsonResult(line)) child.stdin?.end()
       }
     })
     child.stderr?.on('data', () => {})

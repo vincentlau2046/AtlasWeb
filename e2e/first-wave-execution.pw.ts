@@ -548,20 +548,24 @@ test('deny leaves the workspace untouched', async ({ page }) => {
 })
 
 // —— W-USE-1 格 5（④ 新建会话，工单 §1-V3/§2）——
-// 9.  `new-session entry renders when execution ready` — gate 面：ready 下
-//     新建会话入口（面板/输入/按钮）在场；单 workspace auto-bind → hint 零
-//     渲染（Composer 同族 gate 的正腿）。
+// 9.  `new-session entry renders on mount (config-face gate)` — gate 面：
+//     exec 挂点装配（配置面，**无 probe 相前置**——终审 Critical 1 修形：
+//     空实例 sessionId 缺 → attach disabled 相，phase gate 即死端）→ 入口
+//     在场；单 workspace auto-bind → hint 零渲染。
 // 10. `execution off: new-session entry zero-render and create route 404` —
 //     off = 零渲染（非 disabled 占位）+ POST /execution/sessions 404（404
-//     族，工单字面）。
+//     族，工单字面）。正.mount 标记先行（终审 Minor 7：先证壳在场，零渲染
+//     判据才有意义——否则白屏也假绿）。
 // 11. `create flow: new session lands in list with engine transcript` —
 //     判据腿（引擎真跑）：建（无 --resume 首发 turn）→ 列表刷新可见 → 自动
 //     开新会话（选中）→ transcript 落引擎编码目录且文件名 ≡ 回读 session_id
-//     （host 零 transcript 写红线：文件由引擎落盘）。**需引擎回合收口**——
-//     引擎 0.1.131 × 真 settings mcpServers 剖面悬挂形下本腿环境红（F4
-//     2026-12-01 终判：环境剖面×引擎代差，非制品缺陷；最小剖面/新引擎收口
-//     环境绿），定性归 e2e lane 剖面面。
-test('new-session entry renders when execution ready', async ({ page }) => {
+//     （host 零 transcript 写红线：文件由引擎落盘）→ **续聊段**（终审
+//     Minor 6）：Composer 续聊回合追加进同一 transcript（resume 语义，
+//     新文件零增长 → 判据红）。**需引擎回合收口**——引擎 0.1.131 × 真
+//     settings mcpServers 剖面悬挂形下本腿环境红（F4 2026-12-01 终判：
+//     环境剖面×引擎代差，非制品缺陷；最小剖面/新引擎收口环境绿），定性归
+//     e2e lane 剖面面。
+test('new-session entry renders on mount (config-face gate)', async ({ page }) => {
   const host = await launchInstalledBinExecution(installed)
   try {
     await openExecutionApp(page, host, host.workspaceId)
@@ -585,6 +589,8 @@ test('execution off: new-session entry zero-render and create route 404', async 
   try {
     await page.goto(host.redeemUrl)
     await page.goto(host.baseUrl)
+    // 正.mount 标记（终审 Minor 7）：先证应用壳在场，零渲染判据才有意义。
+    await expect(page.locator('[data-nav-column]')).toBeVisible({ timeout: 20_000 })
     // off = 零渲染（Composer 同族 gate；执行面不存在，非禁用占位）。
     await expect(page.locator('[data-exec-composer]')).toHaveCount(0)
     await expect(page.locator('[data-new-session-panel]')).toHaveCount(0)
@@ -626,6 +632,18 @@ test('create flow: new session lands in list with engine transcript', async ({ p
     })
     expect(userLines.length, 'first turn user line persisted by the engine').toBeGreaterThanOrEqual(1)
     expect(lines.join('\n')).toContain(firstTurn)
+    // 续聊段（终审 Minor 6）：自动开会话后 Composer 在场可续聊——续聊回合
+    // 追加进**同一** transcript（resume 语义；若引擎开新文件则本文件零增长
+    // → 判据红）。
+    const followUp = 'Reply with exactly the single word AGAIN and nothing else.'
+    await expect(page.locator('[data-exec-composer]')).toBeVisible({ timeout: 20_000 })
+    await page.locator('[data-exec-input]').fill(followUp)
+    await page.locator('[data-exec-submit]').click()
+    await waitFor(
+      () => existsSync(transcriptPath) && readFileSync(transcriptPath, 'utf8').includes(followUp),
+      90_000,
+      `follow-up turn to append to ${createdId}.jsonl`,
+    )
   } finally {
     host.close()
   }
