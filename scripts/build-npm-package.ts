@@ -19,11 +19,18 @@ const buildDir = join(repoRoot, 'build')
 
 // --name 可选（双组织发布，version-contract.md）：默认 @atlasharness/atlasweb；
 // 第二组织 @atlaswork/atlasweb。staging 目录按 scope 分离，tarball 名随包名。
+// --out 可选（测试重建隔离，F4 2026-12-01 制品纪律）：staging + tarball 落
+// 指定目录（绝对路径，fail-closed）——npmPackage.test 重建零写 build/，防
+// 「当前树内容 × 发布命名」漂移件覆盖发布名面；缺省 = build/（发布链语义
+// 不变，anchor-archive 消费面不动）。
 const args = process.argv.slice(2)
 let publishName = '@atlasharness/atlasweb'
+let outDir: string | undefined
 for (let i = 0; i < args.length; i += 1) {
   if (args[i] === '--name') {
     publishName = args[++i] ?? ''
+  } else if (args[i] === '--out') {
+    outDir = args[++i] ?? ''
   } else {
     console.error(`unknown argument: ${args[i]}`)
     process.exit(2)
@@ -33,8 +40,15 @@ if (!/^@[a-z0-9-]+\/[a-z0-9-]+$/.test(publishName)) {
   console.error(`invalid --name: ${publishName}`)
   process.exit(2)
 }
+if (outDir !== undefined && !outDir.startsWith('/')) {
+  console.error(`invalid --out: ${outDir} (absolute path required)`)
+  process.exit(2)
+}
 const scopeSuffix = publishName.split('/')[0].slice(1)
-const stagingDir = scopeSuffix === 'atlasharness' ? join(buildDir, 'npm-package') : join(buildDir, `npm-package-${scopeSuffix}`)
+const tarballDir = outDir ?? buildDir
+const stagingDir = outDir !== undefined
+  ? join(outDir, scopeSuffix === 'atlasharness' ? 'npm-package' : `npm-package-${scopeSuffix}`)
+  : (scopeSuffix === 'atlasharness' ? join(buildDir, 'npm-package') : join(buildDir, `npm-package-${scopeSuffix}`))
 
 const rootManifest = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8')) as {
   name: string
@@ -71,7 +85,8 @@ if (!existsSync(join(appDir, 'dist', 'index.html'))) {
   process.exit(1)
 }
 
-// staging 先清后建（幂等）。
+// staging 先清后建（幂等）；--out 面落点目录不存在则建。
+if (outDir !== undefined) mkdirSync(outDir, { recursive: true })
 rmSync(stagingDir, { recursive: true, force: true })
 mkdirSync(stagingDir, { recursive: true })
 
@@ -145,7 +160,7 @@ if (pack.exitCode !== 0) {
 // tarball 名 = npm pack 命名形（scope 去前缀）：atlasharness-atlasweb-<v>.tgz。
 const packed = `${publishName.replace('@', '').replace('/', '-')}-${version}.tgz`
 const stagedTarball = join(stagingDir, packed)
-const tarball = join(buildDir, packed)
+const tarball = join(tarballDir, packed)
 if (!existsSync(stagedTarball)) {
   console.error(`expected tarball missing: ${stagedTarball}`)
   process.exit(1)
