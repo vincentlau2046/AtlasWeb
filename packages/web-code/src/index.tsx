@@ -54,6 +54,8 @@ export { DeliverablesCard } from './views/DeliverablesCard.tsx'
 export { WorkspaceListPanel } from './views/WorkspaceListPanel.tsx'
 export { SettingsPanel } from './settings/settingsPanel.tsx'
 export type { ThemeSettingsLike } from './settings/settingsPanel.tsx'
+export { LaunchRecoveryScreen } from './recovery.tsx'
+export type { LaunchRecoveryScreenProps } from './recovery.tsx'
 
 /** Entry configuration (cordis plugin config channel; Task 9 wires the real values). */
 export interface WebCodeConfig {

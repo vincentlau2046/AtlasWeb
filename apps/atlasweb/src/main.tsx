@@ -16,7 +16,8 @@ import '@atlasweb/web-shell/base.css'
 import { provideThemeRuntime, installThemeStyles } from '@atlasweb/web-theme/client'
 import { createThemeSettingsStore, provideBrand } from '@atlasweb/web-brand'
 import { apply as applyLayout } from '@atlasweb/web-layout'
-import { apply as applyCode, createHttpExecutionTransport } from '@atlasweb/web-code'
+import { apply as applyCode, createHttpExecutionTransport, LaunchRecoveryScreen } from '@atlasweb/web-code'
+import { createRoot } from 'react-dom/client'
 import type { ThemeSettingsLike, WebCodeConfig } from '@atlasweb/web-code'
 import { connect } from '@atlasweb/web-connection'
 import type { ThemeSettingsStorage } from '@atlasweb/web-brand'
@@ -110,28 +111,40 @@ async function boot(): Promise<() => void> {
       ...(execution !== undefined ? { execution } : {}),
     })
   } catch (error) {
-    // A1 安装错误视图：兑换失败（打开链接无效/已过期且无 ambient cookie）
-    // → 恢复指引渲染，不崩空、不自动授权。与 NavigationColumnView 的
-    // 会话 401 指引同词汇族（atlasweb 重开命令）。
-    renderRecoveryNotice(container, error)
+    // W-USE-1 格 3（②b 未授权恢复屏）：兑换失败（打开链接无效/已过期且无
+    // ambient cookie）→ 交互恢复屏（说明 + launch token 输入 /auth/redeem
+    // 重试 + 新链接指引），不崩空、不自动授权。A1 词汇族连续（role=alert/
+    // AtlasWeb——'expired link explains recovery' 腿兼容）。
+    renderLaunchRecovery(container, error)
     return () => {}
   }
 
   return ctx.uiRenderer.mount(container)
 }
 
-/** 兑换失败恢复面：role='alert' 重开指引（含 atlasweb 命令词）。 */
-function renderRecoveryNotice(container: HTMLElement, error: unknown): void {
+/** 格 3 未授权恢复屏：token 重兑换成功 → reload 续 boot（cookie 面；URL 残
+ * token 已被 takeLaunchToken 预剥，无死 token 再炸循环）。 */
+function renderLaunchRecovery(container: HTMLElement, error: unknown): void {
   const detail = error instanceof Error ? error.message : String(error)
   container.replaceChildren()
-  const alert = document.createElement('div')
-  alert.setAttribute('role', 'alert')
-  alert.setAttribute('data-recovery-notice', '')
-  alert.textContent =
-    `AtlasWeb could not open this link (${detail}). The open link is single-use and may have expired. `
-    + 'Re-run the atlasweb command (atlasweb --scope <id>=<dir>) to get a fresh open link — '
-    + 'no automatic authorization is attempted.'
-  container.appendChild(alert)
+  createRoot(container).render(
+    <LaunchRecoveryScreen
+      detail={detail}
+      redeem={async token => {
+        let res: Response
+        try {
+          res = await fetch(`/auth/redeem?token=${encodeURIComponent(token)}`)
+        } catch {
+          return false
+        }
+        if (!res.ok) return false
+        // 成功：会话 cookie 已种 → reload 续 boot（cookie 面；URL 残 token
+        // 已被 takeLaunchToken 预剥，无死 token 再炸循环）。
+        window.location.reload()
+        return true
+      }}
+    />,
+  )
 }
 
 const dispose = await boot()

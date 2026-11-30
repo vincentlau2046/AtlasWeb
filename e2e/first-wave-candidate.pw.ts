@@ -91,6 +91,39 @@ test('expired link explains recovery', async ({ page }) => {
   }
 })
 
+// W-USE-1 格 3（②b 未授权恢复屏，工单 §2-V1 browser 级判据——审计建议 4：
+// PW DOM 防 curl 级假绿）：throw 面（URL token 兑换失败 → boot catch）升级
+// 交互恢复屏——说明 + token 输入（Redeem 提交 = /auth/redeem 重试）+ 新链接
+// 指引。入口取形：携乙实例 token 打甲实例（甲 boot 兑换 401 → throw 面；甲
+// 自身 token 保持未兑换，供成功重兑换）——单实例恰一 token（launchCli 单发
+// 形），消费形入口后无同实例新 token 可换（单次性），跨实例形 = 同构 401
+// 入口；裸载入（零 token 零 cookie）走 shell 内 data-list-error 既设指引面
+//（A1 波既设，格 3 触面外——工单字面 = throw 面）。
+test('unauthorized load offers token recovery screen', async ({ page }) => {
+  const host = await launchInstalledBin(installed, mainDir)
+  const other = await launchInstalledBin(installed, mainDir)
+  try {
+    // 乙 token 打甲 → 甲 boot 兑换 401 → throw 面 → 交互恢复屏。
+    await page.goto(`${host.baseUrl}/?token=${encodeURIComponent(other.token)}`)
+    const alert = page.getByRole('alert')
+    await expect(alert).toBeVisible({ timeout: 20_000 })
+    await expect(alert).toContainText('AtlasWeb')
+    const input = page.getByRole('textbox', { name: 'Launch token' })
+    await expect(input).toBeVisible()
+    // 坏 token → invalid 明示（停留恢复屏，不崩、不自动授权）。
+    await input.fill('bogus-token-not-in-any-set')
+    await page.getByRole('button', { name: 'Redeem' }).click()
+    await expect(page.locator('[data-recovery-invalid]')).toBeVisible({ timeout: 10_000 })
+    // 甲自身未兑换 token 重兑换成功 → reload 续 boot（cookie 面）→ 全 UI 可达。
+    await input.fill(host.token)
+    await page.getByRole('button', { name: 'Redeem' }).click()
+    await expect(page.getByRole('textbox', { name: 'Search sessions' })).toBeVisible({ timeout: 20_000 })
+  } finally {
+    host.close()
+    other.close()
+  }
+})
+
 test('bad scope fails closed', async () => {
   const { spawn } = await import('node:child_process')
   const { dirname, join } = await import('node:path')
