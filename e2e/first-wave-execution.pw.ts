@@ -49,7 +49,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { request as httpRequest } from 'node:http'
 import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
-import { cleanupInstalled, installTgz, launchInstalledBinExecution, type ExecutionHostHandle, type InstalledApp } from './fixtures/installedApp'
+import { cleanupInstalled, createSessionRoot, installTgz, launchInstalledBin, launchInstalledBinExecution, mkdtempSafe, type ExecutionHostHandle, type InstalledApp } from './fixtures/installedApp'
 
 let installed: InstalledApp
 
@@ -543,6 +543,90 @@ test('deny leaves the workspace untouched', async ({ page }) => {
     expect(terminals[0]!.type, 'denied turn completes (engine continues with the refusal)').toBe('turn.completed')
   } finally {
     sse.close()
+    host.close()
+  }
+})
+
+// —— W-USE-1 格 5（④ 新建会话，工单 §1-V3/§2）——
+// 9.  `new-session entry renders when execution ready` — gate 面：ready 下
+//     新建会话入口（面板/输入/按钮）在场；单 workspace auto-bind → hint 零
+//     渲染（Composer 同族 gate 的正腿）。
+// 10. `execution off: new-session entry zero-render and create route 404` —
+//     off = 零渲染（非 disabled 占位）+ POST /execution/sessions 404（404
+//     族，工单字面）。
+// 11. `create flow: new session lands in list with engine transcript` —
+//     判据腿（引擎真跑）：建（无 --resume 首发 turn）→ 列表刷新可见 → 自动
+//     开新会话（选中）→ transcript 落引擎编码目录且文件名 ≡ 回读 session_id
+//     （host 零 transcript 写红线：文件由引擎落盘）。**需引擎回合收口**——
+//     引擎 0.1.131 × 真 settings mcpServers 剖面悬挂形下本腿环境红（F4
+//     2026-12-01 终判：环境剖面×引擎代差，非制品缺陷；最小剖面/新引擎收口
+//     环境绿），定性归 e2e lane 剖面面。
+test('new-session entry renders when execution ready', async ({ page }) => {
+  const host = await launchInstalledBinExecution(installed)
+  try {
+    await openExecutionApp(page, host, host.workspaceId)
+    const panel = page.locator('[data-new-session-panel]')
+    await expect(panel).toBeVisible({ timeout: 20_000 })
+    // 单 workspace auto-bind：hint 零渲染（多 workspace 无选择 hint 面
+    // 由 SSR 单测钉；本腿 = auto 形正腿）。
+    await expect(page.locator('[data-new-session-hint]')).toHaveCount(0)
+    await expect(page.locator('[data-new-session-input]')).toBeVisible()
+    const submit = page.locator('[data-new-session-submit]')
+    await expect(submit).toBeVisible()
+    await expect(submit).toBeEnabled()
+  } finally {
+    host.close()
+  }
+})
+
+test('execution off: new-session entry zero-render and create route 404', async ({ page }) => {
+  const root = createSessionRoot(mkdtempSafe('atlasweb-exec-off-'))
+  const host = await launchInstalledBin(installed, root.mainDir)
+  try {
+    await page.goto(host.redeemUrl)
+    await page.goto(host.baseUrl)
+    // off = 零渲染（Composer 同族 gate；执行面不存在，非禁用占位）。
+    await expect(page.locator('[data-exec-composer]')).toHaveCount(0)
+    await expect(page.locator('[data-new-session-panel]')).toHaveCount(0)
+    // 404 族：POST /execution/sessions（带 cookie）→ 404（零 upstream 构造）。
+    const res = await page.request.post(`${host.baseUrl}/execution/sessions`, {
+      data: { workspaceId: 'ws1', text: 'hi' },
+    })
+    expect(res.status()).toBe(404)
+  } finally {
+    host.close()
+  }
+})
+
+test('create flow: new session lands in list with engine transcript', async ({ page }) => {
+  const host = await launchInstalledBinExecution(installed)
+  try {
+    await openExecutionApp(page, host, host.workspaceId)
+    const firstTurn = 'Reply with exactly the single word READY and nothing else.'
+    await page.locator('[data-new-session-input]').fill(firstTurn)
+    await page.locator('[data-new-session-submit]').click()
+    // 建后列表刷新可见：非 short-0001 的新会话行（session_id = 引擎 result
+    // JSON 回读形——列表 id 与落盘文件名一致性即判据本体）。
+    const newRow = page
+      .locator('[data-session-list] [data-session-id]:not([data-session-id="short-0001"])')
+      .first()
+    await expect(newRow, 'created session must appear in the refreshed list').toBeVisible({ timeout: 90_000 })
+    const createdId = await newRow.getAttribute('data-session-id')
+    expect(createdId, 'created session id must be a real engine session id').toBeTruthy()
+    expect(createdId).not.toBe('short-0001')
+    // 自动开新会话（选中）。
+    await expect(newRow).toHaveAttribute('data-selected', { timeout: 20_000 })
+    // transcript 落引擎编码目录（host 零写红线：文件由引擎写）——文件名 ≡
+    // 回读 session_id，user 行含首发文本。
+    const transcriptPath = join(host.scopeDir, `${createdId}.jsonl`)
+    await waitFor(() => existsSync(transcriptPath), 30_000, `engine transcript ${createdId}.jsonl to land`)
+    const lines = readFileSync(transcriptPath, 'utf8').split('\n').filter(l => l.trim().length > 0)
+    const userLines = lines.filter(l => {
+      try { return (JSON.parse(l) as { type?: unknown }).type === 'user' } catch { return false }
+    })
+    expect(userLines.length, 'first turn user line persisted by the engine').toBeGreaterThanOrEqual(1)
+    expect(lines.join('\n')).toContain(firstTurn)
+  } finally {
     host.close()
   }
 })
