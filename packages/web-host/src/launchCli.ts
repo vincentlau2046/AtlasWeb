@@ -13,9 +13,11 @@
  *
  * --host（W-USE-1 格 4）：绑定地址 + fence 允许 Host 集合扩展（{loopback
  * 族, 该精确值}——显式配置才扩，缺省 127.0.0.1 零变）。仅字面 IP/localhost
- * （非 IP 主机名拒收，防 DNS rebinding 面）；unspecified 地址（0.0.0.0/::）
- * 拒收——bind 成功但 Host 头永不等于 0.0.0.0 = 全 403 新死路，请指定具体 IP。
- * IPv6 双形归一（[x] ≡ x）。
+ * （非 IP 主机名拒收，防 DNS rebinding 面）；unspecified 地址（0.0.0.0/::
+ * 及 IPv4-mapped 全零族——v6 经 WHATWG 序列化规范化后判定，非规范拼写
+ * 长形/hex/dotted 同拦）拒收——bind 成功但 Host 头永不匹配 = 全 403 新死路，
+ * 请指定具体 IP。IPv6 双形归一（[x] ≡ x）+ v6 规范压缩形归一（配置侧长形
+ * 入、浏览器规范形比）。
  *
  * 安全显文：非 loopback 绑定 = HTTP 明文 bearer token/cookie 可经网络嗅探，
  * 生产建议 SSH 隧道或反代 TLS 终结（S0 loopback trust fence 扩展的随件告知）。
@@ -133,7 +135,20 @@ function parseArgs(argv: string[]): CliArgs {
     if (args.host !== 'localhost' && isIP(args.host) === 0) {
       throw new Error(`--host: only a literal IP or localhost is allowed (got "${args.host}") — non-IP hostnames are rejected to prevent DNS rebinding`)
     }
-    if (args.host === '0.0.0.0' || args.host === '::') {
+    // v6 规范化（F4 审视发现 1 折入，V2 尾）：isIP 只验形不归一——长形全零
+    // （0:0:0:0:0:0:0:0 ≠ '::'）与 IPv4-mapped 全零（::ffff:0.0.0.0 dotted /
+    // 0:0:0:0:0:ffff:0:0 hex）等非规范拼写绕过字面 unspecified 判定 → bind
+    // 全接口 + Host 头永不匹配 = 规则本要拦的新死路；长形合法 v6 与浏览器
+    // Host 规范压缩形字面不等 = fence 全 403 死路。WHATWG 序列化取规范形
+    // （实测：长形全零/::0.0.0.0 → '::'；::ffff:0.0.0.0 与 hex 形同坍缩
+    // '::ffff:0:0'；2001:0db8:0005:: → '2001:db8:5::'），unspecified 判定与
+    // fence 允许集比较均在规范形上。v4/localhost 不入此支（逐字零变）；
+    // h 已验 isIP=6（hex/colon/dot 字符族，无 URL 元字符注入面）；isIP=6 形
+    // 入 URL 不抛（抛出也是 fatal 非零退出，fail-closed 向）。
+    if (isIP(args.host) === 6) {
+      args.host = new URL(`http://[${args.host}]/`).hostname.replace(/^\[|\]$/g, '')
+    }
+    if (args.host === '0.0.0.0' || args.host === '::' || args.host === '::ffff:0:0') {
       throw new Error(`--host: unspecified address "${args.host}" can never match a Host header (bind would succeed but every request 403s) — 请指定具体 IP`)
     }
   }

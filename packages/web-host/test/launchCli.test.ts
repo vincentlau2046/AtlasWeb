@@ -469,6 +469,46 @@ describe('launchCli seam (E2E-01/02 anchor)', () => {
       expect(stderr).toContain('请指定具体 IP')
     })
 
+    // F4 审视发现 1 折入（V2 尾）：unspecified 拒收若为字面等值（'0.0.0.0'/'::'）
+    // 则被非规范拼写绕过——0:0:0:0:0:0:0:0 isIP=6 且 ≠'::' → 过门 → bind 全
+    // 接口 + Host 永不匹配 = 规则本要拦的新死路；::ffff:0.0.0.0（dotted）与
+    // 0:0:0:0:0:ffff:0:0（hex）同族。实测 WHATWG 规范形：长形全零/::0.0.0.0 →
+    // '::'；::ffff:0.0.0.0 与 hex 形同坍缩为 '::ffff:0:0'（非 dotted）。
+    test('fail-closed: --host 0:0:0:0:0:0:0:0（长形全零 v6）→ 非零退出 + 请指定具体 IP（字面等值绕过面销）', async () => {
+      const { code, stdout, stderr } = await runExitG4(['--host', '0:0:0:0:0:0:0:0'])
+      expect(code).not.toBe(0)
+      expect(stdout).not.toContain('"ready"')
+      expect(stderr).toContain('请指定具体 IP')
+    })
+
+    test('fail-closed: --host ::ffff:0.0.0.0（IPv4-mapped 全零 dotted）→ 非零退出 + 请指定具体 IP', async () => {
+      const { code, stdout, stderr } = await runExitG4(['--host', '::ffff:0.0.0.0'])
+      expect(code).not.toBe(0)
+      expect(stdout).not.toContain('"ready"')
+      expect(stderr).toContain('请指定具体 IP')
+    })
+
+    test('fail-closed: --host 0:0:0:0:0:ffff:0:0（同族 hex 形，规范化坍缩）→ 非零退出 + 请指定具体 IP', async () => {
+      const { code, stdout, stderr } = await runExitG4(['--host', '0:0:0:0:0:ffff:0:0'])
+      expect(code).not.toBe(0)
+      expect(stdout).not.toContain('"ready"')
+      expect(stderr).toContain('请指定具体 IP')
+    })
+
+    test('happy: --host 0:0:0:0:0:0:0:1（长形合法 v6）→ 规范化 ready.host=::1 + fence 放行（长形/浏览器规范形死路面销）', async () => {
+      const { child, ready } = await spawnReadyG4(['--host', '0:0:0:0:0:0:0:1'])
+      try {
+        // 规范形：浏览器 Host 恒为规范压缩形（[::1]:port），配置侧长形不归一
+        // = fence 字面不等全 403 死路。
+        expect(ready['host']).toBe('::1')
+        const port = ready['port'] as number
+        const allowed = await fetch(`http://[::1]:${port}/sessions`, { headers: { host: `[::1]:${port}` } })
+        expect(allowed.status).toBe(401)
+      } finally {
+        child.kill('SIGKILL')
+      }
+    })
+
     test('fail-closed: --host myhost.local（非 IP 字面量）→ 非零退出 + literal IP or localhost（DNS rebinding 面）', async () => {
       const { code, stdout, stderr } = await runExitG4(['--host', 'myhost.local'])
       expect(code).not.toBe(0)
