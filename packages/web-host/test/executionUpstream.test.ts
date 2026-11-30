@@ -488,3 +488,123 @@ describe('单接触点纪律（自动执法腿）', () => {
     expect(violations).toEqual([])
   })
 })
+
+// W-USE-1 格 5（④ 新建会话，工单 §1-V3）：session creator 真体形——
+// spawn `atlas -p <text>` **无 --resume**（新会话首发 turn，cwd = 授权工作区
+// 目录）；result JSON `session_id` 回读 = 新会话 id（引擎落 transcript，
+// **host 零写红线维持**：creator 只 spawn + 读 stdout，零 transcript 写路径）。
+// 创建回合无 kernel 审批链绑定 → approval_request fail-closed deny 回写
+// （C1-e 方向：引擎收 deny 继续/收口，无 host 直通授权旁路）。
+describe('createSpawnCliSessionCreator · 格 5 no-resume 新会话首发 turn', () => {
+  const line = (obj: unknown): string => `${JSON.stringify(obj)}\n`
+
+  function fakeSpawn(lines: string[], exitCode: number): {
+    seam: SpawnSeam
+    calls: Array<{ command: string; args: string[]; cwd: string }>
+    stdinWrites: string[]
+    stdinEnds: () => number
+  } {
+    type Listener = (chunk: Buffer) => void
+    const stdoutListeners: Listener[] = []
+    const closeListeners: Array<(code: number | null) => void> = []
+    const calls: Array<{ command: string; args: string[]; cwd: string }> = []
+    const stdinWrites: string[] = []
+    let stdinEnds = 0
+    const child = {
+      stdout: { on: (_: string, l: Listener) => { stdoutListeners.push(l) } },
+      stderr: { on: () => {} },
+      stdin: {
+        write: (s: string) => { stdinWrites.push(s); return true },
+        end: () => { stdinEnds += 1 },
+        on: () => {},
+      },
+      on: (ev: string, l: (code: number | null) => void) => { if (ev === 'close') closeListeners.push(l) },
+      kill: () => { closeListeners.forEach((l) => l(null)) },
+    }
+    const seam: SpawnSeam = (command, args, options) => {
+      calls.push({ command, args: [...args], cwd: options.cwd })
+      queueMicrotask(() => {
+        stdoutListeners.forEach((l) => l(Buffer.from(lines.join(''))))
+        closeListeners.forEach((l) => l(exitCode))
+      })
+      return child as never
+    }
+    return { seam, calls, stdinWrites, stdinEnds: () => stdinEnds }
+  }
+
+  test('no-resume spawn 形：args 零 --resume + -p 携首发文本 + cwd=授权工作区', async () => {
+    const { createSpawnCliSessionCreator } = await import('../src/execution/upstream')
+    const f = fakeSpawn([line({ type: 'result', subtype: 'success', session_id: 'new-sess-1' })], 0)
+    const creator = createSpawnCliSessionCreator({ workspaceDir: (id) => (id === 'ws1' ? '/tmp/ws1' : undefined), spawn: f.seam })
+    await creator({ workspaceId: 'ws1', text: '首发 turn 文本' })
+    expect(f.calls.length).toBe(1)
+    expect(f.calls[0]!.command).toBe('atlas')
+    expect(f.calls[0]!.args).not.toContain('--resume')
+    expect(f.calls[0]!.args).not.toContain('--resume='.slice(0, 8))
+    expect(f.calls[0]!.args.filter(a => a.startsWith('--resume')).length).toBe(0)
+    expect(f.calls[0]!.args).toContain('-p')
+    expect(f.calls[0]!.args[f.calls[0]!.args.indexOf('-p') + 1]).toBe('首发 turn 文本')
+    expect(f.calls[0]!.cwd).toBe('/tmp/ws1')
+  })
+
+  test('result JSON session_id 回读 → {sessionId}（与 result JSON 一致）', async () => {
+    const { createSpawnCliSessionCreator } = await import('../src/execution/upstream')
+    const f = fakeSpawn([line({ type: 'result', subtype: 'success', session_id: 'abc-123' })], 0)
+    const creator = createSpawnCliSessionCreator({ workspaceDir: () => '/tmp/ws1', spawn: f.seam })
+    const out = await creator({ workspaceId: 'ws1', text: 'hi' })
+    expect(out).toBe('abc-123')
+  })
+
+  test('exit 非 0 → 拒（engineSessionFailed，session_id 纵有也不回读）', async () => {
+    const { createSpawnCliSessionCreator } = await import('../src/execution/upstream')
+    const f = fakeSpawn([line({ type: 'result', session_id: 'ghost' })], 1)
+    const creator = createSpawnCliSessionCreator({ workspaceDir: () => '/tmp/ws1', spawn: f.seam })
+    await expect(creator({ workspaceId: 'ws1', text: 'hi' })).rejects.toThrow(/engine session creation failed/)
+  })
+
+  test('result 缺 session_id（exit 0）→ 拒（fail-closed，零杜撰 id）', async () => {
+    const { createSpawnCliSessionCreator } = await import('../src/execution/upstream')
+    const f = fakeSpawn([line({ type: 'result', subtype: 'success' })], 0)
+    const creator = createSpawnCliSessionCreator({ workspaceDir: () => '/tmp/ws1', spawn: f.seam })
+    await expect(creator({ workspaceId: 'ws1', text: 'hi' })).rejects.toThrow(/session_id/)
+  })
+
+  test('审批请求 → deny 决策行回写（创建回合无 kernel 审批链，fail-closed）+ stdin result 后 end', async () => {
+    const { createSpawnCliSessionCreator } = await import('../src/execution/upstream')
+    const f = fakeSpawn([
+      line({ type: 'approval_request', approval_id: 'ap-1', tool_name: 'Bash', input_digest: {}, session_id: 'x' }),
+      line({ type: 'result', subtype: 'success', session_id: 's-9' }),
+    ], 0)
+    const creator = createSpawnCliSessionCreator({ workspaceDir: () => '/tmp/ws1', spawn: f.seam })
+    const out = await creator({ workspaceId: 'ws1', text: 'hi' })
+    expect(out).toBe('s-9')
+    expect(f.stdinWrites.length).toBe(1)
+    const decision = JSON.parse(f.stdinWrites[0]!) as { type: string; approval_id: string; decision: string }
+    expect(decision).toEqual({ type: 'approval_response', approval_id: 'ap-1', decision: 'denied' })
+    expect(f.stdinEnds()).toBeGreaterThanOrEqual(1)
+  })
+
+  test('未授权工作区 → 硬错（cwd 不可解析，fail-closed）', async () => {
+    const { createSpawnCliSessionCreator } = await import('../src/execution/upstream')
+    const f = fakeSpawn([], 0)
+    const creator = createSpawnCliSessionCreator({ workspaceDir: () => undefined, spawn: f.seam })
+    await expect(creator({ workspaceId: 'nope', text: 'hi' })).rejects.toThrow(/not granted/)
+  })
+
+  test('upstream.createSession 薄适配：sessionCreator override 优先 + 返回 {sessionId}', async () => {
+    const { upstream } = makeUpstream({
+      sessionCreator: async (input) => `made-${input.text}`,
+    })
+    const out = await upstream.createSession({ workspaceId: 'ws1', text: 'hi' })
+    expect(out).toEqual({ sessionId: 'made-hi' })
+  })
+
+  test('streamJsonSessionId 解析器：result 行取 session_id；缺/空/非 result 行 → null', async () => {
+    const { streamJsonSessionId } = await import('../src/execution/upstream')
+    expect(streamJsonSessionId(line({ type: 'result', session_id: 's-1' }))).toBe('s-1')
+    expect(streamJsonSessionId(line({ type: 'result' }))).toBeNull()
+    expect(streamJsonSessionId(line({ type: 'result', session_id: '' }))).toBeNull()
+    expect(streamJsonSessionId(line({ type: 'assistant', message: { content: [] } }))).toBeNull()
+    expect(streamJsonSessionId('not json')).toBeNull()
+  })
+})

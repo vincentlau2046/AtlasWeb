@@ -290,6 +290,25 @@ export function createHttpHost(options: HttpHostOptions): Server {
             sendJson(res, 200, executionRoutes.probe())
             return
           }
+          // 格 5（④ 新建会话）：POST /execution/sessions——body 裸形
+          // {workspaceId, text}（非 kernel 命令 envelope；bind.sessionId
+          // 必填不适用——创建时尚无会话）。预校验/错误映射在 routes 层
+          // （createSession），此处只拆包转发。off = 上面 404 同族（零
+          // upstream 构造）。
+          if (sub === 'sessions') {
+            const created = await readJsonBody(req)
+            if (created === null) {
+              sendJson(res, 413, { error: 'resource limit' })
+              return
+            }
+            const rec = created as Record<string, unknown>
+            const result = await executionRoutes.createSession(
+              rec.workspaceId as string,
+              rec.text as string,
+            )
+            sendJson(res, result.status, result.body)
+            return
+          }
           const body = await readJsonBody(req)
           if (body === null) {
             sendJson(res, 413, { error: 'resource limit' })

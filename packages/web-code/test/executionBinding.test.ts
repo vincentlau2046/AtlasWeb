@@ -241,3 +241,23 @@ describe('B3 增量① · 列表选择 → executionBinding 源 = 选中项', ()
     expect(main.inject().hooks.workspaceSelection).toBeUndefined()
   })
 })
+
+// —— W-USE-1 格 5（④ 新建会话）：sidebar inject 观测面扩展——
+// 新建会话入口挂会话列（工单字面「会话列表新建会话按钮」），视图需
+// execution phase（gate）+ workspaceSelection（解析/绑定）两个观测口。
+test('格 5: sidebar inject 暴露 execution + workspaceSelection 钩子（新建会话入口观测面）', async () => {
+  const { ctx, registrations } = stubCtx()
+  const transport = fakeExecutionTransport()
+  await apply(ctx as never, baseConfig({
+    transport,
+    binding: () => ({ workspaceId: 'ws-main' }),
+    workspaces: [{ workspaceId: 'ws-main' }, { workspaceId: 'ws-b' }],
+  }))
+  const sidebar = registrations.find(r => r.name === 'sidebar') as { inject(): { hooks: Record<string, unknown> } } | undefined
+  expect(sidebar).toBeDefined()
+  const hooks = sidebar!.inject().hooks
+  expect(hooks.execution).toBeDefined()
+  expect(hooks.workspaceSelection).toBeDefined()
+  expect((hooks.workspaceSelection as { getSnapshot(): string | null }).getSnapshot()).toBeNull()
+  expect((hooks.execution as { getSnapshot(): { phase: string } }).getSnapshot().phase).toBe('disabled')
+})

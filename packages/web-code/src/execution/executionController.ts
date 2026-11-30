@@ -221,6 +221,36 @@ export class ExecutionController {
       { approvalId, decision })
   }
 
+  /**
+   * 格 5（W-USE-1 ④ 新建会话）：POST /execution/sessions——裸形 body
+   * {workspaceId, text}（非 kernel 命令 envelope：pinned 0.1.131 协议无
+   * session.create，bind.sessionId 必填不适用——创建时尚无会话）。200 回读
+   * {sessionId}（引擎 result JSON session_id 回读形）；非 2xx / 200 缺
+   * sessionId → status.error 明示 + throw（postCommand 同族错误面；fail-closed
+   * 零杜撰 id）。phase gate 同族：非 ready 零触达。
+   */
+  async createSession(input: { workspaceId: string; text: string }): Promise<{ sessionId: string }> {
+    if (this.model.getSnapshot().phase !== 'ready') {
+      throw new Error('createSession requires ready phase (execution capability gate)')
+    }
+    const res = await this.transport.post('/execution/sessions', { workspaceId: input.workspaceId, text: input.text })
+    if (res.status < 200 || res.status >= 300) {
+      const body = res.body as { message?: unknown } | null
+      const detail = typeof body?.message === 'string' && body.message.length > 0 ? body.message : 'no detail'
+      const message = `createSession rejected: HTTP ${res.status} — ${detail}`
+      this.patch({ error: { code: 'commandRejected', message } })
+      throw new Error(message)
+    }
+    const sessionId = (res.body as { sessionId?: unknown } | null)?.sessionId
+    if (typeof sessionId !== 'string' || sessionId.length === 0) {
+      const message = 'createSession rejected: HTTP 200 — missing sessionId'
+      this.patch({ error: { code: 'commandRejected', message } })
+      throw new Error(message)
+    }
+    if (this.model.getSnapshot().error !== undefined) this.patch({ error: undefined })
+    return { sessionId }
+  }
+
   /** 断线手动重连：以 lastCursor 续传（恰一次语义由服务端 cursor 权威）。 */
   reconnect(): void {
     const binding = this.options.binding()

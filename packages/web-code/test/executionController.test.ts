@@ -273,3 +273,60 @@ describe('ExecutionController · 事件投影', () => {
     expect(controller.status.getSnapshot().queue.queuedTurnIds).toEqual([])
   })
 })
+
+// —— W-USE-1 格 5（④ 新建会话）：createSession（POST /execution/sessions）——
+// 非 kernel 命令（协议无 session.create，bind.sessionId 必填不适用——创建时
+// 尚无会话）：裸形 body {workspaceId, text}，200 回读 {sessionId}。错误面与
+// postCommand 同族（status.error 明示 + throw）。fail-closed：phase gate +
+// 200 缺 sessionId 拒（零杜撰）。
+class CreateTransport extends FakeTransport {
+  createStatus = 200
+  createBody: unknown = { sessionId: 'new-1' }
+  override async post(path: string, body: unknown): Promise<{ status: number; body: unknown }> {
+    if (path === '/execution/sessions') {
+      this.posts.push({ path, body: body as Record<string, unknown> })
+      return { status: this.createStatus, body: this.createBody }
+    }
+    return super.post(path, body)
+  }
+}
+
+describe('ExecutionController · createSession（格 5 新建会话）', () => {
+  test('ready → POST /execution/sessions 裸形 {workspaceId, text}（非 kernel envelope）→ 回读 {sessionId}', async () => {
+    const transport = new CreateTransport()
+    const { controller } = makeController(transport)
+    await controller.attach()
+    const r = await controller.createSession({ workspaceId: 'ws1', text: '首发' })
+    expect(r).toEqual({ sessionId: 'new-1' })
+    const last = transport.posts.at(-1)!
+    expect(last.path).toBe('/execution/sessions')
+    expect(last.body).toEqual({ workspaceId: 'ws1', text: '首发' })
+  })
+
+  test('phase ≠ ready → throw 且 transport 零触达（gate 同族）', async () => {
+    const transport = new CreateTransport()
+    const { controller } = makeController(transport, null)
+    await controller.attach()
+    await expect(controller.createSession({ workspaceId: 'ws1', text: 'hi' })).rejects.toThrow(/ready/)
+    expect(transport.posts.length).toBe(0)
+  })
+
+  test('非 2xx → status.error 明示 + throw（HTTP 码 + detail 透传）', async () => {
+    const transport = new CreateTransport()
+    transport.createStatus = 502
+    transport.createBody = { code: 'engineSessionCreateFailed', message: 'engine session creation failed: exit 1' }
+    const { controller } = makeController(transport)
+    await controller.attach()
+    await expect(controller.createSession({ workspaceId: 'ws1', text: 'hi' })).rejects.toThrow(/HTTP 502/)
+    expect(controller.status.getSnapshot().error?.message).toContain('HTTP 502')
+    expect(controller.status.getSnapshot().error?.code).toBe('commandRejected')
+  })
+
+  test('200 缺 sessionId → throw（fail-closed 零杜撰 id）', async () => {
+    const transport = new CreateTransport()
+    transport.createBody = {}
+    const { controller } = makeController(transport)
+    await controller.attach()
+    await expect(controller.createSession({ workspaceId: 'ws1', text: 'hi' })).rejects.toThrow(/sessionId/)
+  })
+})

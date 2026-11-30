@@ -21,6 +21,14 @@
  *    缺失/空值构造即硬错，不回落 ambient——F2 裁定，'atlas-local-ambient'
  *    仅 CLI 车道零参默认，web 车道不可见）。
  *
+ * 格 5 新会话创建（W-USE-1 ④）：pinned 0.1.131 `webExecutionV0` 命令并型
+ * 无 session.create 且 bind.sessionId 全命令必填（协议假定会话先存）——
+ * 创建路径 = route 层直调 runner 级新入口（kernel 命令并型零触）：spawn
+ * `atlas -p <text>` **无 --resume**（新会话语义），stdout result 行回读
+ * `session_id` = 新会话 id（引擎写 transcript 编码目录，host 零 transcript
+ * 写红线不变）；创建回合无 kernel 审批链 → approval_request 一律 fail-closed
+ * deny 决策行回写（引擎侧零工具放行）；exit 0 + id → resolve，否则拒。
+ *
  * 组合根恰一次（§7 AtlasWeb 侧对表腿）：同一 workspaceAuthorizer / 同一
  * composition 注入二次构造 = 硬错（WeakSet 守卫）。
  *
@@ -64,7 +72,12 @@ export interface ExecutionUpstream {
   onEvent(cb: (e: WebExecutionEvent) => void): () => void
   /** §6 恢复原语（kernel replaySince 透传）。 */
   replaySince(workspaceId: string, sessionId: string, cursor?: string): ExecutionReplay
+  /** 格 5：新会话创建（首发 turn 携带；route 层直调，不经 kernel 命令并型）。 */
+  createSession(input: { workspaceId: string; text: string }): Promise<{ sessionId: string }>
 }
+
+/** 格 5：会话创建器 seam（缺省 = createSpawnCliSessionCreator 真体；单测注入）。 */
+export type SessionCreator = (input: { workspaceId: string; text: string }) => Promise<string>
 
 export interface ExecutionUpstreamOptions {
   /** 已认证连接身份真源（§5：actorId 服务端解析）——必填 fail-closed（F2）。 */
@@ -79,6 +92,8 @@ export interface ExecutionUpstreamOptions {
   now?: () => number
   /** runTurn 覆盖注入（单测；缺省 = spawnCliTurnRunner 真体）。 */
   runTurn?: ExecutionTurnRunner
+  /** 格 5：会话创建器覆盖注入（单测；缺省 = createSpawnCliSessionCreator 真体）。 */
+  sessionCreator?: SessionCreator
 }
 
 /** 组合根恰一次守卫：同 authorizer/composition 二次注入 = 硬错。 */
@@ -278,6 +293,104 @@ export function streamJsonTextDelta(line: string): string | null {
 }
 
 /**
+ * stream-json result 行 → session_id（格 5 新会话回读；非 result 行/缺
+ * session_id/空值 → null）。形：{type:'result', session_id:'…', …}。
+ * 防御解析与 streamJsonResult 同族：id 非非空字符串不采（fail-closed 零杜撰）。
+ */
+export function streamJsonSessionId(line: string): string | null {
+  const trimmed = line.trim()
+  if (trimmed.length === 0) return null
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(trimmed)
+  } catch {
+    return null
+  }
+  if (typeof parsed !== 'object' || parsed === null) return null
+  const rec = parsed as Record<string, unknown>
+  if (rec.type !== 'result') return null
+  const id = rec.session_id
+  return typeof id === 'string' && id.length > 0 ? id : null
+}
+
+/**
+ * 格 5 会话创建器真体工厂：spawn `atlas -p <text>` **无 --resume**（新会话
+ * 语义；其余旗标与 runTurn 形一致——stream-json + verbose + 审批通道），
+ * cwd = 授权 workspace 目录。stdout 泵：approval_request → fail-closed deny
+ * 决策行回写（创建回合无 kernel 审批链，零工具放行）；result 行 → stdin
+ * end()（防悬挂同形，见 runTurn 注记）+ session_id 捕获。结算权威 = close/
+ * exit code：exit 0 且 id 已捕获 → resolve；否则 throw（exit 非 0 / 缺 id
+ * 两错误面同前缀 'engine session creation failed'，detail 分述）。
+ * host 零 transcript 写红线：transcript 落引擎编码目录，本件只读回读 id。
+ */
+export function createSpawnCliSessionCreator(options: {
+  workspaceDir: (workspaceId: string) => string | undefined
+  spawn?: SpawnSeam
+  cliPath?: string
+}): SessionCreator {
+  const doSpawn = options.spawn ?? nodeSpawn
+  const cliPath = options.cliPath ?? 'atlas'
+  return async (input): Promise<string> => {
+    const dir = options.workspaceDir(input.workspaceId)
+    if (dir === undefined) {
+      throw new Error(`workspace "${input.workspaceId}" not granted (session creation cwd unresolvable)`)
+    }
+    const child = doSpawn(
+      cliPath,
+      // 无 --resume：新会话语义（格 5）。--output-format/--verbose/
+      // --approval-channel 与 runTurn 形一致（结构化 stdout + 结构化审批面）。
+      ['-p', input.text, '--output-format', 'stream-json', '--verbose', '--approval-channel', 'stream-json'],
+      { cwd: dir, stdio: ['pipe', 'pipe', 'pipe'] },
+    )
+    child.stdin?.on('error', () => {})
+    let sessionId: string | null = null
+    const handleApprovalRequest = (req: StreamJsonApprovalRequest): void => {
+      // 创建回合无 kernel 审批链（会话尚不存在，kernel bind.sessionId 无从
+      // 绑）→ 一律 fail-closed deny（引擎侧零工具放行；EOF 同向兜底）。
+      const decisionLine = JSON.stringify({
+        type: 'approval_response',
+        approval_id: req.approvalId,
+        decision: 'denied',
+      })
+      child.stdin?.write(`${decisionLine}\n`)
+    }
+    let lineBuf = ''
+    child.stdout?.on('data', (chunk: Buffer | string) => {
+      lineBuf += typeof chunk === 'string' ? chunk : chunk.toString('utf8')
+      let idx: number
+      while ((idx = lineBuf.indexOf('\n')) >= 0) {
+        const line = lineBuf.slice(0, idx)
+        lineBuf = lineBuf.slice(idx + 1)
+        const approvalReq = streamJsonApprovalRequest(line)
+        if (approvalReq !== null) {
+          handleApprovalRequest(approvalReq)
+          continue
+        }
+        const id = streamJsonSessionId(line)
+        if (id !== null) {
+          sessionId = id
+          // result 后 stdin 零用途：end() 释放管道（引擎 stdin 句柄持住
+          // 事件循环 → 不退/悬挂——runTurn 侧 2026-11-27 定谳同形）。
+          child.stdin?.end()
+        }
+      }
+    })
+    child.stderr?.on('data', () => {})
+    const exitCode = await new Promise<number | null>((resolve) => {
+      child.on('close', (code) => resolve(code))
+      child.on('error', () => resolve(-1))
+    })
+    if (exitCode !== 0) {
+      throw new Error(`engine session creation failed: exit ${exitCode ?? 'null'}`)
+    }
+    if (sessionId === null) {
+      throw new Error('engine session creation failed: no session_id in result (exit 0)')
+    }
+    return sessionId
+  }
+}
+
+/**
  * ExecutionUpstream 薄适配构造（单接触点）。actorId 必填 fail-closed
  * （F2）；组合根恰一次（§7）。
  */
@@ -307,6 +420,12 @@ export function createExecutionUpstream(options: ExecutionUpstreamOptions): Exec
     ...(options.spawn !== undefined ? { spawn: options.spawn } : {}),
     ...(options.cliPath !== undefined ? { cliPath: options.cliPath } : {}),
   })
+  // 格 5：会话创建器（缺省真体；route 层直调入口，不经 kernel 命令并型）。
+  const sessionCreator = options.sessionCreator ?? createSpawnCliSessionCreator({
+    workspaceDir: options.workspaceDir,
+    ...(options.spawn !== undefined ? { spawn: options.spawn } : {}),
+    ...(options.cliPath !== undefined ? { cliPath: options.cliPath } : {}),
+  })
   const composition: ExecutionComposition = createExecutionComposition({
     runTurn,
     actorId: options.actorId,
@@ -316,5 +435,6 @@ export function createExecutionUpstream(options: ExecutionUpstreamOptions): Exec
     handleCommand: (command) => composition.kernel.handleCommand(command),
     onEvent: (cb) => composition.kernel.onEvent(cb),
     replaySince: (ws, sess, cursor) => composition.kernel.replaySince(ws, sess, cursor),
+    createSession: async (input) => ({ sessionId: await sessionCreator(input) }),
   }
 }

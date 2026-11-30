@@ -27,6 +27,7 @@ import { Composer } from './views/Composer.tsx'
 import { StatusStrip } from './views/StatusStrip.tsx'
 import { DeliverablesCard } from './views/DeliverablesCard.tsx'
 import { WorkspaceListPanel } from './views/WorkspaceListPanel.tsx'
+import { NewSessionPanel } from './views/NewSessionPanel.tsx'
 import { SettingsPanel } from './settings/settingsPanel.tsx'
 
 export { WebCodeController } from './controller.ts'
@@ -52,6 +53,7 @@ export { ApprovalCard } from './views/ApprovalCard.tsx'
 export { StatusStrip } from './views/StatusStrip.tsx'
 export { DeliverablesCard } from './views/DeliverablesCard.tsx'
 export { WorkspaceListPanel } from './views/WorkspaceListPanel.tsx'
+export { NewSessionPanel } from './views/NewSessionPanel.tsx'
 export { SettingsPanel } from './settings/settingsPanel.tsx'
 export type { ThemeSettingsLike } from './settings/settingsPanel.tsx'
 export { LaunchRecoveryScreen } from './recovery.tsx'
@@ -114,6 +116,10 @@ interface NavStandardProps {
   useSessionList: <S>(sel: (snapshot: SessionListModel) => S) => S
   useSearch: <S>(sel: (snapshot: SearchModel) => S) => S
   useSelectedSession: <S>(sel: (snapshot: string | null) => S) => S
+  /** 格 5（④ 新建会话）：执行面状态（gate 源；config.execution 注入时才有）。 */
+  useExecution?: <S>(sel: (snapshot: ExecutionStatusModel) => S) => S
+  /** 格 5：workspace 选择（解析/绑定源；config.execution.workspaces 在场时才有）。 */
+  useWorkspaceSelection?: <S>(sel: (snapshot: string | null) => S) => S
 }
 
 /** Slot-injected standard hooks for the conversation component. */
@@ -255,24 +261,54 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
     name: 'sidebar',
     id: 'web-code.nav',
     label: 'Sessions',
-    inject: (): { hooks: { sessionList: ObservableSnapshot<SessionListModel>; search: ObservableSnapshot<SearchModel>; selectedSession: ObservableSnapshot<string | null> } } => ({
-      hooks: { sessionList: controller.sessionList, search: controller.searchState, selectedSession: controller.sessionId },
+    inject: (): { hooks: { sessionList: ObservableSnapshot<SessionListModel>; search: ObservableSnapshot<SearchModel>; selectedSession: ObservableSnapshot<string | null>; execution?: ObservableSnapshot<ExecutionStatusModel>; workspaceSelection?: { getSnapshot(): string | null; subscribe(fn: () => void): () => void; select(workspaceId: string): void } } } => ({
+      hooks: {
+        sessionList: controller.sessionList,
+        search: controller.searchState,
+        selectedSession: controller.sessionId,
+        // 格 5（④ 新建会话）观测面：gate（execution phase）+ 解析/绑定
+        // （workspaceSelection）——新建会话入口挂会话列（工单字面）。
+        ...(execution !== null ? { execution: execution.status } : {}),
+        ...(workspaceSelection !== null ? { workspaceSelection } : {}),
+      },
     }),
   }, function NavigationColumn(standard: NavStandardProps) {
     const list = standard.useSessionList(snapshot => snapshot)
     const search = standard.useSearch(snapshot => snapshot)
     const selectedId = standard.useSelectedSession(snapshot => snapshot)
+    const exec = standard.useExecution !== undefined ? standard.useExecution(snapshot => snapshot) : null
+    const wsSelected = standard.useWorkspaceSelection !== undefined ? standard.useWorkspaceSelection(snapshot => snapshot) : null
     return (
-      <NavigationColumnView
-        sessions={list.rows}
-        listStatus={list.status}
-        listError={list.error}
-        searchResults={search.results}
-        searchQuery={search.query}
-        selectedId={selectedId}
-        onOpenSession={target => { void controller.openTarget(target) }}
-        onSearch={query => { void controller.search(query) }}
-      />
+      <>
+        <NavigationColumnView
+          sessions={list.rows}
+          listStatus={list.status}
+          listError={list.error}
+          searchResults={search.results}
+          searchQuery={search.query}
+          selectedId={selectedId}
+          onOpenSession={target => { void controller.openTarget(target) }}
+          onSearch={query => { void controller.search(query) }}
+        />
+        {/* 格 5：新建会话入口（会话列；gate 在面板内——phase ≠ ready 零
+            渲染，execution off = 零渲染 Composer 同族）。创建流 = createSession
+            → 绑定 workspace 意图 → 列表刷新 → 自动开新会话（工单 §1）。
+            错误面 = status.error（createSession 已 patch，面板行承载）。 */}
+        {exec !== null && config.execution?.workspaces !== undefined && config.execution.workspaces.length > 0 && (
+          <NewSessionPanel
+            phase={exec.phase}
+            workspaces={config.execution.workspaces}
+            selectedWorkspaceId={wsSelected}
+            createError={exec.error}
+            onCreate={(workspaceId, text): Promise<void> => (async () => {
+              const { sessionId } = await execution!.createSession({ workspaceId, text })
+              if (workspaceSelection !== null) workspaceSelection.select(workspaceId)
+              await controller.refreshSessions()
+              await controller.openSession(sessionId)
+            })()}
+          />
+        )}
+      </>
     )
   })
 

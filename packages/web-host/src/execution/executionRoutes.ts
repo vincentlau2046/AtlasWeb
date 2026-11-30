@@ -45,12 +45,17 @@ export interface ExecutionRoutesOptions {
 
 export interface ExecutionDispatchResult {
   status: number
-  body: WebExecutionEvent | (WebExecutionError & { httpStatusHint?: never }) | { error: string; code: string }
+  body: WebExecutionEvent | (WebExecutionError & { httpStatusHint?: never }) | { error: string; code: string } | { sessionId: string }
 }
 
 export interface ExecutionRoutes {
   probe: () => { enabled: boolean; supportedV: number }
   dispatch: (command: WebExecutionCommand) => Promise<ExecutionDispatchResult>
+  /** 格 5（④ 新建会话）：POST /execution/sessions——host 侧预校验同族
+   * （workspace 授权对表 + text 非空）后直调 upstream.createSession（route
+   * 层新入口，不经 kernel 命令并型——pinned 0.1.131 无 session.create）。
+   * 成功 → 200 {sessionId}（引擎 result JSON session_id 回读形）。 */
+  createSession(workspaceId: string, text: string): Promise<ExecutionDispatchResult>
   /** B2 队列读投影（纯投影，零执法）。 */
   queueSnapshot: (workspaceId: string, sessionId: string) => ExecutionQueueSnapshot
   /** B2 审批证据查询（服务端面；workspace 强制限定）。 */
@@ -133,6 +138,32 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
       const result = await options.upstream.handleCommand(command)
       if ('type' in result) return { status: 200, body: result } // WebExecutionEvent
       return { status: errorStatus(result.code), body: result } // WebExecutionError
+    },
+    // 格 5（④ 新建会话）：host 侧预校验同族（E1 授权对表 + 首发 turn 必携
+    // 文本），拒且 upstream 零触达；引擎失败 → 502（上游面，非客户端错形
+    // 4xx）——message 透传（诊断面），code=engineSessionCreateFailed。
+    createSession: async (workspaceId, text) => {
+      if (typeof workspaceId !== 'string' || workspaceId.length === 0 || !options.workspaceAuth.isGranted(workspaceId)) {
+        return {
+          status: 403,
+          body: { code: 'workspaceNotGranted', message: `workspace "${String(workspaceId)}" is not granted for execution`, retryable: false },
+        }
+      }
+      if (typeof text !== 'string' || text.trim().length === 0) {
+        return {
+          status: 400,
+          body: { code: 'invalidPayload', message: 'text must be a non-empty string (session creation carries the first turn)', retryable: false },
+        }
+      }
+      try {
+        const { sessionId } = await options.upstream.createSession({ workspaceId, text })
+        return { status: 200, body: { sessionId } }
+      } catch (error) {
+        return {
+          status: 502,
+          body: { code: 'engineSessionCreateFailed', message: (error as Error).message, retryable: false },
+        }
+      }
     },
     queueSnapshot: (workspaceId, sessionId) => queue.snapshot(workspaceId, sessionId),
     approvalEvidence: (workspaceId, filter) => evidence.query(workspaceId, filter),

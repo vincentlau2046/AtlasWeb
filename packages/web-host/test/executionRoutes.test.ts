@@ -136,3 +136,102 @@ describe('httpHost × execution（POST /execution/*）', () => {
     expect(((await r.json()) as { type?: string }).type).toBe('turn.accepted')
   })
 })
+
+// W-USE-1 格 5（④ 新建会话）：POST /execution/sessions 新会话创建路由。
+// host 侧预校验同族（workspace 授权对表 + text 非空）；execution off = 404
+// 同族（工单字面）；成功 → 200 {sessionId}（result JSON session_id 回读形）。
+describe('格 5: routes.createSession（POST /execution/sessions）', () => {
+  const makeEnvG5 = (creator?: (input: { workspaceId: string; text: string }) => Promise<string>) => {
+    const auth0 = createWorkspaceAuthorizer()
+    auth0.grantWorkspace('ws1', '/tmp/ws1')
+    const upstream = createExecutionUpstream({
+      actorId: () => 'conn-1',
+      workspaceDir: (id) => auth0.workspaceDir(id),
+      runTurn: async () => 'completed',
+      ...(creator !== undefined ? { sessionCreator: creator } : {}),
+    })
+    return { workspaceAuth: auth0, upstream, routes: createExecutionRoutes({ upstream, workspaceAuth: auth0 }) }
+  }
+
+  test('未授权 workspace → 403 workspaceNotGranted 且 upstream 零触达（E1 同族）', async () => {
+    let touched = false
+    const { routes } = makeEnvG5(async () => { touched = true; return 'x' })
+    const r = await routes.createSession('nope', 'hi')
+    expect(r.status).toBe(403)
+    expect((r.body as { code?: string }).code).toBe('workspaceNotGranted')
+    expect(touched).toBe(false)
+  })
+
+  test('text 空/非字符串 → 400 invalidPayload（首发 turn 必携文本）', async () => {
+    let touched = false
+    const { routes } = makeEnvG5(async () => { touched = true; return 'x' })
+    const r1 = await routes.createSession('ws1', '')
+    expect(r1.status).toBe(400)
+    expect((r1.body as { code?: string }).code).toBe('invalidPayload')
+    const r2 = await routes.createSession('ws1', '   ')
+    expect(r2.status).toBe(400)
+    const r3 = await routes.createSession('ws1', undefined as never)
+    expect(r3.status).toBe(400)
+    expect(touched).toBe(false)
+  })
+
+  test('成功 → 200 {sessionId}（sessionCreator 回读形）', async () => {
+    const { routes } = makeEnvG5(async (input) => `made-${input.text}`)
+    const r = await routes.createSession('ws1', 'hi')
+    expect(r.status).toBe(200)
+    expect(r.body).toEqual({ sessionId: 'made-hi' })
+  })
+
+  test('upstream.createSession 抛（引擎失败）→ 502 engineSessionCreateFailed（消息透传）', async () => {
+    const { routes } = makeEnvG5(async () => { throw new Error('engine session creation failed: exit 1') })
+    const r = await routes.createSession('ws1', 'hi')
+    expect(r.status).toBe(502)
+    expect((r.body as { code?: string }).code).toBe('engineSessionCreateFailed')
+    expect((r.body as { message?: string }).message).toContain('exit 1')
+  })
+})
+
+describe('格 5: httpHost × POST /execution/sessions 路由面', () => {
+  test('execution off → POST /execution/sessions 404（404 同族，零 upstream 构造）', async () => {
+    const { server, port, cookie } = await makeHttpHost(false)
+    hosts.push({ close: () => server.close() })
+    const r = await fetch(`http://127.0.0.1:${port}/execution/sessions`, {
+      method: 'POST', headers: { host: `127.0.0.1:${port}`, cookie, 'content-type': 'application/json' },
+      body: JSON.stringify({ workspaceId: 'ws1', text: 'hi' }),
+    })
+    expect(r.status).toBe(404)
+  })
+
+  test('on：授权 ws + text → 200 {sessionId}；未授权 ws → 403；空 text → 400', async () => {
+    const sessionHost: SessionHost = createSessionHost({ productId: 'atlascode', scopes: [{ scopeId: 'main', storageDir: '/tmp/does-not-matter' }] })
+    const auth = createLaunchAuth({ secret: 'test-secret-0123456789abcdef' })
+    const ws = createWorkspaceAuthorizer()
+    ws.grantWorkspace('ws1', '/tmp/ws1')
+    const upstream = createExecutionUpstream({
+      actorId: () => 'conn-1',
+      workspaceDir: (id) => ws.workspaceDir(id),
+      runTurn: async () => 'completed',
+      sessionCreator: async (input) => `made-${input.text}`,
+    })
+    const server = createHttpHost({ sessionHost, auth, execution: { upstream, workspaceAuth: ws } })
+    hosts.push({ close: () => server.close() })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const addr = server.address()
+    const port = typeof addr === 'object' && addr !== null ? addr.port : 0
+    const token = auth.issueLaunchToken()
+    const redeem = await fetch(`http://127.0.0.1:${port}/auth/redeem?token=${token}`, { headers: { host: `127.0.0.1:${port}` } })
+    const cookie = (redeem.headers.get('set-cookie') ?? '').split(';')[0] ?? ''
+    const base = `http://127.0.0.1:${port}`
+    const post = (body: unknown): Promise<Response> => fetch(`${base}/execution/sessions`, {
+      method: 'POST', headers: { host: `127.0.0.1:${port}`, cookie, 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+    const ok = await post({ workspaceId: 'ws1', text: '首发' })
+    expect(ok.status).toBe(200)
+    expect(await ok.json()).toEqual({ sessionId: 'made-首发' })
+    const denied = await post({ workspaceId: 'nope', text: 'hi' })
+    expect(denied.status).toBe(403)
+    const bad = await post({ workspaceId: 'ws1', text: '' })
+    expect(bad.status).toBe(400)
+  })
+})
