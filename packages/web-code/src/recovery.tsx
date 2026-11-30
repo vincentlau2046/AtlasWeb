@@ -81,9 +81,10 @@ export function LaunchRecoveryScreen({ detail, redeem }: LaunchRecoveryScreenPro
         </button>
       </form>
       <p>
-        No automatic authorization is attempted. Get a fresh open link: restart
-        the instance (its ready line prints a fresh single-use launch token) or
-        ask your operator — a consumed or expired token cannot be revived.
+        No automatic authorization is attempted. Get a fresh open link: re-run
+        the atlasweb command (atlasweb --scope &lt;id&gt;=&lt;dir&gt;) to restart
+        the instance — its ready line prints a fresh single-use launch token —
+        or ask your operator. A consumed or expired token cannot be revived.
       </p>
     </div>
   )

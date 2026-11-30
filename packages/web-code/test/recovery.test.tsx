@@ -35,6 +35,10 @@ describe('LaunchRecoveryScreen (W-USE-1 格 3)', () => {
     expect(html).toContain('operator')
   })
 
+  test('小写 atlasweb 命令词在场（A1 既有腿 :85 toContainText 大小写敏感兼容钉——终审 Critical 1）', () => {
+    expect(html).toContain('atlasweb')
+  })
+
   test('invalid 态初始不在场（交互态归 browser 腿；SSR 初始无）', () => {
     expect(html).not.toContain('data-recovery-invalid')
   })
