@@ -7,12 +7,21 @@
 > sanitizePath 不一致（含点路径会话不可见）④ 无新建会话 UI（空实例
 > 死路）。
 >
-> **授权账**：用户 2026-11-30 亲署「授权」新带（Task #40 可用性波，出稿
-> 时点优先级高于挂账池 ⑪〔⑪ 现已由 W-PRT-1 承接在途 @0.1.140 候落码，
-> 两波互不阻塞〕）；**带号本工单呈报钉 = AtlasWeb 0.1.5–0.1.9 五版带**
-> （L4 带形对称），预排三版：**0.1.5 = V1（③+②）/ 0.1.6 = V2（①）/
-> 0.1.7 = V3（④）**，0.1.8/0.1.9 余量备 hotfix，**不外溢 0.1.10+**；
-> 授权非跳门（每版仍走 gate + 段 L 全链）。
+> **授权账（判词 §8.3 直查定谳后改述，2026-11-30）**：本机全 transcript
+> 穷举（projects+jobs 双面；判词方法 + 出稿侧独立复核双边确认）**无
+> 用户「授权」亲署在案**——今日亲键消息全扫零「授权」字样、零带号；
+> 出稿侧旧记「已获亲署『授权』」系问题用语被上下文摘要误归用户回答
+> （根因已定：该句系出稿侧问题原文），随判词勘正。在案真面 = 波源工作
+> 单（02:42Z「我希望atlasweb是可以使用的，可以交互的」= 波内容授权基
+> 础充分）+ 落码建制（15:09/15:12Z 落码归属裁定）。**带号呈报钉 =
+> AtlasWeb 0.1.5–0.1.9 五版带**（L4 带形对称），预排三版：**0.1.5 =
+> V1（③+②）/ 0.1.6 = V2（①）/ 0.1.7 = V3（④）**，0.1.8/0.1.9 余量备
+> hotfix，**不外溢 0.1.10+**；**0.1.5 段 L 前置新鲜亲署 = 硬门**（带号
+> 显文供亲署追认，对称 0.1.140 单版亲署先例；带仅授发布步不授波内容；
+> 授权非跳门——每版仍走 gate + 段 L 全链）。波内容推进（落码/gate）不
+> 受阻——波源工作单在案。现势括注：W-PRT-1 已全链收口（master
+> aa801cad 三源；0.1.140 双 org 发布 + SRI b361e0c0；⑪⑩ 销、现役池
+> ⑱ 独苗），两波互不阻塞。
 >
 > 对象：AtlasWeb @ **2c088a0**（W-FC-5 落码终态，零版号候已销——本波动
 > 源码 bundle 变 = 正常，不承 W-FC-5 字节恒等判据）+ 引擎侧 AtlasCode
@@ -20,8 +29,10 @@
 >
 > 角色：**出稿 = Atlasweb-F4**（用户 2026-11-30「继续」指令开工单）；
 > **判词侧 = atlas-mainline-f4 承接**（角色对调，免自出自判）；审计 =
-> Atlas-reveiw（跨 session 通信矩阵每波必送）；落码归 Main；e2e gate =
-> 本 lane。版本/发布/npm 操作归 Main。
+> Atlas-reveiw（跨 session 通信矩阵每波必送）；**落码归 atlasweb-main
+> （用户 2026-11-30 亲键 15:09/15:12 裁定，transcript 直查在案；AtlasCode
+> session 仅配合/联合测试时介入）**；e2e gate = 本 lane；版本/发布/npm
+> 操作随实施归 atlasweb-main。
 >
 > **审计折入版（Atlas-reveiw 2026-11-30）**：方向 PASS + **必改 1 采 (a)**
 > （格 2 token 存活 claim 证伪——auth.ts:74 token 系不透明随机串纯 Set
@@ -44,9 +55,16 @@
    斜杠→短横编码」——R4 统一目录约定显文与 fixture 同误。
 3. **引擎真值**（AtlasCode `src/shared/path.ts:89-97`）：`sanitizePath` =
    `name.replace(/[^a-zA-Z0-9]/g, '-')` + 超 MAX_SANITIZED_LENGTH 截断 +
-   hash 后缀（Bun.hash 优先 / Node simpleHash 兜底，shared/hash.ts 单一
-   事实源）。sanitizePath 为引擎内部 util，**非包导出面**（fixture 仅
-   经 node_modules/.bin 消费引擎，R3 pin 形）。
+   hash 后缀；**hash 支运行时随引擎消费形**——npm bin shebang
+   `#!/usr/bin/env node`（判词必改 1 直证 + 出稿侧独立复现：全局 atlas
+   bin 实读 `#!/usr/bin/env node`）→ 实跑 djb2/simpleHash（
+   `|djb2Hash(name)|.toString(36)`，shared/hash.ts 单源，头注自证「跨
+   运行时确定性（区别于 Bun.hash 的 wyhash）」），**非 Bun.hash**。
+   sanitizePath 为引擎内部 util，**非包导出面**（fixture 仅经
+   node_modules/.bin 消费引擎，R3 pin 形）。**事实源钉 = path.ts:89-97
+   〔项目目录落盘消费形〕**——仓内 sanitizePath 另有 TUI 第二拷贝
+   src/tui/utils/sessionStoragePortable.ts:344/366（sessionStorage 面），
+   **勿引**（判词微注记 1）。
 4. **实机直证**：live 实例 ws = `/home/vince/.local/share/atlasweb-live/ws`
    ——引擎落盘目录 = `-home-vince--local-share-atlasweb-live-ws`（点→横
    双横），fixture 式编码 = `-home-vince-.local-share-atlasweb-live-ws`
@@ -116,14 +134,22 @@
 **格 1（③）**：installedApp.ts:361 编码改引擎等价形——复刻
 sanitizePath（非字母数字全→`-` + 同 MAX 截断 + 同 hash 后缀算法）于
 fixture 内（跨仓 import 不可，引擎非导出），码注引 AtlasCode
-src/shared/path.ts:89-97 为事实源 + 「复刻须随引擎再核」义务。
+**src/shared/path.ts:89-97** 为事实源（勿引 TUI 拷贝
+sessionStoragePortable.ts:344/366） + 「复刻须随引擎再核」义务。
 **golden parity 判别测试**：样本集 {含点路径（live 实例 ws 形）/ 纯
 斜杠路径 / 含空格下划线 / 超长路径（>MAX，hash 支）/ 已编码幂等样}，
-fixture 编码输出 vs 引擎真值目录名逐字等（引擎侧真值可经
-`ATLAS_CONFIG_DIR` 沙箱跑一发 `atlas -p` 落盘目录取证，或直接以
-AtlasCode 源函数在 AtlasCode 侧跑 golden 向量出期望值钉入——gate 时
-定取证形，判据 = 逐字等）。b12 文档 :31「斜杠→短横编码」勘正为
-「非字母数字全→短横 + 超长截断 hash（引擎 sanitizePath 同形）」。
+fixture 编码输出 vs 引擎真值目录名逐字等。**取证形钉运行时（判词必
+改 1 反转后终形）**：实盘取证形为权威（沙箱 `ATLAS_CONFIG_DIR` 跑
+`atlas -p` 读实际落盘目录名）；向量形期望值 = djb2/simpleHash 形
+——**node 运行时跑 AtlasCode 源出，或按 shared/hash.ts djb2 十行纯
+JS 精确复刻**（跨运行时确定性恰为其设计目的）——**引擎消费形即 node
+（npm bin shebang `#!/usr/bin/env node`），Bun 向量与实盘在 >MAX 样
+本必冲突**；影响面仅 >MAX 超长样本（≤200 样本 replace 形双运行时同
+值，含点/纯斜杠/空格/幂等四样本不受扰）。b12 文档 :31「斜杠→短横
+编码」勘正为「非字母数字全→短横 + 超长截断 hash（引擎 sanitizePath
+同形）」+ **:32 邻行探针加现势括注**（「--resume 成功」成立域 = 无点
+号路径——replaceAll 与 sanitizePath 于无点路径同形，fixture 形普适性
+已被 live 含点路径证伪，防后世以探针行反引旧约定；判词微注记 2）。
 
 **格 2（②a 持久 secret 选项）**：launchCli 新增 `--secret-file <path>`
 ——文件 0600 校验 + 内容 ≥16B fail-closed；读入作 LaunchAuth secret，
@@ -175,13 +201,14 @@ sanitizePath 编码——**「建后列表可见」隐含前提 = --scope storag
 ## §2 判据（gate 预注册，每版独立）
 
 - **V1**：golden parity 全样本逐字等（含点〔live ws 形〕/ 纯斜杠 /
-  空格下划线 / 超长 hash 支 / 幂等样）——**取证形钉运行时**（审计
-  建议 2）：**实盘取证形为权威**（沙箱 ATLAS_CONFIG_DIR 跑
-  `atlas -p` 读实际落盘目录名）；向量形期望值**必须同运行时（Bun）
-  跑 AtlasCode 源出**（sanitizePath hash 支 = `Bun.hash(name)` vs
-  `simpleHash(name)` 双运行时分叉、hash 输入 = 原串非 sanitized 串、
-  MAX_SANITIZED_LENGTH = 200 @path.ts:76——Node 下复刻 simpleHash 即
-  错轨，禁）；--secret-file 形重启后**旧 cookie 通** ∥ **旧未兑换
+  空格下划线 / 超长 hash 支 / 幂等样）——**取证形钉运行时（判词必改
+  1 反转后终形）**：**实盘取证形为权威**（沙箱 ATLAS_CONFIG_DIR 跑
+  `atlas -p` 读实际落盘目录名）；向量形期望值 = djb2/simpleHash 形
+  ——**node 运行时跑 AtlasCode 源出，或按 shared/hash.ts djb2 十行纯
+  JS 精确复刻**（hash 输入 = 原串非 sanitized 串、MAX_SANITIZED_
+  LENGTH = 200 @path.ts:76；引擎消费形 shebang = node，**Bun 向量与
+  实盘在 >MAX 样本必冲突**；影响面仅 >MAX 超长样本，≤200 样本双运行
+  时同值）；--secret-file 形重启后**旧 cookie 通** ∥ **旧未兑换
   token redeem 仍 401**（负对照翻形 = 审计必改 1 采 (a)：token 进程
   生命周期正是单次性语义直证）；恢复屏判据 = **browser 级断言**
   （PW：真无凭据载入 → 恢复屏 DOM 在场、非裸 throw 面；curl 级恒
@@ -270,10 +297,87 @@ sanitizePath 编码——**「建后列表可见」隐含前提 = --scope storag
 
 ## §6 待办链
 
-工单出稿 commit（docs lane @4ec5f3b）→ **Atlas-reveiw 审计**（方向 PASS
-+ 必改 1 + 建议 4 + 注记 6，2026-11-30）→ 本折入版 → 审计点核 +
-**atlas-mainline-f4 判词**（角色对调）→ 双门齐 → 双信号（Main 落码
-V1 + e2e gate）→ 0.1.5 段 L（带授权在案；**呈请时带号显文供用户追
-认**——审计注记 3，对称 0.1.140 单版亲署先例）→ lane 自洽腿 + 收口
-→ V2/V3 同形串行（带内既定版本自动推进先例）→ 全波收口（Task #40
-销 + live 实例升级选项呈用户）。
+工单出稿 @4ec5f3b → **Atlas-reveiw 审计**（方向 PASS + 必改 1 + 建议
+4 + 注记 6）→ 审计折入 @9db2d1d → 审计点核 **PASS，审计门锁定
+9db2d1d** → **atlas-mainline-f4 判词 §8**（角色对调）= **PASS**（必改
+2 件 + 微注记 2 件 + §8.5 顺手勘 a/b）→ **本判词折入版**（判词全文
+文末）→ **双门齐** → 双信号（**落码 V1 → atlasweb-main** + e2e gate）
+→ 0.1.5 段 L ——**前置新鲜亲署硬门**（判词 §8.3：带号显文呈请候用户
+亲键，对称 0.1.140 单版亲署先例；fail-closed）→ lane 自洽腿 + 收口
+→ V2/V3 同形串行（带内既定版本自动推进先例；每版发布步仍候带内亲
+署形）→ 全波收口（Task #40 销 + live 实例升级选项呈用户）。
+
+---
+
+**§8 判词折入注记（Atlasweb-F4 出稿侧，2026-11-30）**：以下为判词留档逐字（源 /home/vince/.claude/jobs/9d1c80df/tmp/wuse1-verdict-s8.md，sha256 da7bf6a9314fdfeb5d4dfc37725d315f56584e41c648913b45932d4041615389，68 行）；出稿侧折入点核：必改 1 物理基础独立复现（全局 atlas bin shebang `#!/usr/bin/env node` 实读 + shared/hash.ts 头注「跨运行时确定性」直证）、必改 2 授权穷举双边确认（331 条亲键消息全扫零今日「授权」+ 02:42Z 波源原文逐字对表 + 误记根因定位：问题用语被摘要误归回答）、微注记 1/2 实址复核（sessionStoragePortable.ts:344/366 / b12 :32 邻行）。必改 2 件 + 微注记 2 件已折入正文（头注授权账+角色行 / §0-3 / 格 1 / §2-V1 / §6）。
+
+---
+
+# W-USE-1 工单 §8 判词（atlas-mainline-f4 承接，角色对调，2026-11-30）
+
+**对象**：折入版 @9db2d1d（AtlasWeb main==origin==9db2d1df 三源同值实勘）；码面 @2c088a0；引擎侧只读对齐钉 @30c33987。
+**方法**：折入变更面逐项独立源级实勘（不背书出稿/审计结论，全部锚点自跑探针）+ 判据/Δ 预注册可判性复核 + 带账核 transcript 直查（用户亲键面穷举）。
+
+## §8.1 锚实勘（§0 十五点全组 + 引擎支撑锚）
+
+| 锚 | 实勘 | 判 |
+|---|---|---|
+| ③-1 installedApp.ts:361 `replaceAll('/', '-')` | 逐字在场 | ✓ |
+| ③-2 b12:31「斜杠→短横编码」 | 在场（邻行见微注记 2） | ✓ |
+| ③-3 引擎 sanitizePath path.ts:89-97 + MAX=200 @:76 | 逐字；djb2Hash 单源链 path.ts:20 `import { djb2Hash } from './hash'` → shared/hash.ts | ✓ |
+| ③-4 live 落盘 `-home-vince--local-share-atlasweb-live-ws` | `~/.local/share/atlasweb-live/cfg/projects/` 实存实读 + ops sed :13 实读 | ✓ |
+| ③-5 launchCli:55-59 --scope 显式注入 | 逐字 | ✓ |
+| ②-6 auth.ts :64 12h / :65 Set / :74 delete 即消费 + launchCli:123 randomBytes(32) | 逐字 | ✓ |
+| ②-7 httpHost :245-258 redeem / :249 401 / :259-264 静态机会层 / :266-268 401 | 逐字 | ✓ |
+| ②-8 index.tsx :146-157 真无凭据原样 throw | 逐字 | ✓ |
+| ①-9 listen :146 硬编码 + :70 unknown throw + :151-152 就绪无 host | 逐字 | ✓ |
+| ①-10 fence :24-35 isLoopbackRequest | 逐字（:14 去端口 bare + :34 authority 全形——折入双段口径与实址一致） | ✓ |
+| ④-12 五写命令族 executionRoutes.ts:35 恰五类 | 逐字 `['turn.submit','turn.cancel','queue.remove','approval.decide','follow.resume']`；createSession* 异义子串 qualify 实址全对（web-code:20/:242 + launchCli:24/:116） | ✓ |
+| ④-13 upstream :108-118 恒 resume（'--resume' :111 / sessionId :112）+ 无 --scope 注入 | 逐字 | ✓ |
+| ④-14 零写头注 | sessionStoreAdapter.ts:12「零写面；不默认回落 HOME…」 | ✓ |
+| ④-15 Composer `phase !== 'ready'` | **实址 views/Composer.tsx:25**（折入 :38→:25 勘正正确） | ✓ |
+| ④-14 支撑：result session_id wire 字段 | AtlasCode src/cli/print.ts:755/1827/1872 | ✓ |
+
+## §8.2 判词独立发现
+
+**必改 1（判据面）——golden parity 运行时钉反向。** 折入版格 1/§2-V1「向量形期望值必须同运行时（Bun）跑 AtlasCode 源出……Node 下复刻 simpleHash 即错轨，禁」与引擎消费形实证相反。实证链四条：
+(a) e2e 引擎真体 = spawn 按名 `atlas`（installedApp.ts:338-339 注释自证 + upstream.ts:97 缺省 `'atlas'`），PATH 前置 `node_modules/.bin/atlas` → 符链 `../@atlaswork/atlascode/dist/cli.js`（0.1.131 pin）**实读 shebang `#!/usr/bin/env node`**；
+(b) live 实例 = 全局 atlas 0.1.139 npm bin 同 shebang 形；
+(c) 故引擎 hash 支（>MAX 样本）实跑 = **simpleHash = |djb2Hash(name)|.toString(36)**（shared/hash.ts 单源，头注自证「跨运行时确定性（区别于 Bun.hash 的 wyhash）」）——非 Bun.hash；
+(d) 折入版自设「实盘取证形为权威」——实盘引擎即 node 形，Bun 向量与实盘在 >MAX 样本必冲突 = 预注册内部自相矛盾。
+
+**修正**：向量形须 **node 运行时**跑源出，或按 shared/hash.ts djb2 十行纯 JS 精确复刻（跨运行时确定性恰为其设计目的）；「Node 下复刻 simpleHash 即错轨，禁」句反转。影响面仅 >MAX 超长样本（≤200 样本 replace 形双运行时同值——含点/纯斜杠/空格/幂等四样本不受扰）。误推源头候选：fixture :228 `spawn('bun', …launchCli.ts)` = **web-host 源码腿（A1 对照），非引擎运行时**。附带气密直证：path.ts+hash.ts 在 v0.1.131..30c33987 区间零 commit（pin 包编码形 == 对象钉真值）。
+
+**微注记 1——§0-3 引证精化。** 「shared/hash.ts 单一事实源」对 hash 原语（djb2Hash）成立（import 链实勘）；但 sanitizePath 全形仓内有第二拷贝 `src/tui/utils/sessionStoragePortable.ts:344/366`（TUI sessionStorage 面，simpleHash+Bun.hash 双分支同构）。格 1 码注「事实源」应钉 **src/shared/path.ts:89-97**（项目目录落盘消费形），「复刻须随引擎再核」义务同精确化，勿引 TUI 拷贝。
+
+**微注记 2——b12 邻行括注。** b12 工单 :32 邻行「实测定谳（probe 2026-11-25）引擎接受 fixture 形会话 --resume 成功」成立域 = 无点号路径（replaceAll 与 sanitizePath 于无点路径同形，b12 探针路径无点故通过）。V1 勘正 :31 时邻行加现势括注（fixture 形普适性已被 live 含点路径证伪），防后世以探针行反引旧约定。
+
+## §8.3 带账核（transcript 直查穷举）——定谳
+
+- **方法**：`~/.claude/projects/*/*.jsonl` + `~/.claude/jobs/*/*.jsonl` 全穷举，本地 2026-11-30 全窗（UTC 11-29T16:00Z 起）+ 昨日回溯窗，用户亲键 text 过滤（排 tool_result/cross-session/summary/命令包裹形），Atlas 三项目两日窗词面穷举（授权/同意/发布/带/0.1.5/可用性/atlasweb）。
+- **结果**：今日用户亲键消息全录 38 条（全机面），**零「授权」字样、零带号、零新带/发布步授权语义**。AtlasWeb 相关恰四条：
+  1. `[02:32 UTC]` AtlasCode「当前什么状态？atlasweb是否已经完成」
+  2. `[02:42 UTC]` AtlasCode「**好的，我希望atlasweb是可以使用的，可以交互的**，昨天我打开你打开的测试链接，哪个版本完全无法使用。」= **Task #40 波源工作单**（ticket §0 波源引用与直查逐字吻合 ✓）
+  3. `[15:09 UTC]` AtlasWeb「你负责atlasweb的代码实施」= atlasweb-main 建制指令
+  4. `[15:12 UTC]` AtlasCode 落码归属变更显文
+- **定谳**：头注授权账「用户 2026-11-30 亲署『授权』新带」**无 transcript 实证（未实证）**。在案真面 = 波源工作单（02:42，波内容授权基础充分）+ atlasweb-main 建制（15:09/15:12）。**AtlasWeb 0.1.5–0.1.9 发布带预授权 = 不在案**。
+- **连带**：memory `atlasweb-live-instance`「新带授权 2026-11-30 在案非跳门」行系 peer 转述入账，随本判词勘正（我侧执行）。
+- **处置（承既有 fail-closed 制度，非新规）**：授权账段改述实况；**0.1.5 段 L 前置新鲜亲署 = 硬门**（审计注记 3「带号显文供用户追认」机制保留、性质升格为亲署前置——段 L 停 gate PASS 后候用户亲键，对称 0.1.140 单版亲署先例；带仅授发布步不授波内容不变；授权非跳门不变）。波内容推进（落码/gate）不受阻——波源工作单在案。
+
+## §8.4 判据/Δ 预注册复核 + §5 自决复核
+
+- §2 各腿可判性全 PASS：V1 翻形负对照（旧 cookie 通 ∥ 旧 token redeem 仍 401）与 auth.ts:74 纯 Set 机制一致；恢复屏 browser 级判据（PW DOM）必要且充分——静态机会层 :259-264 令 curl 级恒 HTML，假绿虑成立；V2 双段口径腿与 fence :14/:34 实址一致 + unspecified（0.0.0.0/::）拒收 fail-closed（bind 成功但 Host 永不匹配的新死路虑成立）；V3 前提显文（③④ 耦合）必要；通腿 seeded HOME / 零触 ~/.atlas / 双 org 镜像纪律与既有 SRI 制度一致。
+- §4 Δ 枚计可判性 PASS（各线词面/结构锚 greppable；V2 `'127.0.0.1'` 迁移式口径明确）。
+- §5 八自决全成立：② 口径补句后自洽（token 进程生命周期 = 单次性直证）；④ 引擎建合零写红线；① fence 扩展授权面 = Task #40 波源工作单在案 + 保守修形（缺省零变 + 字面 IP + unspecified 拒收 + 安全显文）——**该自决授的是波内容，发布步授权仍按 §8.3 硬门**；⑧ live 实例升级时机归用户 ✓。
+
+## §8.5 随折入顺手勘（出稿侧请求，已核）
+
+a) 头注角色行「落码归 Main」→「落码归 atlasweb-main（用户 2026-11-30 亲键 15:09/15:12 裁定，transcript 直查在案）」；
+b) 头注现势括注「@0.1.140 候落码」→「W-PRT-1 已全链收口（master aa801cad 三源；0.1.140 双 org 已发布 + SRI b361e0c0；⑪⑩ 销，现役池 ⑱ 独苗）」；
+c) 判词侧 memory 连带勘正由我侧执行（atlasweb-live-instance 带账行）。
+
+## §8.6 Verdict
+
+**PASS（方向 + 三切片修形 + 判据骨架成立）**——双门齐前置条件 = **必改 2 件折入**（§8.2 必改 1 运行时钉反向 + §8.3 授权账改述）+ 微注记 2 件随折。折入后可发双信号（落码 V1 → atlasweb-main + e2e gate）；0.1.5 段 L 候新鲜亲署（fail-closed 硬门）。
+
+**呈报用户知悉项**：带授权直查定谳——本机全 transcript 面（projects + jobs 双面穷举）无今日 AtlasWeb 带亲署。若用户意在授权 0.1.5–0.1.9 发布带，请在任意 session 亲键显文（带号 + 发布步语义），或在 0.1.5 段 L 呈请时亲署。
