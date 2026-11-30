@@ -551,6 +551,48 @@ describe('launchCli seam (E2E-01/02 anchor)', () => {
       }
     })
 
+    // —— V2 gate 安装面通腿的源树形（F4 2026-12-01 §2 通腿映射残面 Δ；
+    // gate 日对 0.1.6 候选制品复跑同面）——
+    test('gate ②⑤ 200 形：--host 127.0.0.2 → redeem → cookie → Host/Origin authority 全形 → 200（fence 过 + 鉴权过全链）', async () => {
+      const { child, ready } = await spawnReadyG4(['--host', '127.0.0.2'])
+      try {
+        expect(ready['host']).toBe('127.0.0.2')
+        const port = ready['port'] as number
+        const base = `http://127.0.0.2:${port}`
+        const redeem = await fetch(`${base}/auth/redeem?token=${encodeURIComponent(ready['token'] as string)}`, { headers: { host: `127.0.0.2:${port}` } })
+        expect(redeem.status).toBe(200)
+        const cookie = /atlas_session=([^;]+)/.exec(redeem.headers.get('set-cookie') ?? '')![1]!
+        // ②：Host = 配置值 + cookie → 200（非 401——auth 链全过）。
+        const withHost = await fetch(`${base}/sessions?scopeId=main`, { headers: { host: `127.0.0.2:${port}`, cookie: `atlas_session=${cookie}` } })
+        expect(withHost.status).toBe(200)
+        // ⑤：Origin ↔ Host authority 全形一致 + cookie → 200。
+        const withOrigin = await fetch(`${base}/sessions?scopeId=main`, { headers: { host: `127.0.0.2:${port}`, origin: `http://127.0.0.2:${port}`, cookie: `atlas_session=${cookie}` } })
+        expect(withOrigin.status).toBe(200)
+      } finally {
+        child.kill('SIGKILL')
+      }
+    })
+
+    test('gate ④ 跨源真 HTTP：--host 127.0.0.2 → Origin http://evil.example → 403（fence 先于 auth 拒）', async () => {
+      const { child, ready } = await spawnReadyG4(['--host', '127.0.0.2'])
+      try {
+        const port = ready['port'] as number
+        const cross = await fetch(`http://127.0.0.2:${port}/sessions`, { headers: { host: `127.0.0.2:${port}`, origin: 'http://evil.example' } })
+        expect(cross.status).toBe(403)
+      } finally {
+        child.kill('SIGKILL')
+      }
+    })
+
+    test('gate ⑧ 畸形形漏斗：嵌入端口 / 空串 → 非零退 + 零就绪行（非 IP throw 同通路，校验先于 listen）', async () => {
+      const embedded = await runExitG4(['--host', '127.0.0.2:99'])
+      expect(embedded.code).not.toBe(0)
+      expect(embedded.stdout).not.toContain('"ready"')
+      const empty = await runExitG4(['--host', ''])
+      expect(empty.code).not.toBe(0)
+      expect(empty.stdout).not.toContain('"ready"')
+    })
+
     test('安全显文义务：README 与 launchCli 头注含非 loopback 明文嗅探警示 + SSH 隧道/反代 TLS 指引', () => {
       // README = 英文语域（repo 架构文档）；头注 = 中文语域。断言各随其语域。
       const readme = readFileSync(join(import.meta.dir, '..', '..', '..', 'README.md'), 'utf8')
