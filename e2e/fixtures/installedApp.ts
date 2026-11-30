@@ -23,6 +23,7 @@ import { createHash } from 'node:crypto'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
+import { sanitizePathLikeEngine } from './sanitizePath.ts'
 
 export interface InstalledManifest {
   name: string
@@ -358,7 +359,7 @@ export async function launchInstalledBinExecution(app: InstalledApp, opts?: {
   const root = tempRoot()
   const workspaceDir = join(root, 'ws')
   const cfgDir = join(root, 'cfg')
-  const scopeDir = join(cfgDir, 'projects', workspaceDir.replaceAll('/', '-'))
+  const scopeDir = join(cfgDir, 'projects', sanitizePathLikeEngine(workspaceDir))
   mkdirSync(workspaceDir, { recursive: true })
   mkdirSync(scopeDir, { recursive: true })
   // 引擎配置（R4 探针定谳的最小集）：settings.json（模型角色/提供商）+
