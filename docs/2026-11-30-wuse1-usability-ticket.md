@@ -381,3 +381,20 @@ c) 判词侧 memory 连带勘正由我侧执行（atlasweb-live-instance 带账�
 **PASS（方向 + 三切片修形 + 判据骨架成立）**——双门齐前置条件 = **必改 2 件折入**（§8.2 必改 1 运行时钉反向 + §8.3 授权账改述）+ 微注记 2 件随折。折入后可发双信号（落码 V1 → atlasweb-main + e2e gate）；0.1.5 段 L 候新鲜亲署（fail-closed 硬门）。
 
 **呈报用户知悉项**：带授权直查定谳——本机全 transcript 面（projects + jobs 双面穷举）无今日 AtlasWeb 带亲署。若用户意在授权 0.1.5–0.1.9 发布带，请在任意 session 亲键显文（带号 + 发布步语义），或在 0.1.5 段 L 呈请时亲署。
+
+---
+
+**执行段追加账（A 段 RED，2026-11-30）**：端到端委托（atlas-user-e2e）A 段
+RED 底证判定 = **RED-CONFIRMED**，判定单
+`/home/vince/projects/AtlasCode/user-e2e/reports/r-20261130-wuse1-red-sanitizepath.md`
+（本 lane 审视 PASS 采认：引擎真体 = AtlasWeb pin bin 0.1.131 shebang node
+实读；五样本 rc=0 真跑 usage 非空转；fixture vs 引擎实盘 **3/5 分歧三模式
+齐**——S1 点→横〔live 病形同族〕/ S3 空格下划线→横 / S4 超长 206>MAX 前 200
+截 + djb2 hash 后缀 `mecosa`；同形域 S2 纯斜杠 / S5 幂等 2/5 与 b12 :32 括
+注吻合；djb2 纯 JS 复刻向量 == 实盘 **5/5 逐字 MATCH**；跨版 0.1.131 ==
+0.1.139 同目录落盘气密复证〔判词 §8.2 零 commit 直证实盘侧复核〕）。
+**B 段 golden 锚集 = 判定单 §3 逐字**（S1-S5 期望名五条 + S4 hash 支，权威
+锚；复算脚本 `$J/wuse1/verify-red.js` 可复用）——B 段候 atlasweb-main 落码
+回票开腿。**cookie/redeem 重启负对照腿裁定 = 内部闭环**（机制全 web-host
+进程内：auth.ts:65/:74 + launchCli.ts:123 + httpHost.ts:245-258，引擎零触
+点）→ 转办 atlasweb-main 内包（launchCli spawn + 重启 + HTTP 断言）。
