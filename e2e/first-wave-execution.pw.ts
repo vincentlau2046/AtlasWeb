@@ -568,7 +568,14 @@ test('deny leaves the workspace untouched', async ({ page }) => {
 test('new-session entry renders on mount (config-face gate)', async ({ page }) => {
   const host = await launchInstalledBinExecution(installed)
   try {
-    await openExecutionApp(page, host, host.workspaceId)
+    await page.goto(host.redeemUrl)
+    // 空实例面（终审 Critical 1 判据腿）：不带 session= 参数——sessionId
+    // 缺 → attach disabled 相。旧 phase-gate 形此处零渲染（空实例死端，
+    // 恰是格 5 要修的面）；config-face gate 形入口在场。composer 计数 0
+    // 在腿内自证确处无绑定相（composer phase gate 未过 = sessionId 未绑）。
+    await page.goto(`${host.baseUrl}/?workspace=${encodeURIComponent(host.workspaceId)}`)
+    await expect(page.locator('[data-nav-column]')).toBeVisible({ timeout: 20_000 })
+    await expect(page.locator('[data-exec-composer]')).toHaveCount(0)
     const panel = page.locator('[data-new-session-panel]')
     await expect(panel).toBeVisible({ timeout: 20_000 })
     // 单 workspace auto-bind：hint 零渲染（多 workspace 无选择 hint 面
