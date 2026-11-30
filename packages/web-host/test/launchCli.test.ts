@@ -7,7 +7,7 @@ import { describe, expect, test } from 'bun:test'
 // SIGTERM → 优雅退出（exit code 0/143 视关闭竞态，端口释放）。
 import { spawn, type ChildProcessByStdio } from 'node:child_process'
 import type { Readable } from 'node:stream'
-import { chmodSync, mkdirSync, mkdtempSync, writeFileSync, rmSync, symlinkSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -409,6 +409,115 @@ describe('launchCli seam (E2E-01/02 anchor)', () => {
       expect(stdout).not.toContain('"ready"')
       expect(stderr).toContain('not a regular file')
       rmSync(dir, { recursive: true, force: true })
+    })
+  })
+
+  // W-USE-1 格 4（① --host，工单 §1-V2）：--host <addr> 绑定 + fence 允许
+  // 集扩展 {loopback 族, args.host 精确值}（显式配置才扩，未配置逐字零变；
+  // 双段比较与 IPv6 双形归一的单测面在 security.test.ts 格 4 describe）。
+  // fail-closed 三则：非 IP 形主机名拒（防 DNS rebinding 面扩大）；unspecified
+  // （0.0.0.0/::）拒（bind 成功但 Host 头永不等于 0.0.0.0 → 全 403 新死路；
+  // 报错提示「请指定具体 IP」）；非法形零部分启动。就绪 JSON + host 字段
+  // （additive）。测试绑定制经验：127.0.0.2 = loopback /8 内可绑定字面量且
+  // 不在 LOOPBACK_HOSTS 集 → 理想载体（可绑定、非 localhost 串、确定性）。
+  describe('W-USE-1 格 4: --host (bind + ready host 字段 + fail-closed 三则)', () => {
+    const spawnReadyG4 = async (extraArgs: string[]): Promise<{ child: ReturnType<typeof spawn>; ready: Record<string, unknown> }> => {
+      const dir = mkdtempSync(join(tmpdir(), 'atlasweb-cli4-'))
+      const child = spawn('bun', [CLI, '--port', '0', ...extraArgs, '--scope', `main=${dir}`], {
+        stdio: ['ignore', 'pipe', 'pipe'],
+      })
+      let stdout = ''
+      let stderr = ''
+      child.stdout.on('data', (d: Buffer) => { stdout += d.toString() })
+      child.stderr.on('data', (d: Buffer) => { stderr += d.toString() })
+      for (let i = 0; i < 100; i++) {
+        const line = stdout.split('\n').find(l => l.trim().startsWith('{'))
+        if (line) return { child, ready: JSON.parse(line) as Record<string, unknown> }
+        if (child.exitCode !== null) break
+        await new Promise(r => setTimeout(r, 100))
+      }
+      child.kill('SIGKILL')
+      rmSync(dir, { recursive: true, force: true })
+      throw new Error(`no ready line; stderr=${stderr.slice(-500)}`)
+    }
+
+    const runExitG4 = async (extraArgs: string[]): Promise<{ code: number | null; stdout: string; stderr: string }> => {
+      const dir = mkdtempSync(join(tmpdir(), 'atlasweb-cli4x-'))
+      const child = spawn('bun', [CLI, '--port', '0', ...extraArgs, '--scope', `main=${dir}`], {
+        stdio: ['ignore', 'pipe', 'pipe'],
+      })
+      let stdout = ''
+      let stderr = ''
+      child.stdout.on('data', (d: Buffer) => { stdout += d.toString() })
+      child.stderr.on('data', (d: Buffer) => { stderr += d.toString() })
+      const code = await new Promise<number | null>(resolve => child.once('exit', resolve))
+      rmSync(dir, { recursive: true, force: true })
+      return { code: code ?? -1, stdout, stderr }
+    }
+
+    test('fail-closed: --host 0.0.0.0 → 非零退出 + 请指定具体 IP + 零就绪行（unspecified 新死路面销）', async () => {
+      const { code, stdout, stderr } = await runExitG4(['--host', '0.0.0.0'])
+      expect(code).not.toBe(0)
+      expect(stdout).not.toContain('"ready"')
+      expect(stderr).toContain('请指定具体 IP')
+    })
+
+    test('fail-closed: --host :: → 同形（unspecified v6）', async () => {
+      const { code, stdout, stderr } = await runExitG4(['--host', '::'])
+      expect(code).not.toBe(0)
+      expect(stdout).not.toContain('"ready"')
+      expect(stderr).toContain('请指定具体 IP')
+    })
+
+    test('fail-closed: --host myhost.local（非 IP 字面量）→ 非零退出 + literal IP or localhost（DNS rebinding 面）', async () => {
+      const { code, stdout, stderr } = await runExitG4(['--host', 'myhost.local'])
+      expect(code).not.toBe(0)
+      expect(stdout).not.toContain('"ready"')
+      expect(stderr).toContain('literal IP or localhost')
+    })
+
+    test('happy: --host 127.0.0.2 → ready.host 字段 + fence 扩展放行/集外仍拒 + Origin 全形精确', async () => {
+      const { child, ready } = await spawnReadyG4(['--host', '127.0.0.2'])
+      try {
+        expect(ready['host']).toBe('127.0.0.2')
+        const port = ready['port'] as number
+        // fence 过（扩展集内）→ auth 层（无 cookie 401，非 403）。
+        const allowed = await fetch(`http://127.0.0.2:${port}/sessions`, { headers: { host: `127.0.0.2:${port}` } })
+        expect(allowed.status).toBe(401)
+        // 扩展集精确值之外仍拒（127.0.0.9 ∉ {loopback 族, 127.0.0.2}）。
+        const denied = await fetch(`http://127.0.0.2:${port}/sessions`, { headers: { host: `127.0.0.9:${port}` } })
+        expect(denied.status).toBe(403)
+        // ②段：Origin authority 全形精确——同形通、错端口拒。
+        const sameOrigin = await fetch(`http://127.0.0.2:${port}/sessions`, { headers: { host: `127.0.0.2:${port}`, origin: `http://127.0.0.2:${port}` } })
+        expect(sameOrigin.status).toBe(401)
+        const wrongPort = await fetch(`http://127.0.0.2:${port}/sessions`, { headers: { host: `127.0.0.2:${port}`, origin: `http://127.0.0.2:9999` } })
+        expect(wrongPort.status).toBe(403)
+      } finally {
+        child.kill('SIGKILL')
+      }
+    })
+
+    test('zero-drift: 缺省无 --host → ready.host=127.0.0.1 + 未配置 fence 逐字零变（Host 127.0.0.2 仍 403）', async () => {
+      const { child, ready } = await spawnReadyG4([])
+      try {
+        expect(ready['host']).toBe('127.0.0.1')
+        const port = ready['port'] as number
+        const extra = await fetch(`http://127.0.0.1:${port}/sessions`, { headers: { host: `127.0.0.2:${port}` } })
+        expect(extra.status).toBe(403)
+        const loopback = await fetch(`http://127.0.0.1:${port}/sessions`, { headers: { host: `127.0.0.1:${port}` } })
+        expect(loopback.status).toBe(401)
+      } finally {
+        child.kill('SIGKILL')
+      }
+    })
+
+    test('安全显文义务：README 与 launchCli 头注含非 loopback 明文嗅探警示 + SSH 隧道/反代 TLS 指引', () => {
+      // README = 英文语域（repo 架构文档）；头注 = 中文语域。断言各随其语域。
+      const readme = readFileSync(join(import.meta.dir, '..', '..', '..', 'README.md'), 'utf8')
+      expect(readme).toContain('SSH tunnel')
+      expect(readme).toContain('plaintext')
+      const head = readFileSync(join(import.meta.dir, '..', 'src', 'launchCli.ts'), 'utf8')
+      expect(head).toContain('SSH 隧道')
     })
   })
 })

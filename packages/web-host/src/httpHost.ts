@@ -48,6 +48,13 @@ export interface HttpHostOptions {
     upstream: import('./execution/upstream').ExecutionUpstream
     workspaceAuth: import('./execution/workspaceAuth').WorkspaceAuthorizer
   }
+  /**
+   * 可选 fence 扩展（W-USE-1 格 4）：--host 显式配置时传入（裸 IP/localhost
+   * 字面量）→ 允许 Host 集合 = {loopback 族, 该精确值}；未配置 = 既有
+   * loopback fence 逐字零变。比较双段：Host 头去端口 bare ↔ 该值；
+   * Origin ↔ Host authority 全形精确（既有形）。
+   */
+  allowedExtraHost?: string
 }
 
 // 静态面单文件上限（resourceLimit 形；dist 资产量级 ≤1MiB，64MiB 为粗界）。
@@ -232,9 +239,10 @@ export function createHttpHost(options: HttpHostOptions): Server {
   return createServer((req, res) => {
     void (async () => {
       try {
-        // 1. fence（fail-closed：缺 Host/非 loopback/跨源 一律拒）
+        // 1. fence（fail-closed：缺 Host/非 loopback/跨源 一律拒；--host
+        // 显式配置时允许集扩其精确值——格 4，未配置逐字零变）
         const origin = req.headers.origin
-        if (!isLoopbackRequest({ host: req.headers.host, origin: typeof origin === 'string' ? origin : undefined })) {
+        if (!isLoopbackRequest({ host: req.headers.host, origin: typeof origin === 'string' ? origin : undefined }, options.allowedExtraHost)) {
           sendJson(res, 403, { error: 'forbidden', code: 'scopeDenied' })
           return
         }

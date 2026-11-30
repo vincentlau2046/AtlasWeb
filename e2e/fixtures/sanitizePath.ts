@@ -35,7 +35,7 @@ function djb2Hash(str: string): number {
   return hash
 }
 
-/** simpleHash = |djb2| base36（path.ts:83-85 Node 兜底分支，即引擎消费实跑形）。 */
+/** simpleHash = |djb2| base36（path.ts:81-83 Node 兜底分支，即引擎消费实跑形）。 */
 function simpleHash(str: string): string {
   return Math.abs(djb2Hash(str)).toString(36)
 }

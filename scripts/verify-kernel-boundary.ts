@@ -73,6 +73,7 @@ const nodeBuiltins = [
   'node:http',
   'node:fs/promises',
   'node:module',
+  'node:net',
   'node:stream',
   'node:url',
   'node:util',

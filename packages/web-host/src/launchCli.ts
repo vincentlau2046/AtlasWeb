@@ -8,7 +8,17 @@
  *     [--secret-file </path/to/0600-file>] \
  *     --scope main=/path/to/sessions [--scope work=/path2 ...] \
  *     [--static /path/to/atlasweb-dist] \
+ *     [--host <ip|localhost>] \
  *     [--follow-slow-consumer-ms 30000]
+ *
+ * --host（W-USE-1 格 4）：绑定地址 + fence 允许 Host 集合扩展（{loopback
+ * 族, 该精确值}——显式配置才扩，缺省 127.0.0.1 零变）。仅字面 IP/localhost
+ * （非 IP 主机名拒收，防 DNS rebinding 面）；unspecified 地址（0.0.0.0/::）
+ * 拒收——bind 成功但 Host 头永不等于 0.0.0.0 = 全 403 新死路，请指定具体 IP。
+ * IPv6 双形归一（[x] ≡ x）。
+ *
+ * 安全显文：非 loopback 绑定 = HTTP 明文 bearer token/cookie 可经网络嗅探，
+ * 生产建议 SSH 隧道或反代 TLS 终结（S0 loopback trust fence 扩展的随件告知）。
  *
  * --static：可选 UI 静态面（如 node_modules/@atlasharness/atlasweb/dist）
  * ——同源组装（UI + API 一端口一条命令，反代拼装缺口的收口形）。缺省 =
@@ -34,6 +44,7 @@ import { createExecutionUpstream } from './execution/upstream'
 import { createWorkspaceAuthorizer } from './execution/workspaceAuth'
 import { randomBytes } from 'node:crypto'
 import { existsSync, readFileSync, statSync } from 'node:fs'
+import { isIP } from 'node:net'
 
 interface CliArgs {
   port: number
@@ -54,6 +65,8 @@ interface CliArgs {
   workspaces: Array<{ workspaceId: string; dir: string }>
   /** actorId 真源（F2 fail-closed：--execution 下必填非空）。 */
   actorId?: string
+  /** W-USE-1 格 4：--host 绑定地址（裸形；[x] 归一为 x）。缺省 127.0.0.1 零变。 */
+  host?: string
 }
 
 function parseArgs(argv: string[]): CliArgs {
@@ -63,6 +76,7 @@ function parseArgs(argv: string[]): CliArgs {
     if (a === '--port') args.port = Number(argv[++i] ?? '')
     else if (a === '--secret') args.secret = argv[++i] ?? ''
     else if (a === '--secret-file') args.secretFile = argv[++i] ?? ''
+    else if (a === '--host') args.host = argv[++i] ?? ''
     else if (a === '--scope') {
       const spec = argv[++i] ?? ''
       const eq = spec.indexOf('=')
@@ -107,6 +121,21 @@ function parseArgs(argv: string[]): CliArgs {
       throw new Error(`--secret-file: content must be >=16 bytes (got ${content.length} chars): ${args.secretFile}`)
     }
     args.secretFileContent = content
+  }
+  // W-USE-1 格 4：--host fail-closed 三则（校验先于 listen = 零部分启动）。
+  // 仅字面 IP/localhost（非 IP 主机名拒收，防 DNS rebinding 面扩大）；
+  // unspecified（0.0.0.0/::）拒收——bind 成功但 Host 头永不等于 0.0.0.0
+  // → 全 403 新死路，可用性波不造新死路（报错提示「请指定具体 IP」）。
+  if (args.host !== undefined) {
+    if (args.host.startsWith('[') && args.host.endsWith(']')) {
+      args.host = args.host.slice(1, -1) // IPv6 [x]/x 双形归一（bare 形）
+    }
+    if (args.host !== 'localhost' && isIP(args.host) === 0) {
+      throw new Error(`--host: only a literal IP or localhost is allowed (got "${args.host}") — non-IP hostnames are rejected to prevent DNS rebinding`)
+    }
+    if (args.host === '0.0.0.0' || args.host === '::') {
+      throw new Error(`--host: unspecified address "${args.host}" can never match a Host header (bind would succeed but every request 403s) — 请指定具体 IP`)
+    }
   }
   if (!Number.isInteger(args.port) || args.port < 0 || args.port > 65535) throw new Error('--port invalid')
   // 数值参数 fail-closed（e2e 发现④）：NaN/Infinity 不得静默入
@@ -179,15 +208,16 @@ export async function main(argv: string[]): Promise<void> {
     auth,
     ...(args.followSlowConsumerMs !== undefined ? { followSlowConsumerMs: args.followSlowConsumerMs } : {}),
     ...(args.staticDir !== undefined ? { staticDir: args.staticDir } : {}),
+    ...(args.host !== undefined ? { allowedExtraHost: args.host } : {}),
     ...(execution !== undefined ? { execution } : {}),
   })
   await sessionHost.start()
-  await new Promise<void>(resolve => server.listen(args.port, '127.0.0.1', resolve))
+  await new Promise<void>(resolve => server.listen(args.port, args.host ?? '127.0.0.1', resolve))
   const addr = server.address()
   const port = typeof addr === 'object' && addr !== null ? addr.port : args.port
   const token = auth.issueLaunchToken()
-  // 就绪协议：恰一行 JSON（其余诊断走 stderr）
-  process.stdout.write(`${JSON.stringify({ ready: true, port, token })}\n`)
+  // 就绪协议：恰一行 JSON（其余诊断走 stderr）；host 字段 additive（格 4）
+  process.stdout.write(`${JSON.stringify({ ready: true, port, token, host: args.host ?? '127.0.0.1' })}\n`)
 
   let closing = false
   const shutdown = (signal: string): void => {

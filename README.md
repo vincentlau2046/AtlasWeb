@@ -42,6 +42,17 @@ vendor/                  vendored upstream sources (MIT, pinned)
 docs/                    platform docs, gates, reports
 ```
 
+## Binding to a network interface (`--host`)
+
+`atlasweb` binds to `127.0.0.1` by default; the S0 loopback trust fence only
+accepts loopback `Host`/`Origin` values. `--host <ip|localhost>` rebinds the
+listener and extends the fence allow-list by that exact literal value only
+(non-IP hostnames and unspecified addresses `0.0.0.0`/`::` are rejected).
+
+**Security disclosure:** a non-loopback bind serves HTTP in plaintext — bearer
+launch tokens and session cookies can be sniffed on the network. For production
+use an SSH tunnel or terminate TLS at a reverse proxy in front of AtlasWeb.
+
 ## Governance
 
 - Independent Git history, branches, tags, and CI. Platform versioning starts

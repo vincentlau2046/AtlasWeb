@@ -63,3 +63,48 @@ describe('loopback Host/Origin fence', () => {
     expect(isLoopbackRequest({ host: undefined, origin: undefined })).toBe(false)
   })
 })
+
+// W-USE-1 格 4（① --host，工单 §1-V2）：fence 允许 Host 集合 = {loopback 族,
+// args.host 精确值}——显式配置才扩（第二参 allowedExtraHost），未配置既有形
+// 逐字零变。比较口径双段钉：① args.host（裸形）↔ Host 头（host:port）去端口
+// bare 比较（:14 归一形复用）；② Origin ↔ Host authority 全形含 port 精确
+// 一致（:34 既有形零变）。IPv6 字面归一（[x]/x 双形）显文。
+describe('W-USE-1 格 4：--host fence 扩展（双段比较 + IPv6 双形归一）', () => {
+  // 载体：127.0.0.2 = loopback /8 内字面量且不在 LOOPBACK_HOSTS 集。
+  const E = '127.0.0.2'
+
+  test('未配置 extraHost：既有形逐字零变（127.0.0.2 仍拒、loopback 族仍通）', async () => {
+    const { isLoopbackRequest } = await import('../src/fence')
+    expect(isLoopbackRequest({ host: `${E}:8080`, origin: undefined })).toBe(false)
+    expect(isLoopbackRequest({ host: '127.0.0.1:8080', origin: undefined })).toBe(true)
+  })
+
+  test('①段：extraHost ↔ Host 头去端口 bare 比较（集内通/集外拒/loopback 族恒通）', async () => {
+    const { isLoopbackRequest } = await import('../src/fence')
+    expect(isLoopbackRequest({ host: `${E}:8080`, origin: undefined }, E)).toBe(true)
+    expect(isLoopbackRequest({ host: E, origin: undefined }, E)).toBe(true)
+    expect(isLoopbackRequest({ host: '192.0.2.9:8080', origin: undefined }, E)).toBe(false)
+    expect(isLoopbackRequest({ host: '127.0.0.1:8080', origin: undefined }, E)).toBe(true)
+  })
+
+  test('②段：Origin ↔ Host authority 全形精确（同形通/错端口拒/异源拒/跨名拒）', async () => {
+    const { isLoopbackRequest } = await import('../src/fence')
+    expect(isLoopbackRequest({ host: `${E}:8080`, origin: `http://${E}:8080` }, E)).toBe(true)
+    expect(isLoopbackRequest({ host: `${E}:8080`, origin: `http://${E}:9999` }, E)).toBe(false)
+    expect(isLoopbackRequest({ host: `${E}:8080`, origin: 'http://evil.example' }, E)).toBe(false)
+    expect(isLoopbackRequest({ host: 'localhost:8917', origin: `http://${E}:8917` }, E)).toBe(false)
+  })
+
+  test('IPv6 双形归一：extraHost [x] ≡ x；Host [x]:port 去端口归一；无括号 v6 Host fail-closed', async () => {
+    const { isLoopbackRequest } = await import('../src/fence')
+    expect(isLoopbackRequest({ host: '[2001:db8::5]:8080', origin: undefined }, '2001:db8::5')).toBe(true)
+    expect(isLoopbackRequest({ host: '[2001:db8::5]:8080', origin: undefined }, '[2001:db8::5]')).toBe(true)
+    expect(isLoopbackRequest({ host: '2001:db8::5:8080', origin: undefined }, '2001:db8::5')).toBe(false)
+  })
+
+  test('缺 Host / 恶意形一律拒（扩展与否同形）', async () => {
+    const { isLoopbackRequest } = await import('../src/fence')
+    expect(isLoopbackRequest({ host: undefined, origin: undefined }, E)).toBe(false)
+    expect(isLoopbackRequest({ host: '[??]:8080', origin: undefined }, E)).toBe(false)
+  })
+})
