@@ -16,7 +16,9 @@ import { createSessionHost } from '../src/sessionHost'
 import { createLaunchAuth } from '../src/auth'
 
 const HOST = '127.0.0.1'
-const PORT = 8941
+// port 0 动态解析（8941 固定值与 redeemRoute/connection.test 三方碰撞：
+// 并行排程下双绑 → 互窜连接 ECONNRESET 假红——listen 后由 address() 回填）。
+let PORT = 0
 
 const INDEX_HTML = '<!doctype html><html><head><title>aw-static-fixture</title></head><body>AW-FIXTURE-MARKER</body></html>'
 const APP_JS = "console.log('AW-JS-MARKER')\n"
@@ -54,7 +56,8 @@ async function startServer(opts: { staticDir?: string } = {}): Promise<StaticCtx
     ...(opts.staticDir !== undefined ? { staticDir: opts.staticDir } : {}),
   })
   await sessionHost.start()
-  await new Promise<void>(resolve => server.listen(PORT, HOST, resolve))
+  await new Promise<void>(resolve => server.listen(0, HOST, resolve))
+  PORT = (server.address() as { port: number }).port
   const cookie = auth.redeemLaunchToken(auth.issueLaunchToken())!
   return {
     base: `http://${HOST}:${PORT}`,

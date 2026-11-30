@@ -11,7 +11,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 const HOST = '127.0.0.1'
-const PORT = 8941
+// port 0 动态解析（8941 固定值与 staticFace/connection.test 三方碰撞：
+// 并行排程下双绑 → 互窜连接 ECONNRESET 假红——listen 后由 address() 回填）。
+let PORT = 0
 
 async function startServer() {
   const { createHttpHost } = await import('../src/httpHost')
@@ -21,7 +23,8 @@ async function startServer() {
   const sessionHost = createSessionHost({ productId: 'atlascode', scopes: [{ scopeId: 'main', storageDir: dir }] })
   const auth = createLaunchAuth({ secret: 'redeem-test-secret-32-bytes!!!!!!!!' })
   const server = createHttpHost({ sessionHost, auth })
-  await new Promise<void>(resolve => server.listen(PORT, HOST, resolve))
+  await new Promise<void>(resolve => server.listen(0, HOST, resolve))
+  PORT = (server.address() as { port: number }).port
   await sessionHost.start()
   return { base: `http://${HOST}:${PORT}`, auth, async stop() { await new Promise<void>(r => server.close(() => r())); await sessionHost.close(); rmSync(dir, { recursive: true, force: true }) } }
 }

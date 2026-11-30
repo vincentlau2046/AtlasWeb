@@ -12,7 +12,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 const HOST = '127.0.0.1'
-const PORT = 8941
+// port 0 动态解析（8941 固定值与 staticFace/redeemRoute 三方碰撞：并行排程
+// 下双绑 → 互窜连接 ECONNRESET 假红——listen 后由 address() 回填）。
+let PORT = 0
 
 interface Fixture {
   base: string
@@ -34,7 +36,8 @@ async function startFixture(): Promise<Fixture> {
   const sessionHost = createSessionHost({ productId: 'atlascode', scopes: [{ scopeId: 'main', storageDir: dir }] })
   const auth = createLaunchAuth({ secret: 'connection-test-secret-32-bytes!' })
   const server = createHttpHost({ sessionHost, auth })
-  await new Promise<void>(resolve => server.listen(PORT, HOST, resolve))
+  await new Promise<void>(resolve => server.listen(0, HOST, resolve))
+  PORT = (server.address() as { port: number }).port
   await sessionHost.start()
   // 双 token 分离：launchToken 留给适配器 redeem 腿（token 单次有效，预 redeem
   // 即重放 401——服务端设计行为）；credential 用独立 token 预换。
