@@ -311,6 +311,8 @@ sanitizePath 编码——**「建后列表可见」隐含前提 = --scope storag
 
 **§8 判词折入注记（Atlasweb-F4 出稿侧，2026-11-30）**：以下为判词留档逐字（源 /home/vince/.claude/jobs/9d1c80df/tmp/wuse1-verdict-s8.md，sha256 da7bf6a9314fdfeb5d4dfc37725d315f56584e41c648913b45932d4041615389，68 行）；出稿侧折入点核：必改 1 物理基础独立复现（全局 atlas bin shebang `#!/usr/bin/env node` 实读 + shared/hash.ts 头注「跨运行时确定性」直证）、必改 2 授权穷举双边确认（331 条亲键消息全扫零今日「授权」+ 02:42Z 波源原文逐字对表 + 误记根因定位：问题用语被摘要误归回答）、微注记 1/2 实址复核（sessionStoragePortable.ts:344/366 / b12 :32 邻行）。必改 2 件 + 微注记 2 件已折入正文（头注授权账+角色行 / §0-3 / 格 1 / §2-V1 / §6）。
 
+**段 L 亲署实证（2026-12-01，发布带开启）**：用户亲键原话「**已经规划中的版本全部授权。根据节奏自己发布就可以了。**」释义钉（Atlasweb-F4）：授权面 = **AtlasWeb 0.1.5–0.1.9 五版带**（预排 0.1.5=V1 / 0.1.6=V2 / 0.1.7=V3；0.1.8/0.1.9 余量热修；**不外溢 0.1.10+**）；节奏 = lane 自排（既定版本自动推进先例）。**授权非跳门维持**：每版仍走 gate+段 L 链，带只授发布步。发布步纪律：消费件 = anchor-archive 双件（0.1.5 = atlasharness 64e1fbe4 / atlaswork d27fa4da，禁重建禁喂现盘件）；npm publish 双 org（token 临时 npmrc 用毕删）；origin push + 回执；回票面 = registry dist.shasum/integrity + 双 org round-trip + npm view 同值；SRI 留档 docs/sri。
+
 ---
 
 # W-USE-1 工单 §8 判词（atlas-mainline-f4 承接，角色对调，2026-11-30）
