@@ -1,0 +1,449 @@
+/**
+ * W-USE-2「能用」基线波 pw 腿（工单 docs/2026-12-03-wuse2-usable-baseline-ticket.md
+ * §1 S1–S7 验收判据；S8 停止生成 = first-wave-execution.pw.ts 腿 3 既有覆盖
+ * （running 取消 UI 点按 → 每 turnId 终态恰一 → 队列排空），本文件不重复）。
+ *
+ * T5 登记的延后腿在此收口（候选 tgz 时段 = 测的=发布的）：全部正断言走
+ * 已安装包 `.bin/atlasweb`（ATLASWEB_TGZ，Node 运行、PATH 剥 bun），禁源码
+ * 宿主回退。执行腿（S1/S5/S6）需 ATLASWEB_E2E_MINIMAL_PROFILE=1（最小剖面，
+ * F4 2026-12-02 委托单：mcpServers 剥除——真 mcpServers × 引擎 0.1.131 = 回合
+ * 后悬挂形，环境剖面 × 引擎代差既判）。
+ *
+ * 腿 → 判据（工单 §1 字面）：
+ * 1. S2 删除链：hover 菜单 → 确认框（role=dialog/aria-modal/Esc/焦点入框）
+ *    → 列表/搜索即时消失；直接 replay 该 id 仍可达（数据未毁）。
+ * 2. S3 重命名：行内编辑 → /sessions 返回新标题；重启 host 后仍在
+ *    （titles override sidecar）；transcript JSONL 字节零变断言。
+ * 3. S4 消息复制：hover 显钮（aria-label）→ clipboard ≡ 消息原文 + Copied 反馈。
+ * 4. S7 高亮：含 ``` 围栏消息渲染 shiki span > 0（惰性装载后）+ CodeBlock Copy 钮可用。
+ * 5. S5 Enter 提交：新建面板 Enter 建会话；IME composition 期间 Enter 不误发。
+ * 6. S6 三修形：设置钮在侧栏 header 带；输入区 boundingBox 全程在视口内且
+ *    不与 status strip 相交；strip 独立全宽行。
+ * 7. S1 流式上屏：首 delta 帧到达后 ≤500ms 首段文本可见（非整段等待）；
+ *    completed 后文本恰一次、无重复、流式行清零。
+ *    （判据锚定裁定：工单字面「发回合后 ≤500ms」在真引擎 TTFT 下不可判——
+ *    受测量 = 流式显示管道延迟，锚 = SSE 旁路首个 turn.delta 帧到达时刻；
+ *    显示语义不变，锚点差 = 引擎 TTFT 方差，非显示管道。）
+ *
+ * 报告卫生：令牌只在 runner 内存；不输出宿主绝对路径。
+ */
+import { readFileSync, writeFileSync } from 'node:fs'
+import { request as httpRequest } from 'node:http'
+import { join } from 'node:path'
+import { expect, test, type Page } from '@playwright/test'
+import {
+  cleanupInstalled, createSessionRoot, installTgz, launchInstalledBin,
+  launchInstalledBinExecution, makeMessage, mkdtempSafe, type ExecutionHostHandle,
+  type InstalledApp, type InstalledBinHandle,
+} from './fixtures/installedApp'
+
+let installed: InstalledApp
+
+test.beforeAll(() => {
+  installed = installTgz(process.env.ATLASWEB_TGZ!)
+})
+
+test.afterAll(() => {
+  if (installed) cleanupInstalled(installed)
+})
+
+/** 只读腿共用：临时 fixture 目录 + 已安装 bin + 浏览器兑换打开。 */
+async function openReadOnlyApp(page: Page): Promise<{ host: InstalledBinHandle; mainDir: string; baseDir: string }> {
+  const baseDir = mkdtempSafe('atlasweb-wuse2-ro-')
+  const { mainDir } = createSessionRoot(baseDir)
+  const host = await launchInstalledBin(installed, mainDir)
+  await page.goto(host.redeemUrl)
+  await page.goto(`${host.baseUrl}/`)
+  await expect(page.getByRole('textbox', { name: 'Search sessions' })).toBeVisible({ timeout: 20_000 })
+  return { host, mainDir, baseDir }
+}
+
+/** hover 展开行菜单（CSS opacity 0→1；Playwright visible 判 opacity 无感，须算样式）。 */
+async function revealRowMenu(page: Page, sessionId: string): Promise<void> {
+  const row = page.locator(`[data-session-id="${sessionId}"]`)
+  await row.hover()
+  const menu = row.locator('[data-session-menu]')
+  await expect.poll(() => menu.evaluate(el => getComputedStyle(el).opacity), { timeout: 5_000 }).toBe('1')
+}
+
+// ——— S2 会话删除 ———
+
+test('delete chain: dialog shape, list and search drop, replay stays reachable', async ({ page }) => {
+  const { host, mainDir } = await openReadOnlyApp(page)
+  try {
+    // hover 菜单在场（opacity reveal + 动作钮 aria）。
+    await revealRowMenu(page, 'short-0001')
+    const row = page.locator('[data-session-id="short-0001"]')
+    await row.locator('[data-session-action="delete"]').click()
+
+    // 确认框形：role=dialog + aria-modal + 焦点入框（取消钮）。
+    const dialog = page.locator('[data-delete-dialog]')
+    await expect(dialog).toBeVisible()
+    await expect(dialog).toHaveAttribute('role', 'dialog')
+    await expect(dialog).toHaveAttribute('aria-modal', 'true')
+    await expect(row.locator('[data-cancel-delete]')).toBeFocused()
+
+    // Esc 关闭 → 行保留（第一取消路径）。
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+    await expect(row).toBeVisible()
+
+    // Cancel 钮关闭 → 行保留（第二取消路径）。
+    await revealRowMenu(page, 'short-0001')
+    await row.locator('[data-session-action="delete"]').click()
+    await row.locator('[data-cancel-delete]').click()
+    await expect(dialog).toHaveCount(0)
+    await expect(row).toBeVisible()
+
+    // 确认删除 → 列表即时消失。
+    await revealRowMenu(page, 'short-0001')
+    await row.locator('[data-session-action="delete"]').click()
+    await row.locator('[data-confirm-delete]').click()
+    await expect(page.locator('[data-session-id="short-0001"]')).toHaveCount(0, { timeout: 10_000 })
+
+    // wire 面：/sessions 与 /sessions/search 均不含（tombstone 过滤）。
+    const list = await page.request.get(`${host.baseUrl}/sessions?scopeId=main`)
+    expect(list.status()).toBe(200)
+    const listIds = ((await list.json()) as { sessions: Array<{ id: string }> }).sessions.map(s => s.id)
+    expect(listIds).not.toContain('short-0001')
+    const search = await page.request.get(`${host.baseUrl}/sessions/search?scopeId=main&q=${encodeURIComponent('Short sample message')}`)
+    expect(search.status()).toBe(200)
+    const searchBody = JSON.stringify(await search.json())
+    expect(searchBody).not.toContain('short-0001')
+
+    // 数据未毁：直接 replay 该 id 仍 200（tombstone 零拦数据面）。
+    const replay = await page.request.get(`${host.baseUrl}/sessions/short-0001/replay?scopeId=main`)
+    expect(replay.status()).toBe(200)
+
+    // sidecar 证据：deleted.json 落 scope 目录（.atlasweb/）。
+    expect(readFileSync(join(mainDir, '.atlasweb', 'deleted.json'), 'utf8')).toContain('short-0001')
+  } finally {
+    host.close()
+  }
+})
+
+// ——— S3 会话重命名 ———
+
+test('rename: list updates, survives host restart, transcript byte-zero', async ({ page }) => {
+  const { host, mainDir } = await openReadOnlyApp(page)
+  const jsonlPath = join(mainDir, 'short-0001.jsonl')
+  const before = readFileSync(jsonlPath)
+  try {
+    await revealRowMenu(page, 'short-0001')
+    const row = page.locator('[data-session-id="short-0001"]')
+    await row.locator('[data-session-action="rename"]').click()
+    const input = row.locator('[data-rename-input]')
+    await expect(input).toBeVisible()
+    await expect(input).toHaveValue('Short sample session') // 预填现标题
+    await input.fill('Renamed short sample')
+    await row.locator('[data-rename-submit]').click()
+    await expect(page.locator('[data-session-id="short-0001"]')).not.toContainText('Short sample session', { timeout: 10_000 })
+
+    // wire 面：/sessions 返回新标题（titles override 投影）。
+    const list = await page.request.get(`${host.baseUrl}/sessions?scopeId=main`)
+    const rows = ((await list.json()) as { sessions: Array<{ id: string; title: string | null }> }).sessions
+    expect(rows.find(s => s.id === 'short-0001')?.title).toBe('Renamed short sample')
+
+    // transcript JSONL 字节零变（sidecar 形的核心红线断言）。
+    expect(readFileSync(jsonlPath).equals(before), 'transcript JSONL must be byte-identical after rename').toBe(true)
+    // sidecar 在场 + deleted.json 未产生。
+    expect(readFileSync(join(mainDir, '.atlasweb', 'titles.json'), 'utf8')).toContain('Renamed short sample')
+    expect(readFileSync(join(mainDir, '.atlasweb', 'deleted.json'), 'utf8')).not.toContain('short-0001')
+
+    // 重启 host：titles sidecar 持久 → 列表仍显新标题。
+    host.close()
+    const host2 = await launchInstalledBin(installed, mainDir)
+    try {
+      await page.goto(host2.redeemUrl)
+      await page.goto(`${host2.baseUrl}/`)
+      await expect(page.getByRole('textbox', { name: 'Search sessions' })).toBeVisible({ timeout: 20_000 })
+      await expect(page.locator('[data-session-id="short-0001"]')).toContainText('Renamed short sample', { timeout: 20_000 })
+    } finally {
+      host2.close()
+    }
+  } finally {
+    host.close()
+  }
+})
+
+// ——— S4 消息复制 ———
+
+test('message copy: clipboard equals message source with Copied feedback', async ({ page }) => {
+  const { host } = await openReadOnlyApp(page)
+  try {
+    await page.click('[data-session-id="short-0001"]')
+    const message = page.locator('[data-message-id="m002"]')
+    await expect(message).toBeVisible({ timeout: 20_000 })
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: host.baseUrl })
+
+    // hover 显钮（opacity reveal）+ aria-label 可达名。
+    await message.hover()
+    const button = message.getByRole('button', { name: 'Copy message' })
+    await expect(button).toBeVisible()
+    await expect.poll(() => button.evaluate(el => getComputedStyle(el).opacity), { timeout: 5_000 }).toBe('1')
+    await button.click()
+
+    // Copied 反馈（role=status）。
+    const feedback = page.locator('[data-copy-feedback]')
+    await expect(feedback).toBeVisible()
+    await expect(feedback).toHaveAttribute('role', 'status')
+    await expect(feedback).toContainText('Copied')
+
+    // clipboard ≡ 消息原文（text 块 markdown 源）。
+    const clipboard = await page.evaluate(() => navigator.clipboard.readText())
+    expect(clipboard).toBe('Short sample message m002: fixed four-message opening.')
+  } finally {
+    host.close()
+  }
+})
+
+// ——— S7 Markdown 高亮 ———
+
+test('code fence renders highlighted spans after lazy grammar load; code copy works', async ({ page }) => {
+  const baseDir = mkdtempSafe('atlasweb-wuse2-hl-')
+  const { mainDir } = createSessionRoot(baseDir)
+  // 自带围栏样本：短会话尾钉全可见，免滚动。m002 = assistant ```ts 围栏。
+  const fenceText = 'Here is a fenced sample:\n\n```ts\nconst alpha = 42\nconst beta = "gamma"\n```'
+  writeFileSync(join(mainDir, 'hl-0001.jsonl'), [
+    JSON.stringify({ type: 'custom-title', sessionId: 'hl-0001', customTitle: 'Highlight sample' }) + '\n',
+    makeMessage({ uuid: 'm001', role: 'user', text: 'Show me a fenced sample.' }, null, 'hl-0001', '2026-12-03T10:00:00.000Z'),
+    makeMessage({ uuid: 'm002', role: 'assistant', text: fenceText }, 'm001', 'hl-0001', '2026-12-03T10:01:00.000Z'),
+  ].join(''), 'utf8')
+  const host = await launchInstalledBin(installed, mainDir)
+  try {
+    await page.goto(host.redeemUrl)
+    await page.goto(`${host.baseUrl}/`)
+    await expect(page.getByRole('textbox', { name: 'Search sessions' })).toBeVisible({ timeout: 20_000 })
+    await page.click('[data-session-id="hl-0001"]')
+    const message = page.locator('[data-message-id="m002"]')
+    await expect(message).toBeVisible({ timeout: 20_000 })
+
+    // 惰性语法装载（core + ts grammar 异步）→ plain 首绘后换高亮臂：轮询至 span 在场。
+    await expect.poll(async () => message.locator('pre.shiki span[style*="--shiki-"]').count(), {
+      timeout: 20_000, intervals: [100, 250, 500, 1_000],
+    }).toBeGreaterThan(0)
+    // shiki css-variables pre 臂 + 行结构在场。
+    await expect(message.locator('pre.shiki.css-variables')).toHaveCount(1)
+
+    // CodeBlock Copy 钮可用（围栏自带复制面）。
+    const codeCopy = message.getByRole('button', { name: 'Copy' })
+    await expect(codeCopy).toBeVisible()
+    await expect(codeCopy).toBeEnabled()
+  } finally {
+    host.close()
+  }
+})
+
+// ——— 执行腿（S5/S6/S1）———
+
+/** 执行腿共用：已安装 bin + --execution + 浏览器兑换打开（?session 预开短样本）。 */
+async function openExecutionApp(page: Page, host: ExecutionHostHandle): Promise<void> {
+  await page.goto(host.redeemUrl)
+  await page.goto(`${host.baseUrl}/?workspace=${encodeURIComponent(host.workspaceId)}&session=short-0001`)
+  await expect(page.locator('[data-exec-composer]')).toBeVisible({ timeout: 20_000 })
+}
+
+// ——— S5 Enter 提交 + IME composition ———
+
+test('new session: Enter submits; IME composition Enter does not', async ({ page }) => {
+  const host = await launchInstalledBinExecution(installed)
+  try {
+    await openExecutionApp(page, host)
+    const panel = page.locator('[data-new-session-panel]')
+    await expect(panel).toBeVisible({ timeout: 10_000 })
+    const input = panel.locator('[data-new-session-input]')
+    const rowFor = (id: string): ReturnType<Page['locator']> => page.locator(`[data-session-id="${id}"]`)
+    const rowCount = (): Promise<number> => page.locator('[data-session-id]').count()
+    const baseRows = await rowCount()
+
+    // Enter 提交：建会话 → 列表 +1 且新行选中（refreshSessions + openSession）。
+    await input.fill('Fresh session from Enter')
+    await input.press('Enter')
+    await expect(page.locator('[data-session-id][data-selected]').first()).toBeVisible({ timeout: 20_000 })
+    expect(await rowCount()).toBe(baseRows + 1)
+
+    // IME composition 期间 Enter 不误发（compositionstart→Enter→compositionend）。
+    const cdp = await page.context().newCDPSession(page)
+    await input.click()
+    await input.fill('')
+    const rowsBeforeComposition = await rowCount()
+    await cdp.send('Input.imeSetComposition', { text: '会话草稿', selectionStart: 4, selectionEnd: 4 })
+    await page.keyboard.press('Enter')
+    await page.waitForTimeout(800)
+    expect(await rowCount(), 'Enter during IME composition must not create a session').toBe(rowsBeforeComposition)
+    // composition 结束（清空合成串）后正常输入 + Enter → 提交生效。
+    await cdp.send('Input.imeSetComposition', { text: '', selectionStart: 0, selectionEnd: 0 })
+    await input.fill('Committed after composition')
+    await input.press('Enter')
+    await expect(page.locator('[data-session-id][data-selected]').first()).toBeVisible({ timeout: 20_000 })
+    expect(await rowCount()).toBe(rowsBeforeComposition + 1)
+    void rowFor
+  } finally {
+    host.close()
+  }
+})
+
+// ——— S6 三修形（boundingBox 视觉断言）———
+
+interface Rect { x: number; y: number; width: number; height: number }
+
+const intersects = (a: Rect, b: Rect): boolean =>
+  a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+
+test('layout bands: settings in header, composer above strip and in viewport, strip full-width', async ({ page }) => {
+  const host = await launchInstalledBinExecution(installed)
+  const assertInvariants = async (label: string): Promise<void> => {
+    const vp = page.viewportSize() ?? { width: 1280, height: 720 }
+    const inputBox = await page.locator('[data-exec-input]').boundingBox()
+    const stripBox = await page.locator('[data-status-strip]').boundingBox()
+    const toggleBox = await page.locator('[data-settings-toggle]').boundingBox()
+    const headerBox = await page.locator('[data-sidebar-header]').boundingBox()
+    const panelBox = await page.locator('[data-new-session-panel]').boundingBox()
+    expect(inputBox, `${label}: composer input has a box`).not.toBeNull()
+    expect(stripBox, `${label}: status strip has a box`).not.toBeNull()
+    // S6①/③：输入区全程在视口内 + 不与 strip 相交（输入区常驻 strip 之上）。
+    expect(inputBox!.y >= 0, `${label}: input top in viewport`).toBe(true)
+    expect(inputBox!.y + inputBox!.height <= vp.height, `${label}: input bottom in viewport`).toBe(true)
+    expect(intersects(inputBox!, stripBox!), `${label}: input must not intersect the status strip`).toBe(false)
+    expect(inputBox!.y + inputBox!.height <= stripBox!.y + 1, `${label}: input sits above the strip`).toBe(true)
+    // S6③：strip 独立全宽行（跨满视口宽）。
+    expect(Math.abs(stripBox!.x) <= 2, `${label}: strip starts at viewport left`).toBe(true)
+    expect(Math.abs(stripBox!.width - vp.width) <= 2, `${label}: strip spans full viewport width`).toBe(true)
+    // S6②：设置钮在侧栏 header 带内（不遮内容）。
+    expect(toggleBox!.y >= headerBox!.y - 1 && toggleBox!.y + toggleBox!.height <= headerBox!.y + headerBox!.height + 1,
+      `${label}: settings toggle inside sidebar header band`).toBe(true)
+    // 新建面板（侧栏 footer 常驻）也在 strip 之上。
+    expect(panelBox!.y + panelBox!.height <= stripBox!.y + 1, `${label}: new-session panel above the strip`).toBe(true)
+  }
+  try {
+    await openExecutionApp(page, host)
+    await assertInvariants('initial')
+
+    // 全程性：转录滚动（中段阅读位）后布局不变式保持。
+    const transcript = page.locator('[data-transcript]')
+    await transcript.hover()
+    await page.mouse.wheel(0, -20_000)
+    await page.waitForTimeout(300)
+    await assertInvariants('after scroll-up')
+    await page.mouse.wheel(0, 20_000)
+    await page.waitForTimeout(300)
+    await assertInvariants('after scroll-down')
+  } finally {
+    host.close()
+  }
+})
+
+// ——— S1 流式上屏 ———
+
+const PONG_PROMPT = 'Reply with exactly the single word PONG and nothing else.'
+
+interface SseReader {
+  frames: Array<Record<string, unknown>>
+  close(): void
+}
+
+/** runner 侧 SSE 旁路（事件到达时刻锚；帧解析形与 first-wave-execution 同源）。 */
+function openExecutionSse(host: ExecutionHostHandle, cookie: string): SseReader {
+  const frames: Array<Record<string, unknown>> = []
+  const url = new URL(`${host.baseUrl}/execution/events`)
+  url.searchParams.set('workspaceId', host.workspaceId)
+  url.searchParams.set('sessionId', 'short-0001')
+  const req = httpRequest(
+    url,
+    { headers: { cookie, accept: 'text/event-stream' } },
+    res => {
+      res.setEncoding('utf8')
+      let buf = ''
+      res.on('data', (chunk: string) => {
+        buf += chunk
+        let sep: number
+        while ((sep = buf.indexOf('\n\n')) >= 0) {
+          const raw = buf.slice(0, sep)
+          buf = buf.slice(sep + 2)
+          for (const line of raw.split('\n')) {
+            if (!line.startsWith('data:')) continue
+            const payload = line.slice(5).trim()
+            if (payload.length === 0) continue
+            try { frames.push(JSON.parse(payload) as Record<string, unknown>) } catch { /* keep-alive 等 */ }
+          }
+        }
+      })
+    },
+  )
+  req.end()
+  return { frames, close: () => req.destroy() }
+}
+
+/** 控制帧展开（baseline/delta/expired 内嵌事件集 → 平面事件表）。 */
+function flatEvents(frames: Array<Record<string, unknown>>): Array<{ type: string; turnId: string | null }> {
+  const out: Array<{ type: string; turnId: string | null }> = []
+  for (const frame of frames) {
+    if (frame.kind === 'baseline' || frame.kind === 'delta' || frame.kind === 'expired') {
+      out.push(...flatEvents(Array.isArray(frame.events) ? frame.events as Array<Record<string, unknown>> : []))
+      continue
+    }
+    if (typeof frame.type !== 'string') continue
+    const bind = frame.bind as { turnId?: unknown } | undefined
+    out.push({ type: frame.type, turnId: typeof bind?.turnId === 'string' ? bind.turnId : null })
+  }
+  return out
+}
+
+test('stream first segment within 500ms of first delta; completed text exactly once', async ({ page }) => {
+  const host = await launchInstalledBinExecution(installed)
+  try {
+    await page.goto(host.redeemUrl)
+    const cookies = await page.context().cookies(host.baseUrl)
+    const session = cookies.find(c => c.name === 'atlas_session')
+    expect(session).toBeDefined()
+    const sse = openExecutionSse(host, `${session!.name}=${session!.value}`)
+    try {
+      await openExecutionApp(page, host)
+
+      await page.locator('[data-exec-input]').fill(PONG_PROMPT)
+      await page.locator('[data-exec-submit]').click()
+      await expect(page.locator('[data-exec-running]')).toBeVisible({ timeout: 30_000 })
+
+      // 锚 = SSE 旁路首个 turn.delta 帧到达（判据锚定裁定见文件头）。
+      const t0 = await (async (): Promise<number> => {
+        const deadline = Date.now() + 60_000
+        while (Date.now() < deadline) {
+          if (flatEvents(sse.frames).some(e => e.type === 'turn.delta')) return Date.now()
+          await page.waitForTimeout(20)
+        }
+        throw new Error('no turn.delta reached the bypass stream within 60s')
+      })()
+
+      // ≤500ms：首段流文本上屏（[data-stream-row] 非空文本）。
+      const firstVisible = await (async (): Promise<number> => {
+        const deadline = t0 + 5_000 // 5s 观测窗；断言在窗内取到后判 ≤500
+        let first = -1
+        while (Date.now() < deadline) {
+          const has = await page.evaluate(() => {
+            const el = document.querySelector('[data-stream-row]')
+            return el !== null && (el.textContent ?? '').trim().length > 0
+          })
+          if (has && first < 0) first = Date.now()
+          if (first >= 0) return first
+          await page.waitForTimeout(25)
+        }
+        throw new Error('stream row never showed text')
+      })()
+      expect(firstVisible - t0, `first segment on screen ${firstVisible - t0}ms after first delta`).toBeLessThanOrEqual(500)
+
+      // 流式光标在场（运行中视觉）。
+      await expect(page.locator('[data-stream-cursor]')).toBeVisible()
+
+      // completed：权威替换恰一次——流式行清零、PONG 在转录中恰一次、队列排空。
+      await expect(page.locator('[data-exec-queue]')).toHaveCount(0, { timeout: 90_000 })
+      await expect(page.locator('[data-stream-row]')).toHaveCount(0)
+      const transcriptText = await page.locator('[data-transcript]').textContent() ?? ''
+      const pongs = transcriptText.split('PONG').length - 1
+      expect(pongs, 'PONG must appear exactly once (no duplicate, no dropped segment)').toBe(1)
+    } finally {
+      sse.close()
+    }
+  } finally {
+    host.close()
+  }
+})
