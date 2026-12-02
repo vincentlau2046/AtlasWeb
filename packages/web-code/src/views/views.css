@@ -210,6 +210,35 @@
   color: var(--dsw-alias-label-tertiary, #8a8f99);
 }
 
+/* W-USE-2 T1（S1）：in-flight 流式行（展示加速缓冲；completed 后权威行接管）。
+ * 纯文本 pre-wrap 保换行/空格（半截 markdown 不中途渲染）。 */
+.web-code-stream-row .web-code-message-body {
+  white-space: pre-wrap;
+}
+
+/* 流式光标：装饰面（aria-hidden），闪烁动效 micro 级；§2 动效钉——
+ * prefers-reduced-motion 下关闪烁（静置块不闪）。 */
+.web-code-stream-cursor {
+  display: inline-block;
+  width: 8px;
+  height: 1em;
+  margin-left: 2px;
+  vertical-align: text-bottom;
+  background: var(--dsw-alias-brand-primary-new-colorprimary-new-color, #4b6bfb);
+  border-radius: 1px;
+  animation: web-code-cursor-blink 1s steps(1) infinite;
+}
+
+@keyframes web-code-cursor-blink {
+  50% { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .web-code-stream-cursor {
+    animation: none;
+  }
+}
+
 /* 连接错误提示条。 */
 .web-code-conversation-header [data-conn-error] {
   color: #b3261e;

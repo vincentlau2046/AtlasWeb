@@ -343,6 +343,116 @@ describe('ExecutionController · createSession（格 5 新建会话）', () => {
   })
 })
 
+// —— W-USE-2 T1（S1 流式上屏）：turn.delta 展示缓冲。接口（工单 §4-T1）：
+// ExecutionStatusModel 增 stream: { turnId: string | null; text: string }。
+// 权威面 = follow/replay 投影，本缓冲纯展示加速；撕裂三腿（工单 v1.1 必改 2）：
+// ①换在跑回合 → 缓冲重置 ②重连 baseline/expired 帧 → 缓冲重置 ③终态后迟到
+// delta（非缓冲回合且非在跑回合）→ 丢弃不复活。
+describe('ExecutionController · 流式展示缓冲（W-USE-2 T1）', () => {
+  test('初始态：stream 恒在 {turnId: null, text: \'\'}（模型形状完整）', () => {
+    const { controller } = makeController()
+    expect(controller.status.getSnapshot().stream).toEqual({ turnId: null, text: '' })
+  })
+
+  test('delta 事件累积：两 delta → text 顺序拼接、turnId 记录', async () => {
+    const transport = new FakeTransport()
+    transport.frames.push([
+      event('turn.started', { bind: { workspaceId: 'ws1', sessionId: 'sess1', turnId: 't1' } }),
+      event('turn.delta', { bind: { workspaceId: 'ws1', sessionId: 'sess1', turnId: 't1' }, payload: { text: 'Hel' } }),
+      event('turn.delta', { bind: { workspaceId: 'ws1', sessionId: 'sess1', turnId: 't1' }, payload: { text: 'lo' } }),
+    ])
+    const { controller } = makeController(transport)
+    await controller.attach()
+    await waitFor(() => controller.status.getSnapshot().stream?.text === 'Hello')
+    expect(controller.status.getSnapshot().stream).toEqual({ turnId: 't1', text: 'Hello' })
+  })
+
+  test('终态清缓冲：completed/failed/cancelled → stream 回 {turnId: null, text: \'\'}（权威行接管）', async () => {
+    for (const terminal of ['turn.completed', 'turn.failed', 'turn.cancelled']) {
+      const transport = new FakeTransport()
+      transport.frames.push([
+        event('turn.started', { bind: { workspaceId: 'ws1', sessionId: 'sess1', turnId: 't1' } }),
+        event('turn.delta', { bind: { workspaceId: 'ws1', sessionId: 'sess1', turnId: 't1' }, payload: { text: 'partial' } }),
+        event(terminal, { bind: { workspaceId: 'ws1', sessionId: 'sess1', turnId: 't1' } }),
+      ])
+      const { controller } = makeController(transport)
+      await controller.attach()
+      await waitFor(() => controller.status.getSnapshot().queue.runningTurnId === null)
+      expect(controller.status.getSnapshot().stream).toEqual({ turnId: null, text: '' })
+    }
+  })
+
+  test('撕裂腿① 新回合缓冲重置：旧缓冲在身时新在跑回合 delta → 重置为新回合文本', async () => {
+    const transport = new FakeTransport()
+    transport.frames.push([
+      event('turn.started', { bind: { workspaceId: 'ws1', sessionId: 'sess1', turnId: 't1' } }),
+      event('turn.delta', { bind: { workspaceId: 'ws1', sessionId: 'sess1', turnId: 't1' }, payload: { text: 'old' } }),
+      event('turn.started', { bind: { workspaceId: 'ws1', sessionId: 'sess1', turnId: 't2' } }),
+      event('turn.delta', { bind: { workspaceId: 'ws1', sessionId: 'sess1', turnId: 't2' }, payload: { text: 'new' } }),
+    ])
+    const { controller } = makeController(transport)
+    await controller.attach()
+    await waitFor(() => controller.status.getSnapshot().stream?.turnId === 't2')
+    expect(controller.status.getSnapshot().stream).toEqual({ turnId: 't2', text: 'new' })
+  })
+
+  test('撕裂腿② 重连重置：baseline/expired 帧 → 缓冲清；delta 帧不清且可续积', async () => {
+    const transport = new FakeTransport()
+    transport.frames.push([
+      event('turn.started', { bind: { workspaceId: 'ws1', sessionId: 'sess1', turnId: 't1' } }),
+      event('turn.delta', { bind: { workspaceId: 'ws1', sessionId: 'sess1', turnId: 't1' }, payload: { text: 'stale' } }),
+    ])
+    const { controller } = makeController(transport)
+    await controller.attach()
+    await waitFor(() => controller.status.getSnapshot().stream?.text === 'stale')
+    // baseline 帧（重连重同步）：缓冲清空。
+    transport.frames.push([{ kind: 'baseline', events: [], headCursor: 'c-r' }])
+    controller.reconnect()
+    await waitFor(() => controller.status.getSnapshot().lastCursor === 'c-r')
+    expect(controller.status.getSnapshot().stream).toEqual({ turnId: null, text: '' })
+    // delta 帧：不清缓冲——在跑回合 delta 重建缓冲续积。
+    transport.frames.push([{ kind: 'delta', events: [event('turn.delta', { bind: { workspaceId: 'ws1', sessionId: 'sess1', turnId: 't1' }, payload: { text: 'x' } })], headCursor: 'c-d' }])
+    controller.reconnect()
+    await waitFor(() => controller.status.getSnapshot().stream?.text === 'x')
+    expect(controller.status.getSnapshot().stream).toEqual({ turnId: 't1', text: 'x' })
+    // expired 帧（cursor 锚漂移）：同重置形。
+    transport.frames.push([{ kind: 'expired', events: [], headCursor: 'c-e' }])
+    controller.reconnect()
+    await waitFor(() => controller.status.getSnapshot().lastCursor === 'c-e')
+    expect(controller.status.getSnapshot().stream).toEqual({ turnId: null, text: '' })
+  })
+
+  test('撕裂腿③ 迟到 delta 丢弃：completed 后同回合迟到 delta → 不复活缓冲', async () => {
+    const transport = new FakeTransport()
+    transport.frames.push([
+      event('turn.started', { bind: { workspaceId: 'ws1', sessionId: 'sess1', turnId: 't1' } }),
+      event('turn.delta', { bind: { workspaceId: 'ws1', sessionId: 'sess1', turnId: 't1' }, payload: { text: 'real' } }),
+      event('turn.completed', { bind: { workspaceId: 'ws1', sessionId: 'sess1', turnId: 't1' } }),
+      event('turn.delta', { bind: { workspaceId: 'ws1', sessionId: 'sess1', turnId: 't1' }, payload: { text: 'LATE' } }),
+    ])
+    const { controller } = makeController(transport)
+    await controller.attach()
+    await waitFor(() => controller.status.getSnapshot().queue.runningTurnId === null)
+    await new Promise(resolve => setTimeout(resolve, 30)) // 迟到事件消化窗
+    expect(controller.status.getSnapshot().stream).toEqual({ turnId: null, text: '' })
+  })
+
+  test('恰一次 + 异绑定：同 id delta 重放不双拼；异绑定 delta 零消费', async () => {
+    const transport = new FakeTransport()
+    const shared = event('turn.delta', { bind: { workspaceId: 'ws1', sessionId: 'sess1', turnId: 't1' }, payload: { text: 'once' } })
+    transport.frames.push([
+      event('turn.started', { bind: { workspaceId: 'ws1', sessionId: 'sess1', turnId: 't1' } }),
+      shared,
+      shared, // 同 id 重放
+      event('turn.delta', { bind: { workspaceId: 'other', sessionId: 'sess1', turnId: 'tX' }, payload: { text: 'alien' } }),
+    ])
+    const { controller } = makeController(transport)
+    await controller.attach()
+    await waitFor(() => controller.status.getSnapshot().stream?.text === 'once')
+    expect(controller.status.getSnapshot().stream).toEqual({ turnId: 't1', text: 'once' })
+  })
+})
+
 // —— 终审 S2（Important）：attach 代际守卫——陈旧 probe 续联不得取代新流。
 // 场景（格 5 创建胶水实证形）：select 触发 attach A（probe 慢）→ openSession
 // 触发 attach B（probe 快、开流）；A 的 probe 后到 → 不得 startStream(A 绑定)

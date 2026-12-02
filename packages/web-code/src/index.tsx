@@ -356,6 +356,7 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
           targetOffsetPx={bound ? target.offsetPx : undefined}
           anchorMissed={anchorMissed || undefined}
           anchorStorage={config.anchorStorage ?? null}
+          streaming={exec?.stream ?? null}
           onRetry={() => { void controller.retry() }}
         />
         {execution !== null && exec !== null && (

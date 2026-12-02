@@ -13,6 +13,7 @@ const status = (over: Partial<ExecutionStatusModel> = {}): ExecutionStatusModel 
   queue: { runningTurnId: null, queuedTurnIds: [] },
   pendingApprovals: [],
   settledApprovals: [],
+  stream: { turnId: null, text: '' },
   lastCursor: null,
   ...over,
 })

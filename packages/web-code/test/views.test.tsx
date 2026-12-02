@@ -264,3 +264,60 @@ describe('ConversationView — W-FC-2 follow-stream error face', () => {
     expect(html).not.toContain('data-stream-error')
   })
 })
+
+// —— W-USE-2 T1（S1 流式上屏）：in-flight assistant 行（缓冲 + 光标）。
+// 权威面 = follow/replay 投影消息流；streaming 非空 = 展示缓冲在场
+// （controller 侧 T1 语义：turnId + 累积 text）。行面：纯文本 pre-wrap
+// （半截 markdown 不中途渲染，completed 后权威行接管排版）；光标装饰面
+// aria-hidden（§2 a11y：流式追加不逐字进读屏）。
+describe('ConversationView — W-USE-2 T1 流式面', () => {
+  const seeded = {
+    sessionId: 's1', productId: 'atlascode', scopeId: 'main',
+    semantics: 'persisted-effective-conversation',
+    messages: [
+      { id: 'm1', role: 'user', createdAt: '2026-11-20T00:00:00Z', blocks: [{ kind: 'text', text: 'hello' }] },
+      { id: 'm2', role: 'assistant', createdAt: null, blocks: [{ kind: 'activity', label: 'Reading src/app.ts', status: 'done' }] },
+    ],
+    truncated: false,
+  }
+  const streaming = { turnId: 't9', text: 'Hello streaming' }
+
+  test('S1: in-flight 行渲染缓冲文本 + 光标，且位于最后一条权威消息之后', () => {
+    const model = modelFromProjection({ projection: seeded })
+    const html = renderToString(<ConversationView conversation={model} streaming={streaming} />)
+    expect(html).toContain('data-stream-row="true"')
+    expect(html).toContain('Hello streaming')
+    expect(html).toContain('data-stream-cursor="true"')
+    expect(html.indexOf('data-message-id="m2"')).toBeLessThan(html.indexOf('data-stream-row'))
+  })
+
+  test('S1: 无流（prop 缺省 / null）零 in-flight 行（零回归）', () => {
+    const model = modelFromProjection({ projection: seeded })
+    expect(renderToString(<ConversationView conversation={model} />)).not.toContain('data-stream-row')
+    expect(renderToString(<ConversationView conversation={model} streaming={null} />)).not.toContain('data-stream-row')
+  })
+
+  test('S1: completed 后权威替换恰一次——缓冲清 + 权威行在场 → 文本恰一次、零流行', () => {
+    const model = modelFromProjection({
+      projection: {
+        ...seeded,
+        messages: [...seeded.messages, { id: 'm3', role: 'assistant', createdAt: null, blocks: [{ kind: 'text', text: 'Hello streaming' }] }],
+      },
+    })
+    const html = renderToString(<ConversationView conversation={model} />)
+    expect(html).not.toContain('data-stream-row')
+    expect(html.indexOf('Hello streaming')).toBe(html.lastIndexOf('Hello streaming'))
+  })
+
+  test('S1: 光标装饰面 aria-hidden（读屏不逐字播报）', () => {
+    const model = modelFromProjection({ projection: seeded })
+    const html = renderToString(<ConversationView conversation={model} streaming={streaming} />)
+    expect(html).toMatch(/data-stream-cursor="true"[^>]*aria-hidden="true"|aria-hidden="true"[^>]*data-stream-cursor="true"/)
+  })
+
+  test('S1: 空会话首回合流式也渲染 in-flight 行（首条消息回合不空屏）', () => {
+    const model = modelFromProjection(null)
+    const html = renderToString(<ConversationView conversation={model} streaming={streaming} />)
+    expect(html).toContain('data-stream-row="true"')
+  })
+})

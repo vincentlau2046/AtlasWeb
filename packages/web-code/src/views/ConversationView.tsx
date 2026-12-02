@@ -36,6 +36,12 @@ export interface ConversationViewProps {
   anchorStorage?: Storage | null
   /** A4 手动重试（connectionLost「无法恢复可重试」面；缺省 = 不渲染按钮）。 */
   onRetry?: () => void
+  /**
+   * W-USE-2 T1（S1）：流式展示缓冲（controller `stream` 快照；null/缺省 =
+   * 无在流回合）。in-flight assistant 行（缓冲文本 + 光标）——展示加速面，
+   * 权威行仍由投影消息流承载（completed 后缓冲清、权威行接管）。
+   */
+  streaming?: { turnId: string | null; text: string } | null
 }
 
 /** Meta + body content of one message row. */
@@ -139,7 +145,9 @@ export function ConversationView(props: ConversationViewProps) {
 
   // Keep the tail visible while the stream appends and the reader is at the
   // tail; rerun when the virtualized list takes over (full-span placeholder
-  // replaces the fallback slice height).
+  // replaces the fallback slice height). W-USE-2 T1：流式文本增长同样触发
+  // 尾钉（每 delta 重钉，读者上滚即让位）。
+  const streaming = props.streaming ?? null
   const virtualItems = virtualizer.getVirtualItems()
   const virtualized = props.visibleRange === undefined && virtualItems.length > 0
   useEffect(() => {
@@ -147,7 +155,7 @@ export function ConversationView(props: ConversationViewProps) {
     /* v8 ignore next -- the ref is always attached by effect time: the scroll container renders unconditionally. */
     if (element === null || !pinnedToTail.current) return
     element.scrollTop = element.scrollHeight
-  }, [conversation.messages, virtualized])
+  }, [conversation.messages, virtualized, streaming?.text])
 
   // A2 定位：目标未挂载 → 滚到索引 → 测高收敛对齐（每帧实测 gap，未达
   // 目标偏移继续修正——估高/虚拟化测高多帧才能稳定，单次双 RAF 修正可被
@@ -295,6 +303,18 @@ export function ConversationView(props: ConversationViewProps) {
           conversation.messages.slice(range.start, range.end).map(message => (
             <MessageRow key={message.id} message={message} searchTarget={message.id === props.targetMessageId} />
           ))
+        )}
+        {/* W-USE-2 T1（S1）：in-flight assistant 行——展示加速缓冲 + 光标。
+            纯文本 pre-wrap（半截 markdown 不中途渲染，completed 后权威行以
+            MarkdownText 接管排版）；光标装饰面 aria-hidden（§2 a11y：流式
+            追加不逐字进读屏；turn.completed 播报归 app 级 status 区）。 */}
+        {streaming !== null && (
+          <div className='web-code-message web-code-stream-row' data-stream-row='true' data-role='assistant'>
+            <div className='web-code-message-body'>
+              {streaming.text}
+              <span className='web-code-stream-cursor' data-stream-cursor='true' aria-hidden='true' />
+            </div>
+          </div>
         )}
       </div>
     </div>

@@ -61,6 +61,13 @@ export interface ExecutionStatusModel {
   queue: ExecutionQueueVM
   pendingApprovals: PendingApprovalVM[]
   settledApprovals: SettledApprovalVM[]
+  /**
+   * W-USE-2 T1（S1）：流式展示缓冲——turn.delta 文本按在跑回合累积。
+   * 权威面 = follow/replay 投影消息流（completed 后弃缓冲、权威行接管，
+   * 工单 §3-1 防双写/乱序/重放撕裂）；turnId null = 无在流回合（终态/
+   * 重同步帧后清空）。
+   */
+  stream: { turnId: string | null; text: string }
   /** 事件 cursor（单调；reconnect 续传源）。 */
   lastCursor: string | null
 }
@@ -77,6 +84,7 @@ const emptyStatus = (): ExecutionStatusModel => ({
   queue: { runningTurnId: null, queuedTurnIds: [] },
   pendingApprovals: [],
   settledApprovals: [],
+  stream: { turnId: null, text: '' },
   lastCursor: null,
 })
 
@@ -322,6 +330,15 @@ export class ExecutionController {
     const rec = frame as Record<string, unknown>
     if (rec === null || typeof rec !== 'object') return
     if (rec.kind === 'baseline' || rec.kind === 'delta' || rec.kind === 'expired') {
+      // W-USE-2 T1 撕裂腿②：重同步帧（baseline/expired——重连/锚漂移重放）
+      // → 展示缓冲重置：权威面由重放重建，旧缓冲防残显/双拼。delta 帧
+      // （增量）不清，累积面不受帧边界打扰。
+      if (rec.kind !== 'delta') {
+        const s0 = this.model.getSnapshot()
+        if (s0.stream.turnId !== null || s0.stream.text !== '') {
+          this.model.set({ ...s0, stream: { turnId: null, text: '' } })
+        }
+      }
       const events = Array.isArray(rec.events) ? rec.events : []
       for (const event of events) this.applyEvent(event, binding)
       if (typeof rec.headCursor === 'string') this.patch({ lastCursor: rec.headCursor })
@@ -345,6 +362,7 @@ export class ExecutionController {
     const queue = { runningTurnId: s.queue.runningTurnId, queuedTurnIds: [...s.queue.queuedTurnIds] }
     let pending = s.pendingApprovals
     let settled = s.settledApprovals
+    let stream = s.stream
     switch (rec.type) {
       case 'turn.accepted':
         if (turnId !== null && !queue.queuedTurnIds.includes(turnId) && queue.runningTurnId !== turnId) {
@@ -363,6 +381,8 @@ export class ExecutionController {
         if (turnId !== null) {
           if (queue.runningTurnId === turnId) queue.runningTurnId = null
           queue.queuedTurnIds = queue.queuedTurnIds.filter(t => t !== turnId)
+          // T1：终态 → 展示缓冲清（权威消息行接管；恰一次由投影承载）。
+          if (stream.turnId === turnId) stream = { turnId: null, text: '' }
         }
         break
       case 'approval.requested': {
@@ -389,11 +409,24 @@ export class ExecutionController {
         }
         break
       }
-      case 'turn.delta':
+      case 'turn.delta': {
+        // W-USE-2 T1（S1）：展示缓冲累积。撕裂三腿（工单 v1.1 必改 2）：
+        // ①换在跑回合（缓冲回合 ≠ delta 回合 = 当前在跑回合）→ 缓冲重置；
+        // ③终态后迟到 delta（非缓冲回合且非在跑回合）→ 丢弃不复活。
+        const text = (rec.payload as { text?: unknown } | undefined)?.text
+        if (typeof text === 'string' && turnId !== null) {
+          if (stream.turnId === turnId) {
+            stream = { turnId, text: stream.text + text }
+          } else if (turnId === queue.runningTurnId) {
+            stream = { turnId, text }
+          }
+        }
+        break
+      }
       case 'queue.updated':
       case 'error':
-        // turn.delta：文本流归会话视图（本切片零消费）；queue.updated：depth
-        // 单值不重建 turnIds（同 host 投影裁定）；error 事件经 streamError 面。
+        // queue.updated：depth 单值不重建 turnIds（同 host 投影裁定）；
+        // error 事件经 streamError 面。
         if (rec.type === 'error') {
           const payload = rec.payload as { error?: { code?: unknown; message?: unknown } } | undefined
           const e = payload?.error
@@ -416,6 +449,7 @@ export class ExecutionController {
       queue,
       pendingApprovals: pending,
       settledApprovals: settled,
+      stream,
       ...(cursor !== null ? { lastCursor: cursor } : {}),
     })
   }
