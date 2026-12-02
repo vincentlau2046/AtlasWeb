@@ -5,9 +5,9 @@
 // windowing 自算切片，冻结清单白名单域、仅 web-code 声明）。RF3：annotation
 // 块/消息可见渲染。A2：目标消息定位（未挂载 → 滚到索引 → 测高后对齐）+
 // data-search-target 标记与稳定 data-message-id 同行绑定。
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { MarkdownText, Pill } from '@atlasweb/web-primitives'
+import { MarkdownText, Pill, Tooltip, writeClipboard } from '@atlasweb/web-primitives'
 import type { MarkdownLabels } from '@atlasweb/web-primitives'
 import type { BlockVM, ConversationModel, MessageVM } from '../projection.ts'
 import { writeAnchor, type ReadingAnchor } from '../readingAnchor.ts'
@@ -44,8 +44,65 @@ export interface ConversationViewProps {
   streaming?: { turnId: string | null; text: string } | null
 }
 
+/**
+ * W-USE-2 T3（S4）：消息复制原文 = text 块 markdown 源，按序 '\n\n' 连接；
+ * activity（UI 进度面）/annotation（系统注记面）不入原文。
+ * @param message - the message row.
+ * @returns the copyable source text ('' when no text blocks).
+ */
+export function messagePlainText(message: MessageVM): string {
+  return message.blocks
+    .filter((block): block is { kind: 'text'; text: string } => block.kind === 'text')
+    .map(block => block.text)
+    .join('\n\n')
+}
+
+/**
+ * W-USE-2 T3（S4）：复制反馈窗口（Copied 显现时长 = 2s，工单验收字面；
+ * primitives useClipboardCopy 固定 1s 不改共享面——本视图自有反馈窗）。
+ * 写入走 primitives writeClipboard（async Clipboard API + execCommand 兜底）。
+ * @param text - the exact message source text to copy.
+ * @returns copied feedback state + copy callback.
+ */
+function useMessageCopy(text: string): { copied: boolean; onCopy: () => void } {
+  const [copied, setCopied] = useState(false)
+  useEffect(() => {
+    if (!copied) return
+    const timer = setTimeout(() => { setCopied(false) }, 2000)
+    return () => clearTimeout(timer)
+  }, [copied])
+  const onCopy = useCallback(() => {
+    if (copied) return
+    void writeClipboard(text).then(ok => { if (ok) setCopied(true) })
+  }, [copied, text])
+  return { copied, onCopy }
+}
+
+/** Per-message copy control: icon-only 28×28 + aria-label + Tooltip + 2s Copied face. */
+function CopyButton({ text }: { text: string }) {
+  const { copied, onCopy } = useMessageCopy(text)
+  return (
+    <>
+      <Tooltip label={copied ? 'Copied' : 'Copy message'} side='top' delayMs={200}>
+        <button
+          type='button'
+          className='web-code-copy-btn'
+          data-copy-message='true'
+          data-copied={copied || undefined}
+          aria-label={copied ? 'Copied' : 'Copy message'}
+          onClick={onCopy}
+        >
+          ⧉
+        </button>
+      </Tooltip>
+      {copied && <span className='web-code-copy-feedback' data-copy-feedback role='status'>Copied</span>}
+    </>
+  )
+}
+
 /** Meta + body content of one message row. */
 function MessageBody({ message }: { message: MessageVM }) {
+  const copyText = messagePlainText(message)
   return (
     <>
       <div className='web-code-message-meta'>
@@ -54,6 +111,9 @@ function MessageBody({ message }: { message: MessageVM }) {
       <div className='web-code-message-body'>
         {message.blocks.map((block, index) => <BlockRow key={index} block={block} />)}
       </div>
+      {/* W-USE-2 T3（S4）：hover/focus-visible 显隐归 CSS；activity-only
+          （原文空）零钮——无内容可复制不冒充可复制面。 */}
+      {copyText.length > 0 && <CopyButton text={copyText} />}
     </>
   )
 }

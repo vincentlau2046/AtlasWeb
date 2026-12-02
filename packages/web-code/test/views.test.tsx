@@ -3,8 +3,9 @@
 import { describe, expect, test } from 'bun:test'
 import { renderToString } from 'react-dom/server'
 import { ConversationView } from '../src/views/ConversationView.tsx'
+import { messagePlainText } from '../src/views/ConversationView.tsx'
 import { NavigationColumnView } from '../src/views/NavigationColumnView.tsx'
-import { modelFromProjection, type ConversationModel } from '../src/projection.ts'
+import { modelFromProjection, type ConversationModel, type MessageVM } from '../src/projection.ts'
 
 const ROWS = [
   { id: 's1', title: 'Session one', messageCount: 4, updatedAt: '2026-11-20T01:00:00Z' },
@@ -313,6 +314,62 @@ describe('ConversationView — W-FC-2 follow-stream error face', () => {
     )
     expect(html).toContain('data-conn-retry-kind="cursorExpired"')
     expect(html).not.toContain('data-stream-error')
+  })
+})
+
+// —— W-USE-2 T3（S4 消息复制）：每条有文本块的消息 hover/focus 显复制钮
+// （28×28 icon-only + aria-label + Tooltip；显隐归 CSS hover/focus-visible，
+// SSR 判据 = 标记与 aria 面）；复制原文 = text 块 markdown 源（activity/
+// annotation 系 UI 进度/系统注记面，非消息原文）；Copied 反馈 2s（点击链
+// = pw 腿，同 T2 先例延后至候选 tgz 时段）。
+describe('ConversationView — W-USE-2 T3 消息复制面', () => {
+  const seeded = {
+    sessionId: 's1', productId: 'atlascode', scopeId: 'main',
+    semantics: 'persisted-effective-conversation',
+    messages: [
+      { id: 'm1', role: 'user', createdAt: '2026-11-20T00:00:00Z', blocks: [{ kind: 'text', text: 'hello question' }] },
+      { id: 'm2', role: 'assistant', createdAt: null, blocks: [{ kind: 'activity', label: 'Reading src/app.ts', status: 'done' }] },
+      { id: 'm3', role: 'assistant', createdAt: null, blocks: [{ kind: 'text', text: 'answer **part one**' }, { kind: 'text', text: 'part two' }] },
+    ],
+    truncated: false,
+  }
+
+  test('S4: 有文本块的消息渲染复制钮（icon-only 标记 + aria-label）', () => {
+    const model = modelFromProjection({ projection: seeded })
+    const html = renderToString(<ConversationView conversation={model} />)
+    // m1 与 m3 各一钮（m2 activity-only 无钮）；标记与行绑定可切片。
+    expect((html.match(/data-copy-message="true"/g) ?? []).length).toBe(2)
+    expect((html.match(/aria-label="Copy message"/g) ?? []).length).toBe(2)
+    const m1Row = html.slice(html.indexOf('data-message-id="m1"'), html.indexOf('data-message-id="m2"'))
+    expect(m1Row).toContain('data-copy-message="true"')
+  })
+
+  test('S4: 无文本块（activity-only）消息零复制钮', () => {
+    const model = modelFromProjection({ projection: seeded })
+    const html = renderToString(<ConversationView conversation={model} />)
+    const m2Row = html.slice(html.indexOf('data-message-id="m2"'), html.indexOf('data-message-id="m3"'))
+    expect(m2Row).not.toContain('data-copy-message')
+  })
+
+  // S4 tooltip 面：Tooltip 气泡 visible 门控（primitives 契约——交互前零渲染，
+  // SSR 无从观测）→ tooltip 显现腿归 pw 时段（同点击链延后）。
+
+  test('S4: 复制原文 = text 块 markdown 源拼接（多块 \\n\\n 连接；activity/annotation 不入原文）', () => {
+    const message: MessageVM = {
+      id: 'm9', role: 'assistant', createdAt: null,
+      blocks: [
+        { kind: 'text', text: 'first **bold**' },
+        { kind: 'activity', label: 'tool call', status: 'done' },
+        { kind: 'text', text: 'second' },
+        { kind: 'annotation', reason: 'collapsed' },
+      ],
+    }
+    expect(messagePlainText(message)).toBe('first **bold**\n\nsecond')
+  })
+
+  test('S4: 纯 activity 消息原文为空（复制钮不渲染的面判据）', () => {
+    const message: MessageVM = { id: 'm8', role: 'assistant', createdAt: null, blocks: [{ kind: 'activity', label: 'busy' }] }
+    expect(messagePlainText(message)).toBe('')
   })
 })
 
