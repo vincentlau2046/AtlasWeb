@@ -24,6 +24,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, write
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { sanitizePathLikeEngine } from './sanitizePath.ts'
+import { minimalProfileSettings } from './engineProfile.ts'
 
 export interface InstalledManifest {
   name: string
@@ -371,6 +372,16 @@ export async function launchInstalledBinExecution(app: InstalledApp, opts?: {
       process.exit(1)
     }
     cpSync(src, join(cfgDir, name))
+  }
+  // 最小剖面 env 门控（F4 2026-12-02 委托单；engineProfile.ts 判别实证）：
+  // ATLASWEB_E2E_MINIMAL_PROFILE=1 → settings.json 去 mcpServers。引擎
+  // 0.1.131 × 真 mcpServers 剖面 = 回合完成后进程不退悬挂形（result 行
+  // 已产出、exit 124 timeout 杀）→ creator close 不 fire → 引擎真跑腿全
+  // 环境红（F4 2026-12-01 终判：环境剖面×引擎代差，非制品缺陷）。
+  if (process.env.ATLASWEB_E2E_MINIMAL_PROFILE === '1') {
+    const settingsPath = join(cfgDir, 'settings.json')
+    writeFileSync(settingsPath, minimalProfileSettings(readFileSync(settingsPath, 'utf8')))
+    process.stderr.write('engine profile: minimal (mcpServers stripped — ATLASWEB_E2E_MINIMAL_PROFILE=1)\n')
   }
   // fixture 预置会话（短样本 4 条 + custom-title；引擎 --resume 兼容形已实测）。
   const baseTs = '2026-11-20T10:00:00.000Z'

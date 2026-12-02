@@ -564,7 +564,10 @@ test('deny leaves the workspace untouched', async ({ page }) => {
 //     新文件零增长 → 判据红）。**需引擎回合收口**——引擎 0.1.131 × 真
 //     settings mcpServers 剖面悬挂形下本腿环境红（F4 2026-12-01 终判：
 //     环境剖面×引擎代差，非制品缺陷；最小剖面/新引擎收口环境绿），定性归
-//     e2e lane 剖面面。
+//     e2e lane 剖面面。**剖面面已落地（2026-12-02）**：ATLASWEB_E2E_MINIMAL_
+//     PROFILE=1 → fixture settings.json 去 mcpServers（e2e/fixtures/
+//     engineProfile.ts 判别实证：0.1.131 真 profile 回合完成后 exit=124 悬挂
+//     ∥ 最小剖面 exit=0 绿；同锚件 pw 4/11 → 11/11）——gate 判定跑最小剖面形。
 test('new-session entry renders on mount (config-face gate)', async ({ page }) => {
   const host = await launchInstalledBinExecution(installed)
   try {
