@@ -148,7 +148,7 @@ describe('@atlasharness/atlasweb 0.1.7 publish staging (A1 self-contained)', () 
     expect(integrity.tarball).toBe('atlaswork-atlasweb-0.1.7.tgz')
     expect(integrity.sha256).toMatch(/^[0-9a-f]{64}$/)
     expect(existsSync(atlasworkTarball)).toBe(true)
-  })
+  }, { timeout: 180_000 }) // 测试预算 = staging 内建 vite build 真时延（同 :78 形；bun 默认 5s 会先杀测试体——F4 复核阻发项）
 
   test('bad scope fails closed on the staged server bundle (non-zero exit, no ready line)', async () => {
     // 缺 --scope → parseArgs throw → 非零退出；stdout 零就绪行（无 listener）。
