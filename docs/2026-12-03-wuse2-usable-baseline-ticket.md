@@ -18,7 +18,7 @@
 |---|---|---|---|
 | S1 | 流式上屏 | 回合运行中，assistant 文本随 turn.delta 逐段上屏 + 流式光标；completed 后以权威消息面替换 | pw：发回合后 ≤500ms 内首段文本可见（非整段等待）；完成后文本恰一次、无重复无丢段 |
 | S2 | 会话删除 | 列表行 hover 菜单「删除」→ 确认框 → 列表/搜索即时消失 | pw：删除后 /sessions 与 /sessions/search 均不含；直接 replay 该 id 仍可达（数据未毁） |
-| S3 | 会话重命名 | 列表行 hover 菜单「重命名」→ 行内编辑 → 列表即时更新（custom-title） | pw：重命名后 /sessions 返回新标题；重启 host 后仍在（落盘验证） |
+| S3 | 会话重命名 | 列表行 hover 菜单「重命名」→ 行内编辑 → 列表即时更新（titles override sidecar） | pw：重命名后 /sessions 返回新标题；重启 host 后仍在；**transcript JSONL 字节零变断言** |
 | S4 | 消息复制 | 每条消息 hover/focus 显复制钮（含 aria-label）→ 点按复制原文 → Copied 反馈 2s | pw：clipboard 内容 ≡ 消息原文 |
 | S5 | 新建会话 Enter 提交 | 首条消息框 Enter 提交；IME composition 期间不误发 | pw：Enter 建会话；composition 事件模拟不触发 |
 | S6 | 三修形 | ①侧栏 flex 钉底（列表滚动、输入区常驻 status strip 之上）②设置钮入侧栏 header 行不遮内容 ③status strip 独立全宽行 | pw 视觉断言：输入区 boundingBox 全程在视口内且不与 strip 相交 |
@@ -40,13 +40,13 @@
 
 **布局钉**：侧栏 = flex column——header 行（设置钮内联）/ 搜索框 / 会话列表 `flex-1 overflow-y auto` / NewSessionPanel 常驻底 / status strip 为 app 级独立 grid 行全宽，**与侧栏零重叠**。
 
-**a11y 清单**：icon-only 钮全带 aria-label；错误就近呈现 + role=alert；删除为破坏性动作 = 确认框 + 焦点入框；流式追加**不**逐字进 aria-live（防读屏噪音），turn.completed 经 status 区一次性播报。
+**a11y 清单**：icon-only 钮全带 aria-label；错误就近呈现 + role=alert；删除为破坏性动作 = 确认框（role=dialog + aria-modal + Esc 关闭 + 焦点入框）；流式追加**不**逐字进 aria-live（防读屏噪音），turn.completed 经 status 区一次性播报。
 
 ## §3 方案（自决，理由在 §5）
 
 1. **流式 = 消费既有 turn.delta，零新协议**：controller 增 `streamText` 快照域（按 turnId 键）；ConversationView 渲染 in-flight assistant 行（缓冲 + 光标）。**关键策略：delta 是展示加速，权威面仍是 follow/replay 消息流**——turn.completed 后弃缓冲、以投影权威行替换，防双写/乱序/重放撕裂。
 2. **删除 = tombstone 非真删**：scope 目录 `.atlasweb/deleted.json`（host 写），列表+搜索过滤；**引擎转录零触碰**（引擎数据主权 + `--resume` 兼容；只读红线延伸到「不毁」）。直接 replay 已删 id 仍可达（数据在，仅列表隐）。产品文案如实：「从列表移除」。
-3. **重命名 = custom-title 行改写**：既有记录类型（fixtures/引擎同形），host 读改写该 JSONL 行。
+3. **重命名 = host 自有 override sidecar `.atlasweb/titles.json`**（审计必改 1 折入，v1.1）：list/search 投影时覆盖显示标题；**转录 JSONL 零触碰**——custom-title 系引擎 transcript 元数据行（replayScan.ts:195 不入链 + loop.ts 元数据重钉自证），host 直写违 W-USE-1 红线，且并发 append 丢行 / 64KB 尾窗出窗静默回退 / 引擎无 rename CLI 入口三重脆弱，sidecar 形全消融。
 4. **消息复制 = primitives clipboard hook 挂 MessageBody**，纯 UI wire-up。
 5. **NewSessionPanel = form submit 形**（对齐 Composer 既有形）+ `keyboard-composition` IME 防误发（primitives 现成）。
 6. **三修形 = 布局结构改**（§2 布局钉），非像素补丁。
@@ -54,8 +54,8 @@
 
 ## §4 实施计划（TDD，atlasweb-main 落码）
 
-- **T1 流式（S1）**：先红——controller 测：delta 事件→streamText 增量、completed→清缓冲；ConversationView 测：in-flight 行渲染+光标、completed 后权威替换恰一次。文件：`executionController.ts`（:392 case 展开）、`ConversationView.tsx`（in-flight 行）、`views.css`（光标）、`projection.ts`（如需桥接）。接口：`ExecutionStatusModel` 增 `stream: { turnId: string | null; text: string }`。
-- **T2 删除/重命名（S2/S3）**：先红——host 测：DELETE/PATCH 路由 + tombstone 过滤（list/search）+ custom-title 改写落盘；pw 测：列表菜单全链。文件：`httpHost.ts`（路由 if 链增两支）、`sessionHost.ts`（tombstone 读写+过滤）、`NavigationColumnView.tsx`（hover 菜单+行内编辑+确认框）。
+- **T1 流式（S1）**：先红——controller 测：delta 事件→streamText 增量、completed→清缓冲；**撕裂三腿（审计必改 2）**：①新回合（turn.started/首 delta）缓冲重置 ②follow 重连 baseline/expired 帧缓冲重置（SSE 断线重连真实路径）③completed 后迟到 delta turnId 不匹配丢弃守卫；ConversationView 测：in-flight 行渲染+光标、completed 后权威替换恰一次。文件：`executionController.ts`（:392 case 展开）、`ConversationView.tsx`（in-flight 行）、`views.css`（光标）、`projection.ts`（如需桥接）。接口：`ExecutionStatusModel` 增 `stream: { turnId: string | null; text: string }`。
+- **T2 删除/重命名（S2/S3）**：先红——host 测：DELETE/PATCH 路由 + tombstone 过滤（list/search）+ **titles override sidecar 覆盖显示**；**sidecar 工程钉（审计建议 1）**：同目录 tmp+rename 原子写、半写/损坏 fail-open（视为空 + stderr 显文，不崩 list/search）、**引擎转录文件集合字节零变 hash 腿**；pw 测：列表菜单全链。文件：`httpHost.ts`（路由 if 链增两支）、`sessionHost.ts`（tombstone/titles 读写+过滤包裹层，readonly 适配器零触）、`NavigationColumnView.tsx`（hover 菜单+行内编辑+确认框：role=dialog + aria-modal + Esc 关闭 + 焦点入框）。
 - **T3 消息复制（S4）**：pw 红腿先行；`MessageBody` + clipboard hook + Tooltip。
 - **T4 三修形 + Enter（S5/S6）**：pw 视觉断言红先行（boundingBox 断言）；`index.tsx`/`views.css` 布局重构 + `NewSessionPanel.tsx` form submit + composition 守卫。
 - **T5 质检腿（S7/S8）**：pw 高亮断言 + 长回合取消链路腿；缺则最小补（高亮接线/显性停止钮）。
@@ -67,11 +67,13 @@
 |---|---|---|
 | 1 | delta 权威面策略 = 缓冲加速 + 权威替换 | 防双写/乱序/重放撕裂；follow 投影零改动 |
 | 2 | 删除 = tombstone | 引擎数据主权 + --resume 兼容；真删作 P2 呈报项 |
-| 3 | 重命名 = custom-title 改写 | 既有记录类型，零新格式 |
+| 3 | 重命名 = titles override sidecar（v1.1 审计勘正，原 custom-title 直写案否决） | custom-title 系 transcript 元数据行，host 直写违 W-USE-1 红线（并发丢行/64KB 尾窗/无 CLI 入口三重脆弱）；sidecar 系 host 命名空间新格式——诚实显文非引擎契约 |
 | 4 | Markdown/cancel 两格由「缺」改「质检/复核」 | §0 活码重核实证；我此前单包 grep 系仪器盲区，如实入账 |
 | 5 | NewSessionPanel Enter 带 IME 守卫 | 中文输入法 compositionend 前不提交（用户群中文为主） |
 | 6 | 报裁项 | 无——用户 2026-12-03 授权「中间以你的建议为准」+ 规划带全授权 |
+| 7 | 审计折入 v1.1（Atlas-reveiw 总评方向 PASS） | 必改 1 rename 换形 + 必改 2 撕裂三腿 + 建议 1 sidecar 工程钉 + 建议 2 a11y 确认框形，全收 |
 
 ## §6 变更记录
 
 - 2026-12-03 v1 出稿（F4）→ 双信号：atlasweb-main 落码开工 + Atlas-reveiw 并行审计（Critical 折入 gate 前）。
+- 2026-12-03 v1.1：Atlas-reveiw 审计折入——必改 1（rename 机制换形 titles sidecar，红线性）+ 必改 2（流式撕裂三腿）+ 建议 1（sidecar 工程钉）+ 建议 2（确认框 dialog 形）。
