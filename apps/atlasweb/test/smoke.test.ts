@@ -153,6 +153,8 @@ describe('构建产物烟测（vite build → serve dist → fetch）', () => {
   let dist = ''
   let bundleName = ''
 
+  // 测试预算 = vite build 真时延（空载 ~5s，高负载拉长——bun 默认 5s 测试超时
+  // 会先杀测试体；内层 spawn 120s 同族外扩）。
   test('vite build 产出 index.html + JS bundle', () => {
     const result = spawnSync('bun', ['run', 'build'], { cwd: APP, encoding: 'utf8', env: { ...process.env, CI: '1' }, timeout: 120_000 })
     if (result.status !== 0) throw new Error(`vite build failed:\n${result.stdout}\n${result.stderr}`)
@@ -161,7 +163,7 @@ describe('构建产物烟测（vite build → serve dist → fetch）', () => {
     const assets = readdirSync(join(dist, 'assets')).filter(name => name.endsWith('.js'))
     expect(assets.length).toBeGreaterThan(0)
     bundleName = assets[0]!
-  })
+  }, { timeout: 180_000 })
 
   test('bundle 含四面接线标记（mode/slot id/service name 字面量）', () => {
     const bundle = readFileSync(join(dist, 'assets', bundleName), 'utf8')

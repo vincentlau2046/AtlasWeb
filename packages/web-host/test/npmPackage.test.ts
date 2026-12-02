@@ -75,7 +75,7 @@ describe('@atlasharness/atlasweb 0.1.7 publish staging (A1 self-contained)', () 
     expect(carrier.runtimeSha256).toMatch(/^[0-9a-f]{64}$/)
     expect(existsSync(join(stagingDir, 'dist', 'index.html'))).toBe(true)
     expect(existsSync(join(stagingDir, 'README.md'))).toBe(true)
-  })
+  }, { timeout: 180_000 }) // 测试预算 = staging 内建 vite build 真时延（高负载拉长；bun 默认 5s 会先杀测试体）
 
   test('packed carrier provenance matches build input (runtimeSha256 = 实际载体 JS 字节)', () => {
     const manifest = JSON.parse(readFileSync(join(stagingDir, 'package.json'), 'utf8')) as {
