@@ -414,6 +414,13 @@ test('stream first segment within 500ms of first delta; completed text exactly o
     try {
       await openExecutionApp(page, host)
 
+      // 空闲形零幻影行（T6 回归守卫腿）：controller 空闲流形 = 对象恒在
+      // `{turnId:null,text:''}`（初态 + 非 delta 帧复位）——组装若回退为
+      // `exec?.stream ?? null` 透传，空闲即渲染幻影 in-flight 行 + 永久光标。
+      // displayStream 缝（5568a98）的绑定面：透传形构建此断言恒红
+      // （0.1.7 候选实证绿 = 缝在场；r1 红原归因 = 引擎回合时延竞态，非本面）。
+      await expect(page.locator('[data-stream-row]'), 'idle phase must render no phantom in-flight row').toHaveCount(0)
+
       await page.locator('[data-exec-input]').fill(PONG_PROMPT)
       await page.locator('[data-exec-submit]').click()
       await expect(page.locator('[data-exec-running]')).toBeVisible({ timeout: 30_000 })
