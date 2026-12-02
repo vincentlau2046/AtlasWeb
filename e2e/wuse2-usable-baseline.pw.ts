@@ -76,12 +76,13 @@ test('delete chain: dialog shape, list and search drop, replay stays reachable',
     const row = page.locator('[data-session-id="short-0001"]')
     await row.locator('[data-session-action="delete"]').click()
 
-    // 确认框形：role=dialog + aria-modal + 焦点入框（取消钮）。
+    // 确认框形：role=dialog + aria-modal + 焦点入框（取消钮）。对话框渲染在
+    // 列容器级（NavigationColumnView 尾部，非行内）——定位取对话框层。
     const dialog = page.locator('[data-delete-dialog]')
     await expect(dialog).toBeVisible()
     await expect(dialog).toHaveAttribute('role', 'dialog')
     await expect(dialog).toHaveAttribute('aria-modal', 'true')
-    await expect(row.locator('[data-cancel-delete]')).toBeFocused()
+    await expect(dialog.locator('[data-cancel-delete]')).toBeFocused()
 
     // Esc 关闭 → 行保留（第一取消路径）。
     await page.keyboard.press('Escape')
@@ -91,20 +92,21 @@ test('delete chain: dialog shape, list and search drop, replay stays reachable',
     // Cancel 钮关闭 → 行保留（第二取消路径）。
     await revealRowMenu(page, 'short-0001')
     await row.locator('[data-session-action="delete"]').click()
-    await row.locator('[data-cancel-delete]').click()
+    await dialog.locator('[data-cancel-delete]').click()
     await expect(dialog).toHaveCount(0)
     await expect(row).toBeVisible()
 
     // 确认删除 → 列表即时消失。
     await revealRowMenu(page, 'short-0001')
     await row.locator('[data-session-action="delete"]').click()
-    await row.locator('[data-confirm-delete]').click()
+    await dialog.locator('[data-confirm-delete]').click()
     await expect(page.locator('[data-session-id="short-0001"]')).toHaveCount(0, { timeout: 10_000 })
 
     // wire 面：/sessions 与 /sessions/search 均不含（tombstone 过滤）。
+    // wire 行 id 域 = sessionId（controller 映射 sessionId→UI id）。
     const list = await page.request.get(`${host.baseUrl}/sessions?scopeId=main`)
     expect(list.status()).toBe(200)
-    const listIds = ((await list.json()) as { sessions: Array<{ id: string }> }).sessions.map(s => s.id)
+    const listIds = ((await list.json()) as { sessions: Array<{ sessionId: string }> }).sessions.map(s => s.sessionId)
     expect(listIds).not.toContain('short-0001')
     const search = await page.request.get(`${host.baseUrl}/sessions/search?scopeId=main&q=${encodeURIComponent('Short sample message')}`)
     expect(search.status()).toBe(200)
@@ -139,10 +141,10 @@ test('rename: list updates, survives host restart, transcript byte-zero', async 
     await row.locator('[data-rename-submit]').click()
     await expect(page.locator('[data-session-id="short-0001"]')).not.toContainText('Short sample session', { timeout: 10_000 })
 
-    // wire 面：/sessions 返回新标题（titles override 投影）。
+    // wire 面：/sessions 返回新标题（titles override 投影；行 id 域 = sessionId）。
     const list = await page.request.get(`${host.baseUrl}/sessions?scopeId=main`)
-    const rows = ((await list.json()) as { sessions: Array<{ id: string; title: string | null }> }).sessions
-    expect(rows.find(s => s.id === 'short-0001')?.title).toBe('Renamed short sample')
+    const rows = ((await list.json()) as { sessions: Array<{ sessionId: string; title: string | null }> }).sessions
+    expect(rows.find(s => s.sessionId === 'short-0001')?.title).toBe('Renamed short sample')
 
     // transcript JSONL 字节零变（sidecar 形的核心红线断言）。
     expect(readFileSync(jsonlPath).equals(before), 'transcript JSONL must be byte-identical after rename').toBe(true)
@@ -225,8 +227,9 @@ test('code fence renders highlighted spans after lazy grammar load; code copy wo
     // shiki css-variables pre 臂 + 行结构在场。
     await expect(message.locator('pre.shiki.css-variables')).toHaveCount(1)
 
-    // CodeBlock Copy 钮可用（围栏自带复制面）。
-    const codeCopy = message.getByRole('button', { name: 'Copy' })
+    // CodeBlock Copy 钮可用（围栏自带复制面；exact 名——'Copy' 是
+    // 'Copy message' 的子串，默认子串匹配会撞双钮 strict 违例）。
+    const codeCopy = message.getByRole('button', { name: 'Copy', exact: true })
     await expect(codeCopy).toBeVisible()
     await expect(codeCopy).toBeEnabled()
   } finally {
@@ -252,15 +255,18 @@ test('new session: Enter submits; IME composition Enter does not', async ({ page
     const panel = page.locator('[data-new-session-panel]')
     await expect(panel).toBeVisible({ timeout: 10_000 })
     const input = panel.locator('[data-new-session-input]')
-    const rowFor = (id: string): ReturnType<Page['locator']> => page.locator(`[data-session-id="${id}"]`)
     const rowCount = (): Promise<number> => page.locator('[data-session-id]').count()
     const baseRows = await rowCount()
+    // 新行选中判据：选中且非 URL 预开的 short-0001（?session=short-0001 预选中
+    // 令裸 selected 断言空真）。
+    const freshSelected = page.locator('[data-session-id][data-selected]:not([data-session-id="short-0001"])')
 
     // Enter 提交：建会话 → 列表 +1 且新行选中（refreshSessions + openSession）。
+    // expect.poll 自动重试（裸 count 无重试，React 刷新竞态假红）。
     await input.fill('Fresh session from Enter')
     await input.press('Enter')
-    await expect(page.locator('[data-session-id][data-selected]').first()).toBeVisible({ timeout: 20_000 })
-    expect(await rowCount()).toBe(baseRows + 1)
+    await expect.poll(rowCount, { timeout: 20_000 }).toBe(baseRows + 1)
+    await expect(freshSelected).toBeVisible({ timeout: 20_000 })
 
     // IME composition 期间 Enter 不误发（compositionstart→Enter→compositionend）。
     const cdp = await page.context().newCDPSession(page)
@@ -275,9 +281,8 @@ test('new session: Enter submits; IME composition Enter does not', async ({ page
     await cdp.send('Input.imeSetComposition', { text: '', selectionStart: 0, selectionEnd: 0 })
     await input.fill('Committed after composition')
     await input.press('Enter')
-    await expect(page.locator('[data-session-id][data-selected]').first()).toBeVisible({ timeout: 20_000 })
-    expect(await rowCount()).toBe(rowsBeforeComposition + 1)
-    void rowFor
+    await expect.poll(rowCount, { timeout: 20_000 }).toBe(rowsBeforeComposition + 1)
+    await expect(freshSelected).toBeVisible({ timeout: 20_000 })
   } finally {
     host.close()
   }

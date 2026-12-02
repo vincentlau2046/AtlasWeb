@@ -489,3 +489,17 @@ describe('ExecutionController · attach 代际守卫（latest-call-wins）', () 
     expect(transport.streams.length, 'stale attach must not open a second stream').toBe(1)
   })
 })
+
+describe('W-USE-2 T6 S1 装配缝：displayStream（空闲流不渲染 in-flight 行）', () => {
+  test('turnId=null/空壳/undefined → null（幻影行缺陷腿）；在跑流原样透传', async () => {
+    const { displayStream } = await import('../src/execution/executionController.ts')
+    // 空闲流形（controller 终态清缓冲产物）→ null：index 装配不得把空壳
+    // 对象当在跑流渲染（幻影行 + 永久光标——pw S1 腿 0.1.7 候选实证缺陷）。
+    expect(displayStream({ turnId: null, text: '' })).toBeNull()
+    expect(displayStream(null)).toBeNull()
+    expect(displayStream(undefined)).toBeNull()
+    // 在跑流原样透传（首段上屏 + 光标语义保持）。
+    const running = { turnId: 't1', text: 'PONG' }
+    expect(displayStream(running)).toBe(running)
+  })
+})

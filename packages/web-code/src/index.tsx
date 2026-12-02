@@ -20,7 +20,7 @@ import { WebCodeController,
 import type { ConversationModel } from './projection.ts'
 import { createSessionScopeAdapter } from './sessionScope.ts'
 import { readAnchor } from './readingAnchor.ts'
-import { ExecutionController,
+import { displayStream, ExecutionController,
   type ExecutionStatusModel, type ExecutionTransport } from './execution/executionController.ts'
 import { NavigationColumnView } from './views/NavigationColumnView.tsx'
 import { SidebarColumnView } from './views/SidebarColumnView.tsx'
@@ -381,7 +381,7 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
           targetOffsetPx={bound ? target.offsetPx : undefined}
           anchorMissed={anchorMissed || undefined}
           anchorStorage={config.anchorStorage ?? null}
-          streaming={exec?.stream ?? null}
+          streaming={displayStream(exec?.stream)}
           onRetry={() => { void controller.retry() }}
         />
         {execution !== null && exec !== null && (

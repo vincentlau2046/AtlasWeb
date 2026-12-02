@@ -96,6 +96,17 @@ const envelope = () => ({ v: 0, id: crypto.randomUUID(), ts: Date.now() })
  * 四写命令（submit/cancel/remove/decide）经 transport 派发。
  * 一个实例任一时刻至多一条活跃事件流（attach/reconnect 先 abort 旧流）。
  */
+/**
+ * S1 装配缝（W-USE-2 T6）：流对象 → 显示判定。controller 的空闲流形 =
+ * `{ turnId: null, text: '' }`（终态清缓冲产物，对象恒在）——组装层直接透传
+ * 会把空壳当在跑流渲染（幻影 in-flight 行 + 永久光标，pw S1 腿 0.1.7 候选
+ * 实证）。在跑流（turnId 非 null）原样透传；空闲/缺席 → null（不渲染）。
+ */
+export function displayStream(stream: { turnId: string | null; text: string } | null | undefined): { turnId: string | null; text: string } | null {
+  if (stream === null || stream === undefined) return null
+  return stream.turnId !== null ? stream : null
+}
+
 export class ExecutionController {
   readonly status: import('@atlasweb/web-store').ObservableSnapshot<ExecutionStatusModel>
 
