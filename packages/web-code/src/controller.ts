@@ -194,6 +194,26 @@ export class WebCodeController {
   }
 
   /**
+   * W-USE-2 T2（S2）：会话删除——connection 派发（host tombstone sidecar）+
+   * 列表即时刷新 + 活跃搜索即时刷新（验收判据：删除后列表/搜索即时消失，
+   * 用户零手动重搜）。
+   */
+  async deleteSession(sessionId: string): Promise<void> {
+    await this.connection.deleteSession(sessionId)
+    await this.refreshSessions()
+    const search = this.searchModel.getSnapshot()
+    if (search.query.length > 0 && search.status !== 'idle') {
+      await this.search(search.query)
+    }
+  }
+
+  /** W-USE-2 T2（S3）：会话重命名——connection 派发 + 列表即时刷新。 */
+  async renameSession(sessionId: string, title: string): Promise<void> {
+    await this.connection.renameSession(sessionId, title)
+    await this.refreshSessions()
+  }
+
+  /**
    * Open a session: abort any in-flight follow (RF4), load the replay
    * projection, then start the follow stream. Resolves once the stream is
    * live; stream events keep converging into the model in the background

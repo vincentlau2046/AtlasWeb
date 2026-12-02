@@ -8,6 +8,7 @@
 // 注入时挂 ExecutionController + Composer（排队区/待批卡/输入面），probe=off
 // 或未注入 → 执行面零渲染（纯只读回归腿保持）。
 // W-UI-V G-B：web-code-* 视图类样式表（dsh token 词汇）——此前 0 样式命中。
+import { useState } from 'react'
 import './views/views.css'
 import type { ThemeSettingsLike } from './settings/settingsPanel.tsx'
 import type { ObservableSnapshot } from '@atlasweb/web-store'
@@ -278,6 +279,10 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
     const selectedId = standard.useSelectedSession(snapshot => snapshot)
     const exec = standard.useExecution !== undefined ? standard.useExecution(snapshot => snapshot) : null
     const wsSelected = standard.useWorkspaceSelection !== undefined ? standard.useWorkspaceSelection(snapshot => snapshot) : null
+    // W-USE-2 T2：删除确认框 / 行内重命名 = 装配面持有的交互态（视图纯展示）。
+    // 先清态再派发：错误吞进 .catch（sidecar 失败面 = 列表原样，零 toast 面）。
+    const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null)
+    const [renamingId, setRenamingId] = useState<string | null>(null)
     return (
       <>
         <NavigationColumnView
@@ -289,6 +294,22 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
           selectedId={selectedId}
           onOpenSession={target => { void controller.openTarget(target) }}
           onSearch={query => { void controller.search(query) }}
+          onRequestDelete={sessionId => { setPendingDeleteId(sessionId) }}
+          pendingDeleteId={pendingDeleteId}
+          onConfirmDelete={() => {
+            if (pendingDeleteId === null) return
+            const target = pendingDeleteId
+            setPendingDeleteId(null)
+            void controller.deleteSession(target).catch(() => {})
+          }}
+          onCancelDelete={() => { setPendingDeleteId(null) }}
+          onRequestRename={sessionId => { setRenamingId(sessionId) }}
+          renamingId={renamingId}
+          onRenameSubmit={(sessionId, title) => {
+            setRenamingId(null)
+            void controller.renameSession(sessionId, title).catch(() => {})
+          }}
+          onRenameCancel={() => { setRenamingId(null) }}
         />
         {/* 格 5：新建会话入口（会话列；gate = 配置面——exec 挂点在场即渲染，
             **无 probe 相前置**（终审 Critical 1：空实例 attach disabled 相，

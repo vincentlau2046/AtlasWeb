@@ -25,6 +25,14 @@ import {
   type ReadonlySessionRuntime,
   type ReadonlySessionScopes,
 } from '@atlaswork/atlascode/web-session-runtime'
+import { readDeletedSessionIds, readTitleOverrides, writeDeletedSessionIds, writeTitleOverride } from './sessionSidecar.ts'
+
+/** W-USE-2 T2：sidecar 错误面（host 预验 fail-closed；路由按 code 分态）。 */
+function sidecarError(code: 'scopeDenied' | 'invalidRequest', message: string): Error {
+  const error = new Error(message)
+  ;(error as { code?: string }).code = code
+  return error
+}
 
 export interface SessionHostOptions {
   productId: string
@@ -46,6 +54,11 @@ export interface SessionHost {
   replaySession(request: { scopeId: string; sessionId: string; pageSize?: number; pageToken?: string }, signal?: AbortSignal): ReturnType<ReadonlySessionRuntime['replaySession']>
   followSession(request: { scopeId: string; sessionId: string; resumeCursor?: string }, signal?: AbortSignal): ReturnType<ReadonlySessionRuntime['followSession']>
   searchSessions(request: { scopeId: string; query: string }, signal?: AbortSignal): ReturnType<ReadonlySessionRuntime['searchSessions']>
+  // W-USE-2 T2（S2/S3）：会话删除（tombstone sidecar）+ 重命名（titles
+  // override sidecar）——引擎转录零触碰（数据主权 + --resume 兼容）；已删
+  // id 的 replay/follow 仍可达（数据在，仅列表隐）。
+  deleteSession(request: { scopeId: string; sessionId: string }): Promise<void>
+  renameSession(request: { scopeId: string; sessionId: string; title: string }): Promise<void>
   close(): Promise<void>
 }
 
@@ -93,6 +106,34 @@ export function createSessionHost(options: SessionHostOptions): SessionHost {
         limits: options.limits,
       }))
 
+  // W-USE-2 T2：scopeId → 目录映射（sidecar 读写定位；映射面 = validateScopes
+  // 产物，零二次探测）。
+  const scopeDirs = new Map(scopes.map(scope => [scope.scopeId, scope.storageDir]))
+
+  // W-USE-2 T2：list/search 投影后处理——tombstone 过滤（两面同裁）+ 标题
+  // override（仅 list 行形有 title 域；search snippet 行零触碰）。
+  // sidecar 零面（无删无改题）时零拷贝直返（热路径零额外分配）。
+  const deletedIds = (scopeId: string): Set<string> | null => {
+    const dir = scopeDirs.get(scopeId)
+    if (dir === undefined) return null
+    const deleted = readDeletedSessionIds(dir)
+    return deleted.size > 0 ? deleted : null
+  }
+  const filterDeleted = <T extends { sessionId: string }>(scopeId: string, rows: T[]): T[] => {
+    const deleted = deletedIds(scopeId)
+    return deleted === null ? rows : rows.filter(row => !deleted.has(row.sessionId))
+  }
+  const withTitleOverrides = (scopeId: string, rows: Awaited<ReturnType<ReadonlySessionRuntime['listSessions']>>['sessions']): Awaited<ReturnType<ReadonlySessionRuntime['listSessions']>>['sessions'] => {
+    const dir = scopeDirs.get(scopeId)
+    if (dir === undefined) return rows
+    const titles = readTitleOverrides(dir)
+    if (titles.size === 0) return rows
+    return rows.map(row => {
+      const title = titles.get(row.sessionId)
+      return title !== undefined ? { ...row, title } : row
+    })
+  }
+
   // 生命周期状态机（fail-closed，无双态竞态）：
   // - closed 是同步终态：一旦置位，任何 start 完成回调不得翻回 started；
   // - start 序列化：并发 start 共享同一个底层 start() promise；
@@ -130,11 +171,14 @@ export function createSessionHost(options: SessionHostOptions): SessionHost {
     async listSessions(request, signal) {
       if (closed) throw new Error('closed')
       if (!started) throw new Error('not started')
-      return runtime.listSessions(request, signal)
+      const result = await runtime.listSessions(request, signal)
+      const filtered = withTitleOverrides(request.scopeId, filterDeleted(request.scopeId, result.sessions))
+      return filtered === result.sessions ? result : { ...result, sessions: filtered }
     },
     async replaySession(request, signal) {
       if (closed) throw new Error('closed')
       if (!started) throw new Error('not started')
+      // W-USE-2 T2：已删 id 零拦截——数据在，仅列表隐（replay/follow 可达面）。
       return runtime.replaySession(request, signal)
     },
     async followSession(request, signal) {
@@ -145,7 +189,31 @@ export function createSessionHost(options: SessionHostOptions): SessionHost {
     async searchSessions(request, signal) {
       if (closed) throw new Error('closed')
       if (!started) throw new Error('not started')
-      return runtime.searchSessions(request, signal)
+      const result = await runtime.searchSessions(request, signal)
+      const results = filterDeleted(request.scopeId, result.results)
+      return results === result.results ? result : { ...result, results }
+    },
+    async deleteSession(request) {
+      if (closed) throw new Error('closed')
+      if (!started) throw new Error('not started')
+      const dir = scopeDirs.get(request.scopeId)
+      if (dir === undefined) throw sidecarError('scopeDenied', 'scope denied')
+      if (request.sessionId.length === 0) throw sidecarError('invalidRequest', 'sessionId must be non-empty')
+      // tombstone 面：引擎转录零触碰（.atlasweb/ 命名空间内写）。
+      writeDeletedSessionIds(dir, [request.sessionId])
+    },
+    async renameSession(request) {
+      if (closed) throw new Error('closed')
+      if (!started) throw new Error('not started')
+      const dir = scopeDirs.get(request.scopeId)
+      if (dir === undefined) throw sidecarError('scopeDenied', 'scope denied')
+      if (request.sessionId.length === 0) throw sidecarError('invalidRequest', 'sessionId must be non-empty')
+      const title = request.title.trim()
+      if ([...title].length < 1 || [...title].length > 200) {
+        throw sidecarError('invalidRequest', 'title must be 1-200 code points')
+      }
+      // titles override 面：custom-title JSONL 行零触碰（v1.1 必改 1）。
+      writeTitleOverride(dir, request.sessionId, title)
     },
     async close(): Promise<void> {
       if (closed) return

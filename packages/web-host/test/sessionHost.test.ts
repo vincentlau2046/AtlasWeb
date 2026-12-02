@@ -1,4 +1,7 @@
 import { describe, expect, test } from 'bun:test'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 // G1 host 骨架判据（S0 总约 §4）：
 // 1. scopes 必显式注入；缺省/空 → fail-closed（无默认 HOME 回落）；
@@ -179,6 +182,113 @@ describe('createSessionHost (G1 skeleton)', () => {
       }
       expect(listThrew).toBe(true)
       expect(slowRuntime.startStarted).toBeLessThanOrEqual(1) // 关闭后不得二次 start
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
+
+// —— W-USE-2 T2（S2/S3）：delete/rename（sidecar 面）+ list/search 投影过滤。
+// 数据主权红线：引擎转录 JSONL 字节零变（F4 v1.1 必改 1 判据）；已删 id 的
+// replay 仍可达（数据在，仅列表隐——产品文案「从列表移除」）。
+describe('createSessionHost · delete/rename sidecar（W-USE-2 T2）', () => {
+  const seedSession = (dir: string, id: string): Buffer => {
+    const body = Buffer.from([
+      JSON.stringify({ type: 'user', uuid: 'u1', parentUuid: null, timestamp: '2026-11-16T08:00:00.000Z', message: { role: 'user', content: 'hi' } }),
+      JSON.stringify({ type: 'assistant', uuid: 'a1', parentUuid: 'u1', timestamp: '2026-11-16T08:00:01.000Z', message: { role: 'assistant', content: [{ type: 'text', text: 'hello' }] } }),
+    ].join('\n') + '\n', 'utf8')
+    writeFileSync(`${dir}/${id}.jsonl`, body)
+    return body
+  }
+
+  test('deleteSession：tombstone 落盘 + list/search 即时消失 + 转录字节零变 + replay 仍可达', async () => {
+    const { createSessionHost } = await import('../src/sessionHost')
+    const dir = mkdtempSync(join(tmpdir(), 'atlasweb-t2-'))
+    try {
+      const bytes = seedSession(dir, 'del-1')
+      seedSession(dir, 'keep-1')
+      const host = createSessionHost({ productId: 'atlascode', scopes: [{ scopeId: 'main', storageDir: dir }] })
+      await host.start()
+      try {
+        await host.deleteSession({ scopeId: 'main', sessionId: 'del-1' })
+        const list = await host.listSessions({ scopeId: 'main' })
+        expect(list.sessions.map(s => s.sessionId).sort()).toEqual(['keep-1'])
+        const search = await host.searchSessions({ scopeId: 'main', query: 'hello' })
+        expect(search.results.map(r => r.sessionId)).not.toContain('del-1')
+        // 转录字节零变（数据主权判据——sidecar 命名空间外零写）。
+        expect(readFileSync(`${dir}/del-1.jsonl`).equals(bytes)).toBe(true)
+        // replay 已删 id 仍可达（数据在，仅列表隐）。
+        const replay = await host.replaySession({ scopeId: 'main', sessionId: 'del-1' })
+        expect(replay.projection.semantics).toBe('persisted-effective-conversation')
+      } finally {
+        await host.close()
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('deleteSession 幂等：已删再删零变；未知 scope → scopeDenied', async () => {
+    const { createSessionHost } = await import('../src/sessionHost')
+    const dir = mkdtempSync(join(tmpdir(), 'atlasweb-t2b-'))
+    try {
+      const host = createSessionHost({ productId: 'atlascode', scopes: [{ scopeId: 'main', storageDir: dir }] })
+      await host.start()
+      try {
+        await host.deleteSession({ scopeId: 'main', sessionId: 'ghost' })
+        await host.deleteSession({ scopeId: 'main', sessionId: 'ghost' })
+        let threw = false
+        try {
+          await host.deleteSession({ scopeId: 'nope', sessionId: 'x' })
+        } catch (error) {
+          threw = true
+          expect((error as { code?: string }).code).toBe('scopeDenied')
+        }
+        expect(threw).toBe(true)
+      } finally {
+        await host.close()
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('renameSession：titles 落盘 + list 投影覆盖显示 + 转录字节零变；空题 fail-closed', async () => {
+    const { createSessionHost } = await import('../src/sessionHost')
+    const dir = mkdtempSync(join(tmpdir(), 'atlasweb-t2c-'))
+    try {
+      const bytes = seedSession(dir, 'ren-1')
+      const host = createSessionHost({ productId: 'atlascode', scopes: [{ scopeId: 'main', storageDir: dir }] })
+      await host.start()
+      try {
+        await host.renameSession({ scopeId: 'main', sessionId: 'ren-1', title: '  新标题  ' })
+        const list = await host.listSessions({ scopeId: 'main' })
+        expect(list.sessions[0]!.title).toBe('新标题')
+        // 转录字节零变（v1.1 必改 1：custom-title JSONL 行零触碰）。
+        expect(readFileSync(`${dir}/ren-1.jsonl`).equals(bytes)).toBe(true)
+        // fail-closed：空/全空白/超 200 码点 → invalidRequest。
+        for (const bad of ['', '   ', 'x'.repeat(201)]) {
+          let threw = false
+          try {
+            await host.renameSession({ scopeId: 'main', sessionId: 'ren-1', title: bad })
+          } catch (error) {
+            threw = true
+            expect((error as { code?: string }).code).toBe('invalidRequest')
+          }
+          expect(threw).toBe(true)
+        }
+        // 未知 scope → scopeDenied。
+        let denied = false
+        try {
+          await host.renameSession({ scopeId: 'nope', sessionId: 'ren-1', title: 'x' })
+        } catch (error) {
+          denied = true
+          expect((error as { code?: string }).code).toBe('scopeDenied')
+        }
+        expect(denied).toBe(true)
+      } finally {
+        await host.close()
+      }
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

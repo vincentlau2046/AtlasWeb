@@ -69,6 +69,8 @@ interface AtlasConnectionStub {
   searchSessions(query: string, opts?: Record<string, unknown>): Promise<{ results: Array<Record<string, unknown>> }>
   replaySession(sessionId: string, opts?: Record<string, unknown>): Promise<{ projection: Record<string, unknown> }>
   follow(sessionId: string, opts?: Record<string, unknown>): FollowHandleStub
+  deleteSession(sessionId: string, opts?: Record<string, unknown>): Promise<void>
+  renameSession(sessionId: string, title: string, opts?: Record<string, unknown>): Promise<void>
   close(): Promise<void>
 }
 
@@ -473,6 +475,30 @@ describe('web-connection: Atlas transport adapter (fixture host)', () => {
   test('no credential source → connect rejects', async () => {
     const { connect } = await loadAdapter()
     await expect(connect({ baseUrl: fixture.base })).rejects.toThrow(/credential/)
+  })
+
+  // —— W-USE-2 T2（S2/S3）：deleteSession / renameSession（真 wire 腿）。
+  test('renameSession → list 显示新标题；空题 → invalidRequest（先删腿执行）', async () => {
+    const { connect } = await loadAdapter()
+    const conn = await connect({ baseUrl: fixture.base, credential: fixture.credential })
+    await conn.renameSession('sess-1', '新标题')
+    const list = await conn.listSessions()
+    expect(list.sessions[0]!.title).toBe('新标题')
+    await expect(conn.renameSession('sess-1', '')).rejects.toMatchObject({ code: 'invalidRequest' })
+    await conn.close()
+  })
+
+  test('deleteSession → list/search 即时消失 + replay 仍可达（数据在，仅列表隐）', async () => {
+    const { connect } = await loadAdapter()
+    const conn = await connect({ baseUrl: fixture.base, credential: fixture.credential })
+    await conn.deleteSession('sess-1')
+    const list = await conn.listSessions()
+    expect(list.sessions).toHaveLength(0)
+    const search = await conn.searchSessions('hi')
+    expect(search.results).toHaveLength(0)
+    const replay = await conn.replaySession('sess-1')
+    expect(replay.projection.semantics).toBe('persisted-effective-conversation')
+    await conn.close()
   })
 
   test('teardown fixture', async () => {

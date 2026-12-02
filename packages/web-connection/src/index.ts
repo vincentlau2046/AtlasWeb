@@ -88,6 +88,13 @@ export interface AtlasConnection {
   }>
   follow(sessionId: string, opts?: AtlasFollowOptions): AtlasFollowHandle
   /**
+   * W-USE-2 T2（S2/S3）：会话删除（host tombstone sidecar——「从列表移除」，
+   * 引擎转录零触碰；已删 id 的 replay 仍可达）+ 重命名（titles override）。
+   * 信封响应族；错误面 = AtlasConnectionError（code 原样）。
+   */
+  deleteSession(sessionId: string, opts?: { scopeId?: string }): Promise<void>
+  renameSession(sessionId: string, title: string, opts?: { scopeId?: string }): Promise<void>
+  /**
    * B3 收尾波工单增量①：只读 workspace 发现列表（GET /execution/workspaces）。
    * /execution 路由族 = 裸 JSON（非 envelope）；响应仅 workspaceId 字符串——
    * 表外形状（越界字段/缺字段/非串/非数组）fail-closed → invalidRequest。
@@ -151,8 +158,12 @@ export async function connect(config: AtlasConnectionConfig): Promise<AtlasConne
     return { authorization: `Bearer ${credential as string}` }
   }
 
-  async function request<T>(path: string): Promise<T> {
-    const res = await doFetch(`${base}/${path.replace(/^\/+/, '')}`, { headers: headers() })
+  async function request<T>(path: string, init?: { method: string; body?: unknown }): Promise<T> {
+    const res = await doFetch(`${base}/${path.replace(/^\/+/, '')}`, {
+      ...(init !== undefined ? { method: init.method } : {}),
+      headers: init?.body !== undefined ? { ...headers(), 'content-type': 'application/json' } : headers(),
+      ...(init?.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
+    })
     let body: Record<string, unknown>
     try {
       body = await res.json() as Record<string, unknown>
@@ -380,6 +391,12 @@ export async function connect(config: AtlasConnectionConfig): Promise<AtlasConne
     listSessions: opts => request(`sessions?scopeId=${encodeURIComponent(scope(opts))}${opts?.pageToken ? `&pageToken=${encodeURIComponent(opts.pageToken)}` : ''}`),
     searchSessions: (query, opts) => request(`sessions/search?scopeId=${encodeURIComponent(scope(opts))}&q=${encodeURIComponent(query)}`),
     replaySession: (sessionId, opts) => request(`sessions/${encodeURIComponent(sessionId)}/replay?scopeId=${encodeURIComponent(scope(opts))}${opts?.pageSize !== undefined ? `&pageSize=${opts.pageSize}` : ''}${opts?.pageToken ? `&pageToken=${encodeURIComponent(opts.pageToken)}` : ''}`),
+    deleteSession: async (sessionId, opts) => {
+      await request(`sessions/${encodeURIComponent(sessionId)}?scopeId=${encodeURIComponent(scope(opts))}`, { method: 'DELETE' })
+    },
+    renameSession: async (sessionId, title, opts) => {
+      await request(`sessions/${encodeURIComponent(sessionId)}?scopeId=${encodeURIComponent(scope(opts))}`, { method: 'PATCH', body: { title } })
+    },
     follow,
     async listWorkspaces() {
       const res = await doFetch(`${base}/execution/workspaces`, { headers: headers() })

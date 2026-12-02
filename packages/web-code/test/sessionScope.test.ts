@@ -35,6 +35,8 @@ function stubConnection(): AtlasConnection {
   return {
     credential: 'c',
     listWorkspaces: async () => ({ workspaces: [] }),
+    deleteSession: async () => {},
+    renameSession: async () => {},
     listSessions: async () => ({
       sessions: [
         { sessionId: 's1', title: 'Session one', createdAt: null, updatedAt: '2026-11-20T01:00:00Z', messageCount: 4, productId: 'atlascode', scopeId: 'main' },

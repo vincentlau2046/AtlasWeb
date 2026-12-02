@@ -59,24 +59,172 @@
   gap: 1px;
 }
 
+/* W-USE-2 T2：行 = 容器 div（主钮 + hover 菜单 + 行内重命名表单）；
+ * 搜索命中钮仍单子元素，横向 flex 中性。 */
 .web-code-nav-row {
   display: flex;
-  flex-direction: column;
-  align-items: stretch;
+  flex-direction: row;
+  align-items: center;
   gap: 2px;
   width: 100%;
   box-sizing: border-box;
-  padding: 7px 10px;
+  padding: 7px 8px 7px 10px;
   border: 0;
   border-radius: var(--dsw-radius-sm, 8px);
   background: transparent;
   color: inherit;
   text-align: left;
-  cursor: pointer;
 }
 
 .web-code-nav-row:hover {
   background: var(--dsw-alias-bg-layer-2, #f5f6f8);
+}
+
+.web-code-nav-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* 行内动作菜单：hover / 键盘聚焦（focus-within）时显现——键盘可达性
+ * 与悬停同权重（§2 a11y：纯 hover 显隐对键盘用户不可达）。 */
+.web-code-session-menu {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: 0 0 auto;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+
+.web-code-nav-row:hover .web-code-session-menu,
+.web-code-nav-row:focus-within .web-code-session-menu {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .web-code-session-menu {
+    transition: none;
+  }
+}
+
+.web-code-session-action {
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary, #8a8f99);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.web-code-session-action:hover {
+  background: var(--dsw-alias-bg-layer-3, #ecedf1);
+  color: var(--dsw-alias-label-primary, #0f1114);
+}
+
+.web-code-session-action:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary-new-colorprimary-new-color, #4b6bfb);
+  outline-offset: 1px;
+}
+
+.web-code-rename-form {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+}
+
+.web-code-rename-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px solid var(--dsw-alias-brand-primary-new-colorprimary-new-color, #4b6bfb);
+  border-radius: var(--dsw-radius-sm, 8px);
+  background: var(--dsw-alias-bg-layer-1, #fff);
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  outline: none;
+}
+
+/* ── 删除确认框（W-USE-2 T2：role=dialog + aria-modal + Esc + 焦点入框）── */
+
+.web-code-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(15, 17, 20, 0.45);
+  padding: 20px;
+}
+
+.web-code-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 380px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 18px;
+  border-radius: var(--dsw-radius-md, 12px);
+  background: var(--dsw-alias-bg-layer-1, #fff);
+  box-shadow: 0 12px 40px rgba(15, 17, 20, 0.18);
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--dsw-alias-label-primary, #0f1114);
+}
+
+.web-code-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.web-code-dialog-actions button {
+  padding: 6px 14px;
+  border: 1px solid var(--dsw-alias-border-l2, #e2e4e9);
+  border-radius: var(--dsw-radius-sm, 8px);
+  background: var(--dsw-alias-bg-layer-1, #fff);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.web-code-dialog-actions button:hover {
+  background: var(--dsw-alias-bg-layer-2, #f5f6f8);
+}
+
+/* 破坏性确认钮：dsh 词汇表无 danger token（同 hover 注例——以字面量兜），
+ * 用红系描边字 + hover 实底，与中性 Cancel 形成双档对照。 */
+.web-code-dialog-actions .web-code-danger-action {
+  border-color: #e5484d;
+  color: #e5484d;
+}
+
+.web-code-dialog-actions .web-code-danger-action:hover {
+  background: #e5484d;
+  color: #fff;
 }
 
 .web-code-nav-row[data-selected] {

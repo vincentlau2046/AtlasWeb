@@ -55,6 +55,8 @@ function stubConnection() {
   const connection: AtlasConnection = {
     credential: 'c',
     listWorkspaces: async () => ({ workspaces: [] }),
+    deleteSession: async () => {},
+    renameSession: async () => {},
     listSessions: async () => ({
       sessions: [
         { sessionId: 's1', title: 'Session one', createdAt: '2026-11-20T00:00:00Z', updatedAt: '2026-11-20T01:00:00Z', messageCount: 4, productId: 'atlascode', scopeId: 'main' },
@@ -349,6 +351,8 @@ describe('WebCodeController — F6-PAGE 超帽分页行进', () => {
     const connection: AtlasConnection = {
       credential: 'c',
       listWorkspaces: async () => ({ workspaces: [] }),
+      deleteSession: async () => {},
+      renameSession: async () => {},
       listSessions: async () => ({ sessions: [] }),
       searchSessions: async () => ({ results: [] }),
       replaySession: (async (sessionId: string, opts?: unknown) => {
@@ -472,5 +476,56 @@ describe('WebCodeController — F6-PAGE 超帽分页行进', () => {
     const model = controller.conversation.getSnapshot()
     expect(model.status).toBe('live')
     expect(model.messages.map(m => m.id)).toEqual(['fresh-1'])
+  })
+})
+
+// —— W-USE-2 T2（S2/S3）：会话删除/重命名——connection 派发 + 列表即时刷新
+// + 活跃搜索即时刷新（验收判据：删除后列表/搜索即时消失）。
+describe('WebCodeController — 会话删除/重命名（W-USE-2 T2）', () => {
+  test('deleteSession：connection 派发 + 列表刷新 + 活跃搜索刷新', async () => {
+    const deleted = new Set<string>()
+    const { connection } = stubConnection()
+    const conn: AtlasConnection = {
+      ...connection,
+      listSessions: async () => ({
+        sessions: [
+          ...(deleted.has('s1') ? [] : [{ sessionId: 's1', title: 'Session one', createdAt: null, updatedAt: '2026-11-20T01:00:00Z', messageCount: 4, productId: 'atlascode', scopeId: 'main' }]),
+          { sessionId: 's2', title: null, createdAt: null, updatedAt: '2026-11-19T01:00:00Z', messageCount: null, productId: 'atlascode', scopeId: 'main' },
+        ],
+      }),
+      searchSessions: async (query: string) => ({
+        results: !deleted.has('s1') && query === 'hello' ? [{ sessionId: 's1', messageId: 'm1', snippet: '…hello…' }] : [],
+      }),
+      deleteSession: async (sessionId: string) => { deleted.add(sessionId) },
+    }
+    const controller = new WebCodeController(conn)
+    await controller.refreshSessions()
+    await controller.search('hello')
+    expect(controller.searchState.getSnapshot().results).toHaveLength(1)
+    await controller.deleteSession('s1')
+    expect(controller.sessionList.getSnapshot().rows.map(row => row.id)).toEqual(['s2'])
+    // 活跃搜索即时刷新（host 过滤后命中消失——用户零手动重搜）。
+    expect(controller.searchState.getSnapshot().results).toHaveLength(0)
+  })
+
+  test('renameSession：connection 派发 + 列表刷新显示新标题', async () => {
+    const titles = new Map<string, string>()
+    const { connection } = stubConnection()
+    const conn: AtlasConnection = {
+      ...connection,
+      listSessions: async () => ({
+        sessions: [
+          { sessionId: 's1', title: titles.get('s1') ?? 'Session one', createdAt: null, updatedAt: '2026-11-20T01:00:00Z', messageCount: 4, productId: 'atlascode', scopeId: 'main' },
+          { sessionId: 's2', title: titles.get('s2') ?? null, createdAt: null, updatedAt: '2026-11-19T01:00:00Z', messageCount: null, productId: 'atlascode', scopeId: 'main' },
+        ],
+      }),
+      renameSession: async (sessionId: string, title: string) => { titles.set(sessionId, title) },
+    }
+    const controller = new WebCodeController(conn)
+    await controller.refreshSessions()
+    await controller.renameSession('s2', 'Renamed')
+    const list = controller.sessionList.getSnapshot()
+    expect(list.rows[1]!.id).toBe('s2')
+    expect(list.rows[1]!.title).toBe('Renamed')
   })
 })

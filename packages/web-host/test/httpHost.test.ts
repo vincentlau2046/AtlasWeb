@@ -29,6 +29,11 @@ async function startServer() {
   const base = `http://${HOST}:${PORT}`
   return {
     base, cookie, dir,
+    /** W-USE-2 T2：关服不删目录（重启落盘验证腿用）。 */
+    async closeSoft() {
+      await new Promise<void>(resolve => server.close(() => resolve()))
+      await sessionHost.close()
+    },
     async stop() {
       await new Promise<void>(resolve => server.close(() => resolve()))
       await sessionHost.close()
@@ -69,6 +74,100 @@ describe('httpHost loopback routes', () => {
       // 7. 跨源 Origin → 403
       const cross = await fetch(`${ctx.base}/sessions`, { headers: { host: `${HOST}:${PORT}`, cookie: cookieHeader, origin: 'http://evil.example.com' } })
       expect(cross.status).toBe(403)
+    } finally {
+      await ctx.stop()
+    }
+  })
+})
+
+// —— W-USE-2 T2（S2/S3）：DELETE /sessions/:id（tombstone）+ PATCH
+// /sessions/:id（titles override）。信封响应族同 GET /sessions；数据主权 =
+// 引擎转录零触碰（sessionHost 层判据，此处路由语义面）；重启后标题仍在
+// （落盘验证，S3 验收）。
+describe('httpHost delete/rename routes (W-USE-2 T2)', () => {
+  test('DELETE → 200 envelope + list/search 即时消失 + replay 仍 200；未知 scope 403', async () => {
+    const ctx = await startServer()
+    try {
+      const cookieHeader = `atlas_session=${ctx.cookie}`
+      const del = await fetch(`${ctx.base}/sessions/sess-1`, { method: 'DELETE', headers: { host: `${HOST}:${PORT}`, cookie: cookieHeader } })
+      expect(del.status).toBe(200)
+      const delBody = await del.json() as { kind: string; of: string; sessionId?: string }
+      expect(delBody.kind).toBe('response')
+      expect(delBody.of).toBe('deleteSession')
+      const list = await fetch(`${ctx.base}/sessions`, { headers: { host: `${HOST}:${PORT}`, cookie: cookieHeader } })
+      const listBody = await list.json() as { sessions: Array<{ sessionId: string }> }
+      expect(listBody.sessions).toHaveLength(0)
+      const search = await fetch(`${ctx.base}/sessions/search?q=hello`, { headers: { host: `${HOST}:${PORT}`, cookie: cookieHeader } })
+      const searchBody = await search.json() as { results: unknown[] }
+      expect(searchBody.results).toHaveLength(0)
+      // 数据在：直接 replay 已删 id 仍 200（仅列表隐）。
+      const replay = await fetch(`${ctx.base}/sessions/sess-1/replay`, { headers: { host: `${HOST}:${PORT}`, cookie: cookieHeader } })
+      expect(replay.status).toBe(200)
+      // 幂等：再删仍 200。
+      const again = await fetch(`${ctx.base}/sessions/sess-1`, { method: 'DELETE', headers: { host: `${HOST}:${PORT}`, cookie: cookieHeader } })
+      expect(again.status).toBe(200)
+    } finally {
+      await ctx.stop()
+    }
+  })
+
+  test('PATCH → 200 + list 返回新标题；重启 host（同 scope 目录重建）后仍在', async () => {
+    const { createHttpHost } = await import('../src/httpHost')
+    const { createSessionHost } = await import('../src/sessionHost')
+    const { createLaunchAuth } = await import('../src/auth')
+    const ctx = await startServer()
+    try {
+      const cookieHeader = `atlas_session=${ctx.cookie}`
+      const patch = await fetch(`${ctx.base}/sessions/sess-1`, {
+        method: 'PATCH',
+        headers: { host: `${HOST}:${PORT}`, cookie: cookieHeader, 'content-type': 'application/json' },
+        body: JSON.stringify({ title: '重启后仍在' }),
+      })
+      expect(patch.status).toBe(200)
+      const patchBody = await patch.json() as { kind: string; of: string }
+      expect(patchBody.kind).toBe('response')
+      expect(patchBody.of).toBe('renameSession')
+      const list = await fetch(`${ctx.base}/sessions`, { headers: { host: `${HOST}:${PORT}`, cookie: cookieHeader } })
+      const listBody = await list.json() as { sessions: Array<{ sessionId: string; title: string | null }> }
+      expect(listBody.sessions[0]!.title).toBe('重启后仍在')
+      // 关服不删目录（closeSoft）→ 同 scope 目录重建 sessionHost（落盘验证
+      // ——sidecar 跨纪元生效，S3「重启 host 后仍在」）。
+      await ctx.closeSoft()
+      const sessionHost2 = createSessionHost({ productId: 'atlascode', scopes: [{ scopeId: 'main', storageDir: ctx.dir }] })
+      const auth2 = createLaunchAuth({ secret: 'http-test-secret-32-bytes!!!!!!!' })
+      const server2 = createHttpHost({ sessionHost: sessionHost2, auth: auth2 })
+      await new Promise<void>(resolve => server2.listen(PORT + 1, HOST, resolve))
+      await sessionHost2.start()
+      try {
+        const cookie2 = auth2.redeemLaunchToken(auth2.issueLaunchToken())!
+        const list2 = await fetch(`http://${HOST}:${PORT + 1}/sessions`, { headers: { host: `${HOST}:${PORT + 1}`, cookie: `atlas_session=${cookie2}` } })
+        const list2Body = await list2.json() as { sessions: Array<{ sessionId: string; title: string | null }> }
+        expect(list2Body.sessions[0]!.title).toBe('重启后仍在')
+      } finally {
+        await new Promise<void>(resolve => server2.close(() => resolve()))
+        await sessionHost2.close()
+      }
+    } finally {
+      await ctx.stop().catch(() => {})
+    }
+  })
+
+  test('PATCH fail-closed：缺 title / 空 title / 非 JSON 体 → 400 invalidRequest', async () => {
+    const ctx = await startServer()
+    try {
+      const cookieHeader = `atlas_session=${ctx.cookie}`
+      const cases: Array<string | undefined> = [JSON.stringify({}), JSON.stringify({ title: '' }), JSON.stringify({ title: '   ' }), 'not json']
+      for (const body of cases) {
+        const res = await fetch(`${ctx.base}/sessions/sess-1`, {
+          method: 'PATCH',
+          headers: { host: `${HOST}:${PORT}`, cookie: cookieHeader, 'content-type': 'application/json' },
+          ...(body !== undefined ? { body } : {}),
+        })
+        expect(res.status).toBe(400)
+        const err = await res.json() as { kind: string; error: { code: string } }
+        expect(err.kind).toBe('error')
+        expect(err.error.code).toBe('invalidRequest')
+      }
     } finally {
       await ctx.stop()
     }

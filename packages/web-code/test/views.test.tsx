@@ -68,6 +68,57 @@ describe('NavigationColumnView', () => {
   })
 })
 
+// —— W-USE-2 T2（S2/S3）：行级 hover 菜单 + 删除确认框 + 行内重命名。
+// 视图纯展示层（受控 props：pendingDeleteId/renamingId 由装配面持有）；
+// 悬停显隐归 CSS（hover/focus-within），SSR 判据 = 标记与 aria 面。
+// 删除 = 破坏性动作 = 确认框（role=dialog + aria-modal，§2 a11y）+ 文案
+// 如实（「从列表移除」——转录数据保留）。
+describe('NavigationColumnView — W-USE-2 T2 会话菜单面', () => {
+  const base = {
+    sessions: ROWS, listStatus: 'ready' as const,
+    searchResults: [] as typeof RESULTS, searchQuery: '',
+    onOpenSession: () => {}, onSearch: () => {},
+    onRequestDelete: () => {}, onConfirmDelete: () => {}, onCancelDelete: () => {},
+    onRequestRename: () => {}, onRenameSubmit: () => {}, onRenameCancel: () => {},
+  }
+
+  test('每行 hover 菜单：删除/重命名动作钮 + aria-label（icon-only 面）', () => {
+    const html = renderToString(<NavigationColumnView {...base} />)
+    expect(html).toContain('data-session-menu')
+    expect((html.match(/data-session-action="delete"/g) ?? []).length).toBe(2)
+    expect((html.match(/data-session-action="rename"/g) ?? []).length).toBe(2)
+    expect(html).toContain('aria-label="Delete session"')
+    expect(html).toContain('aria-label="Rename session"')
+  })
+
+  test('零回归：无删除/重命名 handler（只读宿主）零菜单', () => {
+    const html = renderToString(<NavigationColumnView {...base} onRequestDelete={undefined} onConfirmDelete={undefined} onCancelDelete={undefined} onRequestRename={undefined} onRenameSubmit={undefined} onRenameCancel={undefined} />)
+    expect(html).not.toContain('data-session-menu')
+  })
+
+  test('删除确认框：pendingDeleteId 在场 → role=dialog + aria-modal + 确认/取消 + 如实文案', () => {
+    const html = renderToString(<NavigationColumnView {...base} pendingDeleteId='s1' />)
+    expect(html).toMatch(/role="dialog"[^>]*aria-modal="true"|aria-modal="true"[^>]*role="dialog"/)
+    expect(html).toContain('data-confirm-delete')
+    expect(html).toContain('data-cancel-delete')
+    // 如实文案（tombstone 语义：数据保留，仅列表移除）。
+    expect(html).toContain('kept')
+    // 零态：无 pending → 无框。
+    const idle = renderToString(<NavigationColumnView {...base} />)
+    expect(idle).not.toContain('role="dialog"')
+  })
+
+  test('行内重命名：renamingId 在场 → data-rename-input 预填当前标题 + 提交/取消', () => {
+    const html = renderToString(<NavigationColumnView {...base} renamingId='s1' />)
+    expect(html).toContain('data-rename-input')
+    expect(html).toContain('value="Session one"')
+    expect(html).toContain('data-rename-submit')
+    expect(html).toContain('data-rename-cancel')
+    const idle = renderToString(<NavigationColumnView {...base} />)
+    expect(idle).not.toContain('data-rename-input')
+  })
+})
+
 describe('ConversationView', () => {
   const seeded = {
     sessionId: 's1', productId: 'atlascode', scopeId: 'main',

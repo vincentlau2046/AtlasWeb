@@ -524,6 +524,44 @@ export function createHttpHost(options: HttpHostOptions): Server {
           }
           return
         }
+        // W-USE-2 T2（S2/S3）：会话删除（tombstone sidecar）+ 重命名（titles
+        // override sidecar）。信封响应族同 GET /sessions；错误面同族
+        // （scopeDenied→403 / invalidRequest→400）。引擎转录零触碰（数据
+        // 主权红线）；已删 id 的 replay 仍 200（数据在，仅列表隐）。
+        const sessionIdMatch = path.match(/^\/sessions\/([^/]+)$/)
+        if (sessionIdMatch && (req.method === 'DELETE' || req.method === 'PATCH')) {
+          const scopeId = url.searchParams.get('scopeId') ?? 'main'
+          const sessionId = decodeURIComponent(sessionIdMatch[1]!)
+          if (req.method === 'DELETE') {
+            try {
+              await sessionHost.deleteSession({ scopeId, sessionId })
+              sendEnvelope(res, 'deleteSession', scopeId, productId, { sessionId, deleted: true })
+            } catch (error) {
+              const code = (error as { code?: string }).code
+              if (code === 'scopeDenied') sendContractError(res, 403, 'scopeDenied', 'scope denied', scopeId, productId)
+              else if (code === 'invalidRequest') sendContractError(res, 400, 'invalidRequest', 'invalid request', scopeId, productId)
+              else sendJson(res, 500, { error: 'internal', code })
+            }
+            return
+          }
+          // PATCH：body {title}（非串/缺体 → 400 invalidRequest fail-closed）。
+          const body = await readJsonBody(req)
+          const title = (body as { title?: unknown } | null)?.title
+          if (typeof title !== 'string') {
+            sendContractError(res, 400, 'invalidRequest', 'title must be a string', scopeId, productId)
+            return
+          }
+          try {
+            await sessionHost.renameSession({ scopeId, sessionId, title })
+            sendEnvelope(res, 'renameSession', scopeId, productId, { sessionId, title: title.trim() })
+          } catch (error) {
+            const code = (error as { code?: string }).code
+            if (code === 'scopeDenied') sendContractError(res, 403, 'scopeDenied', 'scope denied', scopeId, productId)
+            else if (code === 'invalidRequest') sendContractError(res, 400, 'invalidRequest', 'invalid request', scopeId, productId)
+            else sendJson(res, 500, { error: 'internal', code })
+          }
+          return
+        }
         const replayMatch = path.match(/^\/sessions\/([^/]+)\/replay$/)
         if (req.method === 'GET' && replayMatch) {
           const scopeId = url.searchParams.get('scopeId') ?? 'main'
