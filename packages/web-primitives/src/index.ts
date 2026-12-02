@@ -108,6 +108,7 @@ export { fileSizeText } from './file-size.ts'
 export { writeClipboard } from './clipboard.ts'
 export { useClipboardCopy } from './use-clipboard-copy.ts'
 export type { ClipboardCopyState } from './use-clipboard-copy.ts'
+export { observeComposition } from './keyboard-composition.ts'
 
 // image family (MarkdownText verbatim closure)
 export { ImagePreview } from './ImagePreview.tsx'

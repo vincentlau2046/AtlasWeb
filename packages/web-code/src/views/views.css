@@ -5,6 +5,149 @@
  * 表达悬停/选中（dsh 设计平台同法）。
  */
 
+/* ── §2 设计令牌（W-USE-2 T4 集中定义；0.1.9 深色模式只换值不加名）────
+ * 语义层别名 dsh 词汇表（var 回退兜无 shell 面）；间距 4px 网格；动效
+ * micro/surface 双档 ease-out；焦点环 2px + 2px offset 永不移除。 */
+:root {
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --text-meta: 13px;
+  --text-body: 15px;
+  --text-base: 16px;
+  --text-subhead: 18px;
+  --text-title: 20px;
+  --surface: var(--dsw-alias-bg-layer-1, #fff);
+  --surface-raised: var(--dsw-alias-bg-layer-2, #f5f6f8);
+  --text-primary: var(--dsw-alias-label-primary, #0f1114);
+  --text-secondary: var(--dsw-alias-label-secondary, #565b64);
+  --accent: var(--dsw-alias-brand-primary-new-colorprimary-new-color, #4b6bfb);
+  --danger: #e5484d;
+  --border: var(--dsw-alias-border-l2, #e2e4e9);
+  --code-bg: var(--dsw-alias-bg-layer-2, #f5f6f8);
+  --reading-column: 760px;
+  --radius-card: 8px;
+  --radius-bubble: 10px;
+  --radius-pill: 999px;
+  --motion-micro: 150ms;
+  --motion-surface: 250ms;
+}
+
+/* ── 侧栏列布局钉（W-USE-2 T4 S6 三修形）────────────────────────
+ * flex column：header 行（设置钮内联）/ body（flex-1 滚动）/ footer 常驻底。
+ * 输入区全程在视口内且不与 status strip 相交（strip = app 级 grid 行）。 */
+.web-code-sidebar {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.web-code-sidebar-header {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3) 0;
+}
+
+.web-code-sidebar-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.web-code-sidebar-footer {
+  flex: 0 0 auto;
+}
+
+/* 新建会话面板（W-USE-1 格 5 面 + W-USE-2 T4 S5 form 形；常驻侧栏底）。 */
+.webcode-new-session {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-top: 1px solid var(--border);
+  font-size: var(--text-meta);
+  color: var(--text-primary);
+}
+
+.webcode-new-session-title {
+  font-size: var(--text-meta);
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.webcode-new-session-form {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.webcode-new-session-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  outline: none;
+}
+
+.webcode-new-session-input:focus {
+  border-color: var(--accent);
+}
+
+.webcode-new-session-submit {
+  flex: 0 0 auto;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.webcode-new-session-submit:hover:not(:disabled) {
+  background: var(--surface-raised);
+}
+
+.webcode-new-session-submit:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.webcode-new-session-submit:focus-visible,
+.webcode-new-session-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.webcode-new-session-hint,
+.webcode-new-session-error {
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+
+.webcode-new-session-error {
+  color: var(--danger);
+}
+
+.web-code-sidebar-header .web-code-settings-panel {
+  /* 面板开态随 header 行锚定（右缘对齐列内，不再贴壳 overlay 角）。 */
+  right: auto;
+  left: var(--space-3);
+  bottom: auto;
+  top: 40px;
+}
+
 /* ── 导航列 ─────────────────────────────────────────────── */
 
 .web-code-nav {
@@ -297,7 +440,7 @@
 
 /* CC 级可读列：居中限宽，长文不拉满整幅。 */
 .web-code-message {
-  max-width: 820px;
+  max-width: var(--reading-column, 760px);
   margin: 0 auto 18px;
   border-radius: var(--dsw-radius-md, 12px);
   padding: 10px 14px;
@@ -382,8 +525,8 @@
 }
 
 .web-code-message-body {
-  font-size: 14px;
-  line-height: 1.65;
+  font-size: var(--text-body, 15px);
+  line-height: 1.6;
   word-break: break-word;
 }
 

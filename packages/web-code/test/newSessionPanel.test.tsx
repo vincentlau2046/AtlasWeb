@@ -79,6 +79,33 @@ describe('NewSessionPanel · gate（配置面，创建不依赖打开会话）',
   })
 })
 
+// —— W-USE-2 T4（S5 Enter 提交）：form submit 形（对齐 Composer 既有形——
+// Enter 经 form 原生提交，提交钮 type=submit）；IME 防误发 = observeComposition
+// 守卫（runtime 事件面，SSR 无从观测 → composition 模拟腿归 pw，工单 pw 行同文）。
+describe('NewSessionPanel · W-USE-2 T4 Enter 提交形', () => {
+  test('S5: input+submit 包 form（data-new-session-form），submit 钮 type=submit（Enter 原生提交形）', () => {
+    const html = renderToString(
+      <NewSessionPanel workspaces={[{ workspaceId: 'ws1' }]} selectedWorkspaceId={null} onCreate={noop} />,
+    )
+    expect(html).toMatch(/<form[^>]*data-new-session-form/)
+    // 提交钮在 form 内且 type="submit"（Enter 键在 input 聚焦时触发 form submit）。
+    const formStart = html.indexOf('<form')
+    const formEnd = html.indexOf('</form>')
+    const formHtml = html.slice(formStart, formEnd)
+    expect(formHtml).toContain('data-new-session-input')
+    expect(formHtml).toMatch(/data-new-session-submit[^>]*type="submit"|type="submit"[^>]*data-new-session-submit/)
+  })
+
+  test('S5: form 内恰一提交钮（直调 onClick 面移除，提交链单道防双发）', () => {
+    const html = renderToString(
+      <NewSessionPanel workspaces={[{ workspaceId: 'ws1' }]} selectedWorkspaceId={null} onCreate={noop} />,
+    )
+    const formStart = html.indexOf('<form')
+    const formHtml = html.slice(formStart, html.indexOf('</form>'))
+    expect(formHtml.match(/<button/g)?.length).toBe(1)
+  })
+})
+
 describe('resolveCreateWorkspace · 工作区解析（单 auto / 多需选择）', () => {
   test('单 workspace 无选择 → auto 唯一项（空实例首屏死端消除的解析面）', () => {
     expect(resolveCreateWorkspace([{ workspaceId: 'ws1' }], null)).toBe('ws1')

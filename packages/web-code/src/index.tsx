@@ -23,6 +23,7 @@ import { readAnchor } from './readingAnchor.ts'
 import { ExecutionController,
   type ExecutionStatusModel, type ExecutionTransport } from './execution/executionController.ts'
 import { NavigationColumnView } from './views/NavigationColumnView.tsx'
+import { SidebarColumnView } from './views/SidebarColumnView.tsx'
 import { ConversationView } from './views/ConversationView.tsx'
 import { Composer } from './views/Composer.tsx'
 import { StatusStrip } from './views/StatusStrip.tsx'
@@ -283,8 +284,30 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
     // 先清态再派发：错误吞进 .catch（sidecar 失败面 = 列表原样，零 toast 面）。
     const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null)
     const [renamingId, setRenamingId] = useState<string | null>(null)
+    // W-USE-2 T4（S6 三修形）：侧栏列 = flex column（布局钉）——header 行
+    // （设置钮内联，修形②：原壳 overlay 浮钮遮内容）/ 滚动主体（导航列）/
+    // NewSessionPanel 常驻底（输入区全程在视口内，status strip 之上——
+    // strip 系 app 级独立 grid 行，web-layout .bottomRow 承载，零重叠）。
+    // 格 5：新建会话入口（gate = 配置面——exec 挂点在场即渲染，无 probe 相
+    // 前置；execution off = 面板零渲染）。创建流 = createSession → 绑定
+    // workspace 意图 → 列表刷新 → 自动开新会话；错误面 = status.error。
     return (
-      <>
+      <SidebarColumnView
+        header={<SettingsPanel themeHost={config.settings?.themeHost ?? null} />}
+        footer={exec !== null && config.execution?.workspaces !== undefined && config.execution.workspaces.length > 0 && (
+          <NewSessionPanel
+            workspaces={config.execution.workspaces}
+            selectedWorkspaceId={wsSelected}
+            createError={exec.error}
+            onCreate={(workspaceId, text): Promise<void> => (async () => {
+              const { sessionId } = await execution!.createSession({ workspaceId, text })
+              if (workspaceSelection !== null) workspaceSelection.select(workspaceId)
+              await controller.refreshSessions()
+              await controller.openSession(sessionId)
+            })()}
+          />
+        )}
+      >
         <NavigationColumnView
           sessions={list.rows}
           listStatus={list.status}
@@ -311,26 +334,7 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
           }}
           onRenameCancel={() => { setRenamingId(null) }}
         />
-        {/* 格 5：新建会话入口（会话列；gate = 配置面——exec 挂点在场即渲染，
-            **无 probe 相前置**（终审 Critical 1：空实例 attach disabled 相，
-            phase gate 即死端）；execution off = 挂点不装配零渲染 Composer
-            同族）。创建流 = createSession → 绑定 workspace 意图 → 列表刷新
-            → 自动开新会话（工单 §1）。错误面 = status.error（createSession
-            已 patch，面板行承载）。 */}
-        {exec !== null && config.execution?.workspaces !== undefined && config.execution.workspaces.length > 0 && (
-          <NewSessionPanel
-            workspaces={config.execution.workspaces}
-            selectedWorkspaceId={wsSelected}
-            createError={exec.error}
-            onCreate={(workspaceId, text): Promise<void> => (async () => {
-              const { sessionId } = await execution!.createSession({ workspaceId, text })
-              if (workspaceSelection !== null) workspaceSelection.select(workspaceId)
-              await controller.refreshSessions()
-              await controller.openSession(sessionId)
-            })()}
-          />
-        )}
-      </>
+      </SidebarColumnView>
     )
   })
 
@@ -416,16 +420,10 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
         return <StatusStrip status={exec} />
       })
     : undefined
-  // B3 设置面板（shell.overlay list 槽）：受支持设置面由组合根注入；host
-  // 缺席面板零渲染（fail-closed），toggle 常在（非执行面，只读模式可用）。
-  const disposeSettings = ctx.slots.register({
-    name: 'shell.overlay',
-    id: 'web-code.settings',
-    label: 'Settings',
-    inject: () => ({ hooks: {} }),
-  }, function Settings() {
-    return <SettingsPanel themeHost={config.settings?.themeHost ?? null} />
-  })
+  // B3 设置面板（W-USE-2 T4 修形②：shell.overlay 浮钮遮内容 → 入侧栏
+  // header 行——NavigationColumn 内联 SettingsPanel；shell.overlay 注册撤。
+  // host 缺席面板零渲染（fail-closed），toggle 随侧栏常在（只读模式可用）；
+  // 侧栏收起态（窄帧抽屉/用户收起）toggle 隐——重开经壳 Sessions 钮。
 
   ctx.reflect.provide('conversation', {
     sessionList: controller.sessionList,
@@ -441,7 +439,6 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
       disposeNav()
       disposeMain()
       disposeStrip?.()
-      disposeSettings()
       rootHandle()
       execution?.dispose()
       return controller.dispose()

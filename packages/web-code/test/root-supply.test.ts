@@ -106,15 +106,14 @@ describe('web-code entry wiring', () => {
     expect(Object.keys(hooks)).toEqual(['sessions'])
     const source = hooks.sessions as { getSnapshot(): { byId: Record<string, { title: string | null }> } }
     expect(source.getSnapshot().byId.s1?.title).toBe('Session one')
-    // Registrations: sidebar (single) + main keyed 'conversation' + B3 settings
-    // overlay（shell.overlay list 槽；状态条 shell.bottom 仅 execution 注入时
-    // 注册，本 stub config 无 execution → 不在列）。
-    expect(registrations).toHaveLength(3)
+    // Registrations: sidebar (single) + main keyed 'conversation'. W-USE-2 T4
+    // 修形②：设置面入侧栏 header 行（NavigationColumn 内联 SettingsPanel），
+    // shell.overlay 注册撤（浮钮遮内容面移除）；状态条 shell.bottom 仅
+    // execution 注入时注册，本 stub config 无 execution → 不在列。
+    expect(registrations).toHaveLength(2)
     expect(registrations[0]!.name).toBe('sidebar')
     expect(registrations[1]!.name).toBe('main')
     expect(registrations[1]!.key).toBe('conversation')
-    expect(registrations[2]!.name).toBe('shell.overlay')
-    expect(registrations[2]!.id).toBe('web-code.settings')
     // The conversation controller is reachable as a service.
     expect(services.has('conversation')).toBe(true)
   })
