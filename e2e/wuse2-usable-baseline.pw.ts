@@ -27,7 +27,7 @@
  *
  * 报告卫生：令牌只在 runner 内存；不输出宿主绝对路径。
  */
-import { readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { request as httpRequest } from 'node:http'
 import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
@@ -148,9 +148,10 @@ test('rename: list updates, survives host restart, transcript byte-zero', async 
 
     // transcript JSONL 字节零变（sidecar 形的核心红线断言）。
     expect(readFileSync(jsonlPath).equals(before), 'transcript JSONL must be byte-identical after rename').toBe(true)
-    // sidecar 在场 + deleted.json 未产生。
+    // sidecar 在场 + deleted.json 未产生（rename 不得落 tombstone——
+    // deleted.json 仅删除路径写入；每测各得新装根，rename 后应缺席）。
     expect(readFileSync(join(mainDir, '.atlasweb', 'titles.json'), 'utf8')).toContain('Renamed short sample')
-    expect(readFileSync(join(mainDir, '.atlasweb', 'deleted.json'), 'utf8')).not.toContain('short-0001')
+    expect(existsSync(join(mainDir, '.atlasweb', 'deleted.json')), 'rename must not produce a tombstone sidecar').toBe(false)
 
     // 重启 host：titles sidecar 持久 → 列表仍显新标题。
     host.close()
@@ -262,11 +263,13 @@ test('new session: Enter submits; IME composition Enter does not', async ({ page
     const freshSelected = page.locator('[data-session-id][data-selected]:not([data-session-id="short-0001"])')
 
     // Enter 提交：建会话 → 列表 +1 且新行选中（refreshSessions + openSession）。
-    // expect.poll 自动重试（裸 count 无重试，React 刷新竞态假红）。
+    // expect.poll 自动重试（裸 count 无重试，React 刷新竞态假红）。预算 =
+    // 引擎真回合时延（LLM 往返 10-120s+ 实测方差；leg 26 家规 90s，此处
+    // 180s 吸收负载峰——轮询只增等待不减正确路径时延）。
     await input.fill('Fresh session from Enter')
     await input.press('Enter')
-    await expect.poll(rowCount, { timeout: 20_000 }).toBe(baseRows + 1)
-    await expect(freshSelected).toBeVisible({ timeout: 20_000 })
+    await expect.poll(rowCount, { timeout: 180_000 }).toBe(baseRows + 1)
+    await expect(freshSelected).toBeVisible({ timeout: 90_000 })
 
     // IME composition 期间 Enter 不误发（compositionstart→Enter→compositionend）。
     const cdp = await page.context().newCDPSession(page)
@@ -277,12 +280,18 @@ test('new session: Enter submits; IME composition Enter does not', async ({ page
     await page.keyboard.press('Enter')
     await page.waitForTimeout(800)
     expect(await rowCount(), 'Enter during IME composition must not create a session').toBe(rowsBeforeComposition)
-    // composition 结束（清空合成串）后正常输入 + Enter → 提交生效。
+    // composition 结束（CDP 清空合成串 → compositionend，observeComposition 的
+    // 迟到闭合 keydown 边 armed）。真实 IME 提交序 = 确认 Enter（边吞一次）+
+    // 其 keyup 释放 + 提交 Enter；CDP cancel 无按键对——补一次完整 Enter 演
+    // 闭合边（设计行为：不建会话），随后正常输入 + Enter → 提交生效。
     await cdp.send('Input.imeSetComposition', { text: '', selectionStart: 0, selectionEnd: 0 })
+    await page.keyboard.press('Enter')
+    await page.waitForTimeout(800)
+    expect(await rowCount(), 'closing-edge Enter after compositionend must not create a session').toBe(rowsBeforeComposition)
     await input.fill('Committed after composition')
     await input.press('Enter')
-    await expect.poll(rowCount, { timeout: 20_000 }).toBe(rowsBeforeComposition + 1)
-    await expect(freshSelected).toBeVisible({ timeout: 20_000 })
+    await expect.poll(rowCount, { timeout: 180_000 }).toBe(rowsBeforeComposition + 1)
+    await expect(freshSelected).toBeVisible({ timeout: 90_000 })
   } finally {
     host.close()
   }
