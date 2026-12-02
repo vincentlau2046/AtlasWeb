@@ -1,5 +1,8 @@
-// T6-A Task 5: 依赖行升格锁定腿（回审裁定 2 可追溯性——16 行恰合 dsh@tag 实测值，
-// B 案减 5 行（katex/micromark-extension-math/mdast-util-math/shiki/@shikijs/langs）负腿显式）。
+// T6-A Task 5: 依赖行升格锁定腿（回审裁定 2 可追溯性——行恰合 dsh@tag 实测值，
+// B 案减 4 行（katex/micromark-extension-math/mdast-util-math/@shikijs/langs）负腿显式）。
+// W-USE-2 T5（S7 最小补，2026-12-03）：shiki 回补（登记债清偿）——精确 pin
+// 4.6.0（v4：createCssVariablesTheme 工厂出 var(--shiki-*) 形，@shikijs/langs
+// 不再独立成行——束已并入 shiki 本体）。
 import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -23,6 +26,7 @@ const APPROVED_ROWS: Record<string, string> = {
   "micromark-util-symbol": '^2.0.1',
   "micromark-util-types": '^2.0.2',
   'simple-icons': '16.31.0',
+  shiki: '4.6.0',
 }
 
 describe('ruling 2: dependency rows exactly match the audited 16-row table', () => {
@@ -33,8 +37,8 @@ describe('ruling 2: dependency rows exactly match the audited 16-row table', () 
     expect(external).toEqual(APPROVED_ROWS)
   })
 
-  test('B-case cut rows are absent (negative leg)', () => {
-    for (const cut of ['katex', 'shiki', '@shikijs/langs', 'micromark-extension-math', 'mdast-util-math']) {
+  test('B-case cut rows are absent (negative leg; shiki 回补后除名——W-USE-2 T5)', () => {
+    for (const cut of ['katex', '@shikijs/langs', 'micromark-extension-math', 'mdast-util-math']) {
       expect(pkg.dependencies[cut]).toBeUndefined()
     }
   })
@@ -43,7 +47,7 @@ describe('ruling 2: dependency rows exactly match the audited 16-row table', () 
     // react/react-dom 在白名单（f4 release 2026-11-19）；dsh 侧为 devDeps（tsdown 打包），AtlasWeb bun 直跑即运行时实引。
     expect(pkg.dependencies['react']).toBe('^18.2.0')
     expect(pkg.dependencies['react-dom']).toBe('^18.2.0')
-    expect(Object.keys(pkg.dependencies).length).toBe(18)
+    expect(Object.keys(pkg.dependencies).length).toBe(19)
     expect(pkg.dependencies['@atlasweb/web-store']).toBeUndefined()
   })
 })

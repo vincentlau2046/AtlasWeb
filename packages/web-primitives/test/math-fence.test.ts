@@ -37,15 +37,23 @@ describe('binding condition ii: math fence → code fence conversion', () => {
   })
 })
 
-describe('ruling 4 adaptation lock: highlight plain stub', () => {
-  test('highlight surface returns plain-fallback semantics', async () => {
+describe('ruling 4 adaptation lock: highlight surface（W-USE-2 T5 真高亮回补后重钉）', () => {
+  test('plain-fallback 负腿保持：未知语言/未装载语义恒 undefined（dsh 契约不回退）', async () => {
     const stub = await import('../src/markdown/highlight.ts')
-    expect(stub.highlightLines('const x = 1', 'typescript')).toBeUndefined()
-    expect(stub.highlightToHtml('const x = 1', 'typescript')).toBeUndefined()
-    expect(stub.grammarLoadCount()).toBe(0)
+    expect(stub.highlightLines('const x = 1', 'brainfuck')).toBeUndefined()
+    expect(stub.highlightToHtml('const x = 1', 'brainfuck')).toBeUndefined()
+    expect(stub.grammarLoadCount()).toBeGreaterThanOrEqual(0)
     const unsubscribe = stub.subscribeGrammarLoaded(() => {})
     expect(typeof unsubscribe).toBe('function')
-    expect(new stub.StreamingHighlightSession().updateFrame('x', 'ts')).toBeUndefined()
+    expect(new stub.StreamingHighlightSession().updateFrame('x', 'brainfuck')).toBeUndefined()
+  })
+
+  test('装载臂在役：表内语言装载后出 span + css-variables 色引用（登记债清偿面）', async () => {
+    const mod = await import('../src/markdown/highlight.ts')
+    expect(await mod.ensureHighlighterLoaded('typescript')).toBe(true)
+    const lines = mod.highlightLines('const x = 1', 'typescript')
+    expect(lines).not.toBeUndefined()
+    expect(lines!.flat().some(span => typeof span.style?.color === 'string' && span.style.color.startsWith('var(--shiki-'))).toBe(true)
   })
 
   test('CodeBlock plain path renders body verbatim (server string render, no DOM)', async () => {

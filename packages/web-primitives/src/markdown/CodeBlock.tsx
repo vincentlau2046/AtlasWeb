@@ -1,5 +1,5 @@
-// Adapted from dsh@dsh-v0.2.2-rc.2 (T6-A Task 5): B 案（回审 2026-11-20）——去 useViewportHighlighting
-// viewport 门（文件随 shiki 桩出局），highlighting 恒 false → plain `pre` 回退臂（dsh 既有路径）。
+// Adapted from dsh@dsh-v0.2.2-rc.2 (T6-A Task 5)：原 useViewportHighlighting viewport 门随 B 案出局；
+// W-USE-2 T5 真高亮回补（S7）后门恒开（见 highlighting 注记——虚拟化在消费侧）。
 import { Fragment, useCallback, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { CSSProperties, ReactNode, Ref } from 'react'
 import clsx from 'clsx'
@@ -119,8 +119,10 @@ export function CodeBlock({
   const rootRef = useRef<HTMLDivElement>(null)
   // Diff rows join the same viewport gate as grammar-highlighted fences, so an
   // off-screen fence paints its row colors without tokenizing the body.
-  // B 案：viewport 门恒关（高亮桩无 grammar 可等），all fences render plain。
-  const highlighting = false as const
+  // W-USE-2 T5（S7 回补）：B 案 viewport 门随桩出局——真高亮回补后门恒开；
+  // 越屏围栏免记号化由消费侧消息级虚拟化承担（web-code ConversationView
+  // 窗化挂载，越屏围栏不挂载即零记号化），语法装载惰性按需（highlight.ts）。
+  const highlighting = true as const
   // Re-render when a lazy grammar finishes loading, so a fence that showed plain
   // text while its language's grammar imported picks up highlighting. The
   // snapshot value is opaque; only its change across renders drives the memo.
