@@ -5,7 +5,7 @@
 
 ## §0 活码重核 @a54b054
 
-1. **thinking 现状**：upstream 只提 text delta（`upstream.ts:185` `streamJsonTextDelta(line)` 单型）；projection BlockVM 三型 text/activity/annotation（`projection.ts:10-27`），**thinking 块走 `:87`「skipped unknown block kind」注记回退**——转录里已有的思考内容目前被当未知块丢弃显示。
+1. **thinking 现状（v1.2 勘正——原描述不成立）**：~~thinking 块走 web-code `:87`「skipped unknown block kind」注记回退~~ → **实况更差：thinking 在 carrier 层（AtlasCode `src/atlascode/web/projection.ts` projectBlocks :68）被静默丢弃**——projectBlocks 仅映射 text/activity 两型（:73/:90，全文件零 thinking 处理），且 wire contract `BlockSchema = z.discriminatedUnion('kind',[TextBlockSchema, ActivityBlockSchema])`（AtlasCode `src/kernel/protocol/webSessionV0.ts:129`）零第三型（host 注入路被 zod strict parse 封死）；execution kernel 与 replay 共享同一 projectBlocks 源，replay 与 follow 两条路同点丢弃。**thinking 根本到不了 AtlasWeb web-code**。upstream 只提 text delta（`upstream.ts:185`）维持；web-code BlockVM 三型 + `:87` 回退维持（对 thinking 永不触发）。
 2. **引擎能力未探（两针，T0 实施侧定）**：① stream-json 是否发射 thinking delta（live 直播面前提）；② 引擎 CLI 有无 fork/截断入口（真编辑重发前提）。AtlasCode 引擎 transcript 确存 thinking 块（content type 'thinking'），**网关 reasoning_content 有发射方差（W-PRT-1 定谳）——判据禁 assert thinking 在场/缺席**。
 3. **既有面**：DisclosureRow/FoldToggle/TextShimmer primitives 在；ConversationView EmptyState 在（**实址 :154，v1.1 勘正——:88-94 系 W-USE-2 落码前基线，实施以 grep 实址为准**）；turn 重发命令面 = 既有 POST turn 通道（Composer onSubmit 同路）；W-USE-2 的 pw 七腿与 installed runner 全在（回归底座）。
 4. **引擎 thinking 块实形（v1.1 直证钉）**：`ThinkingBlock = { type: 'thinking'; thinking: string; signature: string }`（AtlasCode `src/kernel/types/message.ts:31` 逐字）——**源字段名 `thinking` 非 `text`，且带验签 `signature`**；单型无 redacted_thinking 子型（未来引擎加子型时 unknown-kind 回退自然兜底）。
@@ -63,6 +63,7 @@
 
 - 2026-12-03 v1 出稿（F4）→ atlasweb-main 开工 + Atlas-reveiw 并行审计。
 - 2026-12-03 v1.1：Atlas-reveiw 审计折入（**方向 PASS 零必改**）——建议 1 判据种子合成 fixture 钉 + 建议 2 字段映射钉（`thinking` 非 `text` + signature 隔离 + fail-closed 回退）+ 建议 3 T0 两级定性 + 建议 4 语义显文/预填源钉 + 注记 1 EmptyState 实址 :154 勘正 + 注记 2 展开态×虚拟化红腿（行高收敛 + tail-pin 不跳）。
+- 2026-12-03 v1.2：**T1 缝位发现裁定（F4，证据链三点独立点核成立）**——§0.1 勘正（thinking 在 carrier 层静默丢弃，非 :87 注记回退）；**S1/S2 移出 0.1.8 判据**，随跨仓 carrier 缝位波点亮（工单 `AtlasCode docs/2026-12-03-carrier-thinking-block-wave.md`）；**0.1.8 交付 = S3/S4/S5 + S6 + web-code thinking-ready 面**（单元级 + renderToString 组件级，零行为变化；pw 验收腿随缝位波补）。裁定 = atlasweb-main 建议 (b)+(a) 双轨。
 
 ## §7 T0 探针结论（实施侧附录，atlasweb-main 2026-12-03）
 
