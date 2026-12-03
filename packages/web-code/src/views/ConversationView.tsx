@@ -42,6 +42,17 @@ export interface ConversationViewProps {
    * 权威行仍由投影消息流承载（completed 后缓冲清、权威行接管）。
    */
   streaming?: { turnId: string | null; text: string } | null
+  /**
+   * W-USE-3 T3（S3）：重新生成——同文新回合提交（既有 POST turn 通道，不
+   * 截断历史）。缺省 = 零钮（只读宿主零回归，handler-optional 先例形）。
+   */
+  onRegenerate?: (text: string) => void
+  /**
+   * W-USE-3 T3（S3）：回合在途面（装配面从 exec.queue 供——runningTurnId
+   * 在场或队列非空）。streaming turnId（首 delta 起才有）之前的提交窗由本
+   * 面补齐禁用判据（在途 = running ∥ queued）。
+   */
+  turnInFlight?: boolean
 }
 
 /**
@@ -100,8 +111,38 @@ function CopyButton({ text }: { text: string }) {
   )
 }
 
+/**
+ * W-USE-3 T3（S3）：重新生成动作钮——28×28 复制钮同族（hover/focus-visible
+ * 显隐归 CSS）；tooltip 显文「历史保留，将追加新回合」（v1.1 建议 4，防
+ * 「替换上次回答」误导）；运行中 disabled + aria-disabled（§2 降透明 0.38）。
+ */
+function RegenerateButton({ text, disabled, onRegenerate }: { text: string; disabled: boolean; onRegenerate: (text: string) => void }) {
+  return (
+    <Tooltip label='历史保留，将追加新回合' side='top' delayMs={200}>
+      <button
+        type='button'
+        className='web-code-copy-btn web-code-regen-btn'
+        data-regenerate='true'
+        aria-label='重新生成：历史保留，将追加新回合'
+        disabled={disabled}
+        aria-disabled={disabled || undefined}
+        onClick={() => { if (!disabled) onRegenerate(text) }}
+      >
+        ⟳
+      </button>
+    </Tooltip>
+  )
+}
+
+/** Regenerate affordance passed down to the matching message row (or undefined). */
+interface RegenerateAffordance {
+  text: string
+  disabled: boolean
+  onRegenerate: (text: string) => void
+}
+
 /** Meta + body content of one message row. */
-function MessageBody({ message }: { message: MessageVM }) {
+function MessageBody({ message, regenerate }: { message: MessageVM; regenerate?: RegenerateAffordance }) {
   const copyText = messagePlainText(message)
   return (
     <>
@@ -111,15 +152,17 @@ function MessageBody({ message }: { message: MessageVM }) {
       <div className='web-code-message-body'>
         {message.blocks.map((block, index) => <BlockRow key={index} block={block} />)}
       </div>
-      {/* W-USE-2 T3（S4）：hover/focus-visible 显隐归 CSS；activity-only
+      {/* W-USE-3 T3（S3）：重新生成钮（仅最后一条 user 消息行获此 props）。
+          W-USE-2 T3（S4）：hover/focus-visible 显隐归 CSS；activity-only
           （原文空）零钮——无内容可复制不冒充可复制面。 */}
+      {regenerate !== undefined && <RegenerateButton text={regenerate.text} disabled={regenerate.disabled} onRegenerate={regenerate.onRegenerate} />}
       {copyText.length > 0 && <CopyButton text={copyText} />}
     </>
   )
 }
 
 /** One message row (plain-list path). */
-function MessageRow({ message, searchTarget = false }: { message: MessageVM; searchTarget?: boolean }) {
+function MessageRow({ message, searchTarget = false, regenerate }: { message: MessageVM; searchTarget?: boolean; regenerate?: RegenerateAffordance }) {
   return (
     <div
       className='web-code-message'
@@ -127,7 +170,7 @@ function MessageRow({ message, searchTarget = false }: { message: MessageVM; sea
       data-role={message.role}
       data-search-target={searchTarget || undefined}
     >
-      <MessageBody message={message} />
+      <MessageBody message={message} regenerate={regenerate} />
     </div>
   )
 }
@@ -235,6 +278,25 @@ export function ConversationView(props: ConversationViewProps) {
   // replaces the fallback slice height). W-USE-2 T1：流式文本增长同样触发
   // 尾钉（每 delta 重钉，读者上滚即让位）。
   const streaming = props.streaming ?? null
+  // W-USE-3 T3（S3）：重新生成作用面 = 最后一条 user 消息（尾序扫描）；在途
+  // 回合（流式缓冲 turnId 在场）禁用。handler 缺席 = 零钮（只读宿主）。
+  const regenerate = props.onRegenerate
+  const turnRunning = streaming?.turnId != null || props.turnInFlight === true
+  let lastUserId: string | undefined
+  if (regenerate !== undefined) {
+    for (let i = conversation.messages.length - 1; i >= 0; i -= 1) {
+      const message = conversation.messages[i]
+      if (message?.role === 'user') {
+        lastUserId = message.id
+        break
+      }
+    }
+  }
+  const regenerateFor = (message: MessageVM): RegenerateAffordance | undefined => (
+    regenerate !== undefined && message.id === lastUserId
+      ? { text: messagePlainText(message), disabled: turnRunning, onRegenerate: regenerate }
+      : undefined
+  )
   const virtualItems = virtualizer.getVirtualItems()
   const virtualized = props.visibleRange === undefined && virtualItems.length > 0
   useEffect(() => {
@@ -380,7 +442,7 @@ export function ConversationView(props: ConversationViewProps) {
                   data-search-target={message.id === props.targetMessageId || undefined}
                   style={{ position: 'absolute', top: 0, left: 0, width: '100%', transform: `translateY(${item.start}px)` }}
                 >
-                  <MessageBody message={message} />
+                  <MessageBody message={message} regenerate={regenerateFor(message)} />
                 </div>
               )
             })}
@@ -388,7 +450,7 @@ export function ConversationView(props: ConversationViewProps) {
         )}
         {total > 0 && !virtualized && (
           conversation.messages.slice(range.start, range.end).map(message => (
-            <MessageRow key={message.id} message={message} searchTarget={message.id === props.targetMessageId} />
+            <MessageRow key={message.id} message={message} searchTarget={message.id === props.targetMessageId} regenerate={regenerateFor(message)} />
           ))
         )}
         {/* W-USE-2 T1（S1）：in-flight assistant 行——展示加速缓冲 + 光标。

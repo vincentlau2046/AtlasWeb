@@ -491,6 +491,35 @@
   color: var(--dsw-alias-label-secondary, #565b64);
 }
 
+/* W-USE-3 T3（S3）：重新生成钮——复制钮同族（28×28 hover 显隐），定位左移
+ * 一钮位（copy 右锚 8px + 28px + 6px 间距），防同位叠置 copy 拦截 pointer
+ * （wuse3 pw 腿实证：同位 → copy 在上层 intercepts pointer events）。
+ * 运行中禁用形：§2 降透明 0.38 + cursor 变化。 */
+.web-code-regen-btn {
+  right: 42px;
+}
+
+.web-code-message:hover .web-code-regen-btn,
+.web-code-regen-btn:focus-visible {
+  opacity: 1;
+}
+
+.web-code-regen-btn:hover:not(:disabled) {
+  background: var(--dsw-alias-bg-layer-3, #ecedf1);
+  color: var(--dsw-alias-label-primary, #0f1114);
+}
+
+.web-code-regen-btn:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary-new-colorprimary-new-color, #4b6bfb);
+  outline-offset: 2px;
+}
+
+.web-code-regen-btn:disabled,
+.web-code-message:hover .web-code-regen-btn:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
 /* Copied 反馈（2s 窗，role=status 就近播报）；绝对定位于钮左侧不挤压正文。 */
 .web-code-copy-feedback {
   position: absolute;

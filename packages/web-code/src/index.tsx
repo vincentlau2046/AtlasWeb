@@ -374,6 +374,10 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
             onSelect={workspaceId => workspaceSelection.select(workspaceId)}
           />
         )}
+        {/* W-USE-3 T3（S3）：重新生成 = 既有 POST turn 同路（onCancel 家规
+            同形——吞 rejection，错误面归 status.error）；执行通道缺席 = 零钮
+            （只读宿主零回归）。turnInFlight = queue 准信号（首 delta 前提交
+            窗禁用判据补齐，工单 §1 S3「回合运行中禁用」）。 */}
         <ConversationView
           conversation={conversation}
           targetMessageId={bound ? target.messageId : undefined}
@@ -383,6 +387,10 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
           anchorStorage={config.anchorStorage ?? null}
           streaming={displayStream(exec?.stream)}
           onRetry={() => { void controller.retry() }}
+          onRegenerate={execution !== null && exec !== null
+            ? (text: string) => { void execution!.submit(text).catch(() => {}) }
+            : undefined}
+          turnInFlight={exec !== null && (exec.queue.runningTurnId !== null || exec.queue.queuedTurnIds.length > 0) || undefined}
         />
         {execution !== null && exec !== null && (
           <Composer

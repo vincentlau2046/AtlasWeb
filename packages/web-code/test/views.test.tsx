@@ -484,3 +484,64 @@ describe('ConversationView — W-USE-3 T1 思考面板 (thinking-ready)', () => 
     expect(messagePlainText(assistant!)).toBe('满足条件的三位数是 145 与 405。')
   })
 })
+
+// —— W-USE-3 T3（S3 重新生成）：最后一条 user 消息 hover 动作钮。语义 =
+// 同文新回合提交（POST turn 同路），不截断历史；tooltip 显文「历史保留，
+// 将追加新回合」（防「替换上次回答」误导，工单 v1.1 建议 4）；回合运行中
+// disabled（§2 降透明 0.38 + aria-disabled）；handler 缺席 = 零钮（W-USE-2
+// handler-optional 先例形，只读宿主零回归）。
+describe('ConversationView — W-USE-3 T3 重新生成', () => {
+  const regenSeeded = {
+    sessionId: 's1', productId: 'atlascode', scopeId: 'main',
+    semantics: 'persisted-effective-conversation',
+    messages: [
+      { id: 'm1', role: 'user', createdAt: '2026-11-20T00:00:00Z', blocks: [{ kind: 'text', text: '第一问' }] },
+      { id: 'm2', role: 'assistant', createdAt: '2026-11-20T00:01:00Z', blocks: [{ kind: 'text', text: '第一答' }] },
+      { id: 'm3', role: 'user', createdAt: '2026-11-20T00:02:00Z', blocks: [{ kind: 'text', text: '第二问' }] },
+      { id: 'm4', role: 'assistant', createdAt: '2026-11-20T00:03:00Z', blocks: [{ kind: 'text', text: '第二答' }] },
+    ],
+    truncated: false,
+  }
+
+  test('regenerate action renders on the LAST user message only (最后一条 user 消息作用面)', () => {
+    const model = modelFromProjection({ projection: regenSeeded })
+    const html = renderToString(<ConversationView conversation={model} onRegenerate={() => {}} />)
+    expect(html).toContain('data-regenerate="true"')
+    // 恰一钮：m3 行（最后 user）有，m1 行（先前 user）无。
+    const m1Row = html.slice(html.indexOf('data-message-id="m1"'), html.indexOf('data-message-id="m2"'))
+    const m3Row = html.slice(html.indexOf('data-message-id="m3"'), html.indexOf('data-message-id="m4"'))
+    expect(m3Row).toContain('data-regenerate="true"')
+    expect(m1Row).not.toContain('data-regenerate')
+  })
+
+  test('handler absent renders zero regenerate buttons (只读宿主零回归)', () => {
+    const model = modelFromProjection({ projection: regenSeeded })
+    const html = renderToString(<ConversationView conversation={model} />)
+    expect(html).not.toContain('data-regenerate')
+  })
+
+  test('running turn disables the action (在途禁用：disabled + aria-disabled)', () => {
+    const model = modelFromProjection({ projection: regenSeeded })
+    const html = renderToString(
+      <ConversationView conversation={model} onRegenerate={() => {}} streaming={{ turnId: 't9', text: '流式中' }} />,
+    )
+    expect(html).toMatch(/data-regenerate="true"[^>]*disabled|disabled[^>]*data-regenerate="true"/)
+    expect(html).toMatch(/data-regenerate="true"[^>]*aria-disabled="true"|aria-disabled="true"[^>]*data-regenerate="true"/)
+  })
+
+  test('turnInFlight (queue window before first delta) disables the action too (禁用判据补齐)', () => {
+    const model = modelFromProjection({ projection: regenSeeded })
+    const html = renderToString(
+      <ConversationView conversation={model} onRegenerate={() => {}} turnInFlight />,
+    )
+    expect(html).toMatch(/data-regenerate="true"[^>]*disabled|disabled[^>]*data-regenerate="true"/)
+  })
+
+  test('honest-history copy is asserted on the aria face (SSR 判据 = 标记与 aria 面；tooltip 悬停显形归 pw)', () => {
+    const model = modelFromProjection({ projection: regenSeeded })
+    const html = renderToString(<ConversationView conversation={model} onRegenerate={() => {}} />)
+    // W-USE-2 模式：悬停显隐归 CSS/Tooltip，SSR 判据 = 标记与 aria 面——
+    // 诚实显文入 aria-label（读屏逐字朗读），Tooltip 保悬停视觉同文。
+    expect(html).toMatch(/aria-label="重新生成：历史保留，将追加新回合"/)
+  })
+})
