@@ -414,6 +414,15 @@
 
 /* ── 会话视图 ───────────────────────────────────────────── */
 
+/* S5（0.1.8）：openSession 过渡加载面——三行定高 shimmer 占位（防 CLS）。 */
+.web-code-loading-row {
+  display: flex;
+  align-items: center;
+  min-height: 64px;
+  padding: 0 16px;
+  color: var(--dsw-alias-label-tertiary, #8a8f99);
+}
+
 .web-code-conversation {
   display: flex;
   flex-direction: column;

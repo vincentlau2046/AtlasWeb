@@ -68,11 +68,18 @@ export interface ConversationModel {
   annotationCount: number
   /** F6-PAGE 分页行进进度面（paging-walk 态由视图渲染行进指示）。 */
   paging?: { loaded: number; complete: boolean }
+  /**
+   * S5（0.1.8）：openSession 过渡面在途标记——replay 载荷未落地时 true，
+   * 落地/错误/分页行进即清（W-FC-2 先例：模型内部字段，非 wire 形）。
+   * 视图以此区分「过渡加载」与「真空会话」（二者 status=replay + 零消息
+   * 同形，缺此标记不可分）。
+   */
+  loading?: boolean
 }
 
 /** The empty model. */
 export function emptyConversation(): ConversationModel {
-  return { sessionId: null, status: 'idle', messages: [], annotations: [], annotationCount: 0 }
+  return { sessionId: null, status: 'idle', messages: [], annotations: [], annotationCount: 0, loading: false }
 }
 
 /** Roles the projection schema admits. */

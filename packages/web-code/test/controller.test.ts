@@ -529,3 +529,50 @@ describe('WebCodeController — 会话删除/重命名（W-USE-2 T2）', () => {
     expect(list.rows[1]!.title).toBe('Renamed')
   })
 })
+
+describe('WebCodeController — S5 loading transition face (0.1.8)', () => {
+  type ReplayResult = Awaited<ReturnType<AtlasConnection['replaySession']>>
+
+  test('openSession marks loading until the replay payload lands (mid-flight observable)', async () => {
+    const { connection } = stubConnection()
+    let release!: (value: ReplayResult) => void
+    const gated = new Promise<ReplayResult>(resolve => { release = resolve })
+    const gatedConnection: AtlasConnection = { ...connection, replaySession: () => gated }
+    const controller = new WebCodeController(gatedConnection)
+    const opening = controller.openSession('s1')
+    // 过渡面（openSession placeholder）在途可观测：loading 在场、零消息、
+    // 与真空会话可区分（S5 判据：loading 窗口替代空态）。
+    const during = controller.conversation.getSnapshot()
+    expect(during.loading).toBe(true)
+    expect(during.status).toBe('replay')
+    expect(during.messages).toHaveLength(0)
+    release({
+      projection: {
+        sessionId: 's1', productId: 'atlascode', scopeId: 'main',
+        semantics: 'persisted-effective-conversation',
+        messages: [{ id: 'r1', role: 'user', createdAt: null, blocks: [{ kind: 'text', text: 'replayed s1' }] }],
+        truncated: false,
+      },
+    })
+    await opening
+    const landed = controller.conversation.getSnapshot()
+    expect(landed.loading).toBe(false)
+    expect(landed.status).toBe('live')
+    expect(landed.messages[0]?.blocks[0]).toMatchObject({ kind: 'text', text: 'replayed s1' })
+  })
+
+  test('replay failure clears the loading face (error model lands)', async () => {
+    const { connection } = stubConnection()
+    let reject!: (reason: unknown) => void
+    const gated = new Promise<ReplayResult>((_resolve, rej) => { reject = rej })
+    const gatedConnection: AtlasConnection = { ...connection, replaySession: () => gated }
+    const controller = new WebCodeController(gatedConnection)
+    const opening = controller.openSession('s1')
+    expect(controller.conversation.getSnapshot().loading).toBe(true)
+    reject(new Error('boom'))
+    await opening
+    const model = controller.conversation.getSnapshot()
+    expect(model.status).toBe('error')
+    expect(model.loading).toBe(false)
+  })
+})

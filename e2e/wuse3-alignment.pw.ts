@@ -14,13 +14,17 @@
  *    转录追加新回合（历史保留——既有消息原样在场）。
  * 2. S4 编辑预填（近似形）：hover「编辑」→ Composer 预填 ≡ 原消息 text 块串联
  *    原文；修改后提交内容 = 修改稿；历史保留。
+ * 3. S5 加载过渡面：?session 预开 + replay 请求延迟（page.route）→ 在途
+ *    data-loading 在场、空态缺席；落地后转录行在场、loading 清（与真空会话
+ *    可区分——「加载中」不得误述为「没有消息」）。
  *
  * 报告卫生：令牌只在 runner 内存；不输出宿主绝对路径。
  */
 import { expect, test, type Page } from '@playwright/test'
 import {
-  cleanupInstalled, installTgz, launchInstalledBinExecution,
-  type ExecutionHostHandle, type InstalledApp,
+  cleanupInstalled, createSessionRoot, installTgz, launchInstalledBin,
+  launchInstalledBinExecution, mkdtempSafe,
+  type ExecutionHostHandle, type InstalledApp, type InstalledBinHandle,
 } from './fixtures/installedApp'
 
 let installed: InstalledApp
@@ -109,6 +113,42 @@ test('edit prefill: composer seeds the original text; modified text submits as t
     expect(transcriptText).toContain('wuse3 S4 modified turn text')
     await expect(page.locator('[data-transcript] [data-message-id="m003"]')).toHaveCount(1)
     await expect(page.locator('[data-transcript] [data-message-id="m004"]')).toHaveCount(1)
+  } finally {
+    host.close()
+  }
+})
+
+// ——— S5 加载过渡面（只读宿主；replay 延迟确定性化）———
+
+test('S5: delayed replay shows the loading face in-flight, transcript lands after', async ({ page }) => {
+  test.setTimeout(120_000)
+  // 只读宿主 + 短样本 fixture（fixed four-message opening）。
+  const baseDir = mkdtempSafe('atlasweb-wuse3-s5-')
+  const { mainDir } = createSessionRoot(baseDir)
+  const host: InstalledBinHandle = await launchInstalledBin(installed, mainDir)
+  try {
+    await page.goto(host.redeemUrl)
+    // replay 请求延迟 1.5s：加载窗口确定性在场（无时序竞态）。
+    let replayCount = 0
+    await page.route('**/sessions/*/replay*', async route => {
+      replayCount++
+      await new Promise(resolve => setTimeout(resolve, 1500))
+      await route.continue()
+    })
+    await page.goto(`${host.baseUrl}/?session=short-0001`)
+
+    // 在途：loading 面在场（role=status + data-loading），空态缺席——
+    // 「加载中」不得误述为「会话没有消息」。
+    const loading = page.locator('[data-loading="true"]')
+    await expect(loading).toBeVisible({ timeout: 20_000 })
+    await expect(loading).toHaveAttribute('role', 'status')
+    await expect(page.locator('[data-empty-state]')).toHaveCount(0)
+    await expect(loading.locator('.web-code-loading-row')).toHaveCount(3)
+
+    // 落地：转录行在场、loading 清、replay 恰一次（无重复开会话）。
+    await expect(page.locator('[data-transcript] [data-message-id]')).toHaveCount(4, { timeout: 20_000 })
+    await expect(page.locator('[data-loading="true"]')).toHaveCount(0)
+    expect(replayCount).toBe(1)
   } finally {
     host.close()
   }

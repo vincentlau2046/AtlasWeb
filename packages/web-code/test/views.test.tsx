@@ -7,7 +7,7 @@ import { messagePlainText } from '../src/views/ConversationView.tsx'
 import { ThinkingPanel } from '../src/views/ConversationView.tsx'
 import { Composer } from '../src/views/Composer.tsx'
 import { NavigationColumnView } from '../src/views/NavigationColumnView.tsx'
-import { modelFromProjection, type ConversationModel, type MessageVM } from '../src/projection.ts'
+import { emptyConversation, modelFromProjection, type ConversationModel, type MessageVM } from '../src/projection.ts'
 
 const ROWS = [
   { id: 's1', title: 'Session one', messageCount: 4, updatedAt: '2026-11-20T01:00:00Z' },
@@ -608,5 +608,26 @@ describe('Composer — W-USE-3 T4 prefill', () => {
     const html = renderToString(<Composer {...base} />)
     expect(html).toContain('data-exec-input')
     expect(html).toContain('value=""')
+  })
+})
+
+describe('S5 loading transition face (0.1.8)', () => {
+  test('loading model with zero messages renders three shimmer rows (data-loading), not the empty state', () => {
+    // openSession 过渡形（controller :232）＝ status replay + 零消息 + loading。
+    const model: ConversationModel = { ...emptyConversation(), sessionId: 's1', status: 'replay', loading: true }
+    const html = renderToString(<ConversationView conversation={model} />)
+    expect(html).toContain('data-loading="true"')
+    expect(html).not.toContain('data-empty-state')
+    // 三行占位（TextShimmer active → data-shimmer="true"；decoration 副本走
+    // data-shimmer-text，不在此列）。
+    expect((html.match(/data-shimmer="true"/g) ?? []).length).toBe(3)
+  })
+
+  test('loading absent keeps the empty state (零回归)', () => {
+    // 既有面：loading 缺省（undefined）的空会话照旧 EmptyState。
+    const model = modelFromProjection(null)
+    const html = renderToString(<ConversationView conversation={model} />)
+    expect(html).toContain('data-empty-state')
+    expect(html).not.toContain('data-loading')
   })
 })

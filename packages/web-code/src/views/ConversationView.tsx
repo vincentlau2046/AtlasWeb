@@ -7,7 +7,7 @@
 // data-search-target 标记与稳定 data-message-id 同行绑定。
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { DisclosureRow, IconThinkOutlineRegular, MarkdownText, Pill, Tooltip, writeClipboard } from '@atlasweb/web-primitives'
+import { DisclosureRow, IconThinkOutlineRegular, MarkdownText, Pill, TextShimmer, Tooltip, writeClipboard } from '@atlasweb/web-primitives'
 import type { MarkdownLabels } from '@atlasweb/web-primitives'
 import type { BlockVM, ConversationModel, MessageVM } from '../projection.ts'
 import { writeAnchor, type ReadingAnchor } from '../readingAnchor.ts'
@@ -262,6 +262,23 @@ function EmptyState({ status }: { status: ConversationModel['status'] }) {
 }
 
 /**
+ * S5（0.1.8）：openSession 过渡加载面——replay 在途时替代空态（避免把
+ * 「加载中」误述为「会话没有消息」）。三行 shimmer 占位（定高防 CLS）。
+ * 仅 conversation.loading === true 且零消息时在场；缺省照旧 EmptyState。
+ */
+function LoadingState() {
+  return (
+    <div data-loading='true' role='status' aria-label='会话加载中'>
+      {[0, 1, 2].map(row => (
+        <div key={row} className='web-code-loading-row'>
+          <TextShimmer active>加载中…</TextShimmer>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+/**
  * A3: the anchor for the current reading position — the topmost row whose
  * bottom is still below the container top, plus its SIGNED px gap from the
  * row top to the container top（负值 = 锚行顶在容器顶上方，行跨视口顶；
@@ -459,7 +476,9 @@ export function ConversationView(props: ConversationViewProps) {
           setScrollTop(element.scrollTop)
         }}
       >
-        {total === 0 && <EmptyState status={conversation.status} />}
+        {total === 0 && (conversation.loading === true
+          ? <LoadingState />
+          : <EmptyState status={conversation.status} />)}
         {total > 0 && virtualized && (
           <div
             className='web-code-transcript-list'

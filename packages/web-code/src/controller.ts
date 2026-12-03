@@ -229,7 +229,10 @@ export class WebCodeController {
     this.sessionIdSource.set(sessionId)
     this.targetMessageSource.set(null) // A2：换会话即清定位目标（不跨会话泄露）
     this.republishTitles()
-    this.model.set({ ...emptyConversation(), sessionId, status: 'replay' })
+    // S5：过渡面带 loading 在途标记（replay 载荷落地/错误/分页行进即清——
+    // 后续 model.set 全部以 emptyConversation()（loading:false）为基底构造，
+    // 故此处 true 无需对称清理点）。
+    this.model.set({ ...emptyConversation(), sessionId, status: 'replay', loading: true })
     let replayed: ConversationModel
     try {
       const { projection } = await this.connection.replaySession(sessionId)
