@@ -48,6 +48,11 @@ export interface ConversationViewProps {
    */
   onRegenerate?: (text: string) => void
   /**
+   * W-USE-3 T4（S4）：编辑预填——最后一条 user 消息 text 块串联送装配面
+   * （Composer prefill 代际键控注入）。缺省 = 零钮（handler-optional 同族）。
+   */
+  onEditPrefill?: (text: string) => void
+  /**
    * W-USE-3 T3（S3）：回合在途面（装配面从 exec.queue 供——runningTurnId
    * 在场或队列非空）。streaming turnId（首 delta 起才有）之前的提交窗由本
    * 面补齐禁用判据（在途 = running ∥ queued）。
@@ -141,8 +146,34 @@ interface RegenerateAffordance {
   onRegenerate: (text: string) => void
 }
 
+/** Edit-prefill affordance passed down to the matching message row (or undefined). */
+interface EditAffordance {
+  text: string
+  onEditPrefill: (text: string) => void
+}
+
+/**
+ * W-USE-3 T4（S4 编辑预填，近似形）：编辑动作钮——复制钮同族；tooltip/aria
+ * 双面诚实显文同 S3（真截断无引擎入口——T0-② 定谳，近似形不假装）。
+ */
+function EditButton({ text, onEditPrefill }: { text: string; onEditPrefill: (text: string) => void }) {
+  return (
+    <Tooltip label='历史保留，将追加新回合' side='top' delayMs={200}>
+      <button
+        type='button'
+        className='web-code-copy-btn web-code-edit-btn'
+        data-edit-prefill='true'
+        aria-label='编辑：历史保留，将追加新回合'
+        onClick={() => onEditPrefill(text)}
+      >
+        ✎
+      </button>
+    </Tooltip>
+  )
+}
+
 /** Meta + body content of one message row. */
-function MessageBody({ message, regenerate }: { message: MessageVM; regenerate?: RegenerateAffordance }) {
+function MessageBody({ message, regenerate, edit }: { message: MessageVM; regenerate?: RegenerateAffordance; edit?: EditAffordance }) {
   const copyText = messagePlainText(message)
   return (
     <>
@@ -152,9 +183,10 @@ function MessageBody({ message, regenerate }: { message: MessageVM; regenerate?:
       <div className='web-code-message-body'>
         {message.blocks.map((block, index) => <BlockRow key={index} block={block} />)}
       </div>
-      {/* W-USE-3 T3（S3）：重新生成钮（仅最后一条 user 消息行获此 props）。
-          W-USE-2 T3（S4）：hover/focus-visible 显隐归 CSS；activity-only
-          （原文空）零钮——无内容可复制不冒充可复制面。 */}
+      {/* W-USE-3 T3（S3）/T4（S4）：重新生成/编辑钮（仅最后一条 user 消息行
+          获此 props）。W-USE-2 T3（S4）：hover/focus-visible 显隐归 CSS；
+          activity-only（原文空）零钮——无内容可复制不冒充可复制面。 */}
+      {edit !== undefined && <EditButton text={edit.text} onEditPrefill={edit.onEditPrefill} />}
       {regenerate !== undefined && <RegenerateButton text={regenerate.text} disabled={regenerate.disabled} onRegenerate={regenerate.onRegenerate} />}
       {copyText.length > 0 && <CopyButton text={copyText} />}
     </>
@@ -162,7 +194,7 @@ function MessageBody({ message, regenerate }: { message: MessageVM; regenerate?:
 }
 
 /** One message row (plain-list path). */
-function MessageRow({ message, searchTarget = false, regenerate }: { message: MessageVM; searchTarget?: boolean; regenerate?: RegenerateAffordance }) {
+function MessageRow({ message, searchTarget = false, regenerate, edit }: { message: MessageVM; searchTarget?: boolean; regenerate?: RegenerateAffordance; edit?: EditAffordance }) {
   return (
     <div
       className='web-code-message'
@@ -170,7 +202,7 @@ function MessageRow({ message, searchTarget = false, regenerate }: { message: Me
       data-role={message.role}
       data-search-target={searchTarget || undefined}
     >
-      <MessageBody message={message} regenerate={regenerate} />
+      <MessageBody message={message} regenerate={regenerate} edit={edit} />
     </div>
   )
 }
@@ -281,9 +313,10 @@ export function ConversationView(props: ConversationViewProps) {
   // W-USE-3 T3（S3）：重新生成作用面 = 最后一条 user 消息（尾序扫描）；在途
   // 回合（流式缓冲 turnId 在场）禁用。handler 缺席 = 零钮（只读宿主）。
   const regenerate = props.onRegenerate
+  const editPrefill = props.onEditPrefill
   const turnRunning = streaming?.turnId != null || props.turnInFlight === true
   let lastUserId: string | undefined
-  if (regenerate !== undefined) {
+  if (regenerate !== undefined || editPrefill !== undefined) {
     for (let i = conversation.messages.length - 1; i >= 0; i -= 1) {
       const message = conversation.messages[i]
       if (message?.role === 'user') {
@@ -295,6 +328,11 @@ export function ConversationView(props: ConversationViewProps) {
   const regenerateFor = (message: MessageVM): RegenerateAffordance | undefined => (
     regenerate !== undefined && message.id === lastUserId
       ? { text: messagePlainText(message), disabled: turnRunning, onRegenerate: regenerate }
+      : undefined
+  )
+  const editFor = (message: MessageVM): EditAffordance | undefined => (
+    editPrefill !== undefined && message.id === lastUserId
+      ? { text: messagePlainText(message), onEditPrefill: editPrefill }
       : undefined
   )
   const virtualItems = virtualizer.getVirtualItems()
@@ -442,7 +480,7 @@ export function ConversationView(props: ConversationViewProps) {
                   data-search-target={message.id === props.targetMessageId || undefined}
                   style={{ position: 'absolute', top: 0, left: 0, width: '100%', transform: `translateY(${item.start}px)` }}
                 >
-                  <MessageBody message={message} regenerate={regenerateFor(message)} />
+                  <MessageBody message={message} regenerate={regenerateFor(message)} edit={editFor(message)} />
                 </div>
               )
             })}
@@ -450,7 +488,7 @@ export function ConversationView(props: ConversationViewProps) {
         )}
         {total > 0 && !virtualized && (
           conversation.messages.slice(range.start, range.end).map(message => (
-            <MessageRow key={message.id} message={message} searchTarget={message.id === props.targetMessageId} regenerate={regenerateFor(message)} />
+            <MessageRow key={message.id} message={message} searchTarget={message.id === props.targetMessageId} regenerate={regenerateFor(message)} edit={editFor(message)} />
           ))
         )}
         {/* W-USE-2 T1（S1）：in-flight assistant 行——展示加速缓冲 + 光标。

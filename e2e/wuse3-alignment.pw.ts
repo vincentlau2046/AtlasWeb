@@ -12,6 +12,8 @@
  * 1. S3 重新生成：最后一条 user 消息 hover 动作「重新生成」点按 → 队列 running
  *    新 turnId（运行面在场）；在途时按钮 disabled；完成后队列排空、按钮复启用、
  *    转录追加新回合（历史保留——既有消息原样在场）。
+ * 2. S4 编辑预填（近似形）：hover「编辑」→ Composer 预填 ≡ 原消息 text 块串联
+ *    原文；修改后提交内容 = 修改稿；历史保留。
  *
  * 报告卫生：令牌只在 runner 内存；不输出宿主绝对路径。
  */
@@ -70,6 +72,41 @@ test('regenerate: click queues a new turn; disabled while in-flight; history pre
     // 历史保留：既有消息原样在场（前 4 行 id 不变），转录追加新回合。
     const after = await page.locator('[data-transcript] [data-message-id]').count()
     expect(after).toBeGreaterThan(before)
+    await expect(page.locator('[data-transcript] [data-message-id="m003"]')).toHaveCount(1)
+    await expect(page.locator('[data-transcript] [data-message-id="m004"]')).toHaveCount(1)
+  } finally {
+    host.close()
+  }
+})
+
+// ——— S4 编辑预填（近似形）———
+
+test('edit prefill: composer seeds the original text; modified text submits as the new turn', async ({ page }) => {
+  test.setTimeout(300_000)
+  const host = await launchInstalledBinExecution(installed)
+  try {
+    await openExecutionApp(page, host)
+
+    // 作用面：最后一条 user 消息（short-0001 = m003）恰一编辑钮。
+    const edit = page.locator('[data-edit-prefill]')
+    await expect(edit).toHaveCount(1)
+
+    // 点按 → 预填 ≡ 原消息 text 块串联原文（v1.1 预填源钉；execution host
+    // 种子文案 = installedApp.ts:393「Execution leg message m003: …」）。
+    await edit.click()
+    const input = page.locator('[data-exec-input]')
+    await expect(input).toHaveValue('Execution leg message m003: seeded opening.')
+
+    // 修改稿提交（修改后提交内容 = 修改稿）。
+    await input.fill('wuse3 S4 modified turn text')
+    await page.locator('[data-exec-submit]').click()
+    await expect(page.locator('[data-exec-running]')).toBeVisible({ timeout: 30_000 })
+    await expect(page.locator('[data-exec-queue]')).toHaveCount(0, { timeout: 180_000 })
+
+    // 收敛：修改稿以新 user 回合在转录在场；历史保留（m003/m004 原样）。
+    await expect(page.locator('[data-stream-row]')).toHaveCount(0)
+    const transcriptText = await page.locator('[data-transcript]').textContent() ?? ''
+    expect(transcriptText).toContain('wuse3 S4 modified turn text')
     await expect(page.locator('[data-transcript] [data-message-id="m003"]')).toHaveCount(1)
     await expect(page.locator('[data-transcript] [data-message-id="m004"]')).toHaveCount(1)
   } finally {

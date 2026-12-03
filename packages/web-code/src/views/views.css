@@ -494,9 +494,14 @@
 /* W-USE-3 T3（S3）：重新生成钮——复制钮同族（28×28 hover 显隐），定位左移
  * 一钮位（copy 右锚 8px + 28px + 6px 间距），防同位叠置 copy 拦截 pointer
  * （wuse3 pw 腿实证：同位 → copy 在上层 intercepts pointer events）。
+ * W-USE-3 T4（S4）：编辑钮再左移一钮位（right: 76px）。
  * 运行中禁用形：§2 降透明 0.38 + cursor 变化。 */
 .web-code-regen-btn {
   right: 42px;
+}
+
+.web-code-edit-btn {
+  right: 76px;
 }
 
 .web-code-message:hover .web-code-regen-btn,

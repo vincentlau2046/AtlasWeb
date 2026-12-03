@@ -356,6 +356,9 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
     const target = standard.useTargetMessage(snapshot => snapshot)
     const exec = standard.useExecution !== undefined ? standard.useExecution(snapshot => snapshot) : null
     const wsSelected = standard.useWorkspaceSelection !== undefined ? standard.useWorkspaceSelection(snapshot => snapshot) : null
+    // W-USE-3 T4（S4）：编辑预填代际态（编辑钮 → 代际递增 → Composer 输入
+    // 覆写 + 聚焦；同代际重渲染不覆写用户编辑）。
+    const [editPrefill, setEditPrefill] = useState<{ text: string; generation: number } | null>(null)
     // 目标与会话绑定：只把属于当前会话的定位锚传给视图（不跨会话泄露）。
     const bound = target !== null && target.sessionId === conversation.sessionId
     // A3 锚缺席明示：恢复目标（绑定了消息）在已加载消息中不存在 → 提示
@@ -390,6 +393,9 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
           onRegenerate={execution !== null && exec !== null
             ? (text: string) => { void execution!.submit(text).catch(() => {}) }
             : undefined}
+          onEditPrefill={execution !== null && exec !== null
+            ? (text: string) => { setEditPrefill(current => ({ text, generation: (current?.generation ?? 0) + 1 })) }
+            : undefined}
           turnInFlight={exec !== null && (exec.queue.runningTurnId !== null || exec.queue.queuedTurnIds.length > 0) || undefined}
         />
         {execution !== null && exec !== null && (
@@ -399,6 +405,7 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
             pendingApprovals={exec.pendingApprovals}
             settledApprovals={exec.settledApprovals}
             commandError={exec.error}
+            prefill={editPrefill ?? undefined}
             // submit 拒绝透传给 Composer（保输入 + status.error 明示面）；
             // 其余命令错误面由 status.error 承载，此处防 unhandled rejection。
             // W-FC-5 注记：submit 实返 Promise<{submitId}>，Composer 契约面

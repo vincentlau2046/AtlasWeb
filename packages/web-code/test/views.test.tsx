@@ -5,6 +5,7 @@ import { renderToString } from 'react-dom/server'
 import { ConversationView } from '../src/views/ConversationView.tsx'
 import { messagePlainText } from '../src/views/ConversationView.tsx'
 import { ThinkingPanel } from '../src/views/ConversationView.tsx'
+import { Composer } from '../src/views/Composer.tsx'
 import { NavigationColumnView } from '../src/views/NavigationColumnView.tsx'
 import { modelFromProjection, type ConversationModel, type MessageVM } from '../src/projection.ts'
 
@@ -543,5 +544,69 @@ describe('ConversationView — W-USE-3 T3 重新生成', () => {
     // W-USE-2 模式：悬停显隐归 CSS/Tooltip，SSR 判据 = 标记与 aria 面——
     // 诚实显文入 aria-label（读屏逐字朗读），Tooltip 保悬停视觉同文。
     expect(html).toMatch(/aria-label="重新生成：历史保留，将追加新回合"/)
+  })
+})
+
+// —— W-USE-3 T4（S4 编辑预填，近似形）：最后一条 user 消息 hover「编辑」→
+// 预填 Composer（≡ 原文可改）→ 提交为新回合（真截断无引擎入口——T0-② 定谳，
+// 近似形 + 「历史保留，将追加新回合」显文同 S3）。预填源钉（v1.1）= 最后一条
+// user 消息 text 块串联（messagePlainText 既有 '\n\n' 连接形，thinking/
+// activity/annotation 不入）。handler 缺席 = 零钮；Composer prefill = 代际
+// 键控（generation 变更才覆写，防后续重渲染抹用户编辑）。
+describe('ConversationView — W-USE-3 T4 编辑预填', () => {
+  const editSeeded = {
+    sessionId: 's1', productId: 'atlascode', scopeId: 'main',
+    semantics: 'persisted-effective-conversation',
+    messages: [
+      { id: 'm1', role: 'user', createdAt: '2026-11-20T00:00:00Z', blocks: [{ kind: 'text', text: '第一问' }] },
+      { id: 'm2', role: 'assistant', createdAt: '2026-11-20T00:01:00Z', blocks: [{ kind: 'text', text: '第一答' }] },
+      { id: 'm3', role: 'user', createdAt: '2026-11-20T00:02:00Z', blocks: [{ kind: 'text', text: '第二问' }] },
+      { id: 'm4', role: 'assistant', createdAt: '2026-11-20T00:03:00Z', blocks: [{ kind: 'text', text: '第二答' }] },
+    ],
+    truncated: false,
+  }
+
+  test('edit action renders on the LAST user message only (与重新生成同排动作族)', () => {
+    const model = modelFromProjection({ projection: editSeeded })
+    const html = renderToString(<ConversationView conversation={model} onEditPrefill={() => {}} />)
+    expect(html).toContain('data-edit-prefill="true"')
+    const m1Row = html.slice(html.indexOf('data-message-id="m1"'), html.indexOf('data-message-id="m2"'))
+    const m3Row = html.slice(html.indexOf('data-message-id="m3"'), html.indexOf('data-message-id="m4"'))
+    expect(m3Row).toContain('data-edit-prefill="true"')
+    expect(m1Row).not.toContain('data-edit-prefill')
+  })
+
+  test('handler absent renders zero edit buttons (只读宿主零回归)', () => {
+    const model = modelFromProjection({ projection: editSeeded })
+    const html = renderToString(<ConversationView conversation={model} />)
+    expect(html).not.toContain('data-edit-prefill')
+  })
+
+  test('honest-history copy on the aria face (同 S3 显文，SSR 判据 = aria 面)', () => {
+    const model = modelFromProjection({ projection: editSeeded })
+    const html = renderToString(<ConversationView conversation={model} onEditPrefill={() => {}} />)
+    expect(html).toMatch(/aria-label="编辑：历史保留，将追加新回合"/)
+  })
+})
+
+// —— W-USE-3 T4：Composer prefill 代际键控（SSR 面值形；「代际变更才覆写、
+// 用户编辑不被无关重渲染抹除」为运行时行为，pw 腿承载端到端）。 
+describe('Composer — W-USE-3 T4 prefill', () => {
+  const base = {
+    phase: 'ready' as const,
+    queue: { runningTurnId: null, queuedTurnIds: [] as string[] },
+    pendingApprovals: [], settledApprovals: [],
+    onSubmit: () => {}, onCancel: () => {}, onRemove: () => {}, onDecide: () => {},
+  }
+
+  test('prefill prop seeds the input value (预填 ≡ 原文)', () => {
+    const html = renderToString(<Composer {...base} prefill={{ text: '原始文本：求解 abc', generation: 1 }} />)
+    expect(html).toContain('value="原始文本：求解 abc"')
+  })
+
+  test('no prefill renders an empty input (零回归)', () => {
+    const html = renderToString(<Composer {...base} />)
+    expect(html).toContain('data-exec-input')
+    expect(html).toContain('value=""')
   })
 })
