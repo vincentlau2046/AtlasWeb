@@ -21,9 +21,16 @@ const scriptPath = join(repoRoot, 'scripts', 'build-npm-package.ts')
 const outDir = mkdtempSync(join(tmpdir(), 'atlasweb-pkg-test-'))
 const stagingDir = join(outDir, 'npm-package')
 const atlasworkStaging = join(outDir, 'npm-package-atlaswork')
-const tarballPath = join(outDir, 'atlasharness-atlasweb-0.1.7.tgz')
-const atlasworkTarball = join(outDir, 'atlaswork-atlasweb-0.1.7.tgz')
 const buildDir = join(repoRoot, 'build')
+
+// 版本单一事实源（F4 2026-12-03 根修裁定）：本文件曾全文件硬编码版本字面量
+// （0.1.7），bump 0.1.8 未同步 → gate 全仓 4 真红（W-USE-2 复核阻发同族）。
+// 此后版本面全派生自 root package.json——bump 不再可能漏同步本文件；跨面
+// 一致性断言（root = apps = manifest.version = tarball 名内嵌）保契约本质。
+const VERSION = (JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8')) as { version: string }).version
+const pkgTarball = (scope: string): string => `${scope}-atlasweb-${VERSION}.tgz`
+const tarballPath = join(outDir, pkgTarball('atlasharness'))
+const atlasworkTarball = join(outDir, pkgTarball('atlaswork'))
 
 afterAll(() => { rmSync(outDir, { recursive: true, force: true }) })
 
@@ -39,17 +46,17 @@ const hostPin = (JSON.parse(readFileSync(join(repoRoot, 'packages/web-host/packa
 /** 实际构建输入的载体 runtime JS（exports 解析面 = bundle 实际打进的面）。 */
 const carrierRuntimePath = join(repoRoot, 'node_modules', '@atlaswork', 'atlascode', 'dist', 'web-session-runtime', 'index.js')
 
-describe('@atlasharness/atlasweb 0.1.7 publish staging (A1 self-contained)', () => {
-  test('staging script exists and version contract holds (root = apps = 0.1.7)', () => {
+describe(`@atlasharness/atlasweb ${VERSION} publish staging (A1 self-contained)`, () => {
+  test('staging script exists and version contract holds (root = apps = derived VERSION)', () => {
     expect(existsSync(scriptPath)).toBe(true)
     const root = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8')) as { version: string }
     const app = JSON.parse(readFileSync(join(repoRoot, 'apps/atlasweb/package.json'), 'utf8')) as { version: string }
-    expect(root.version).toBe('0.1.7')
+    expect(root.version).toBe(VERSION)
     expect(app.version).toBe(root.version)
   })
 
   test('staged manifest: scoped name, bin entry, files = dist+server+README, no runtime deps, carrier provenance', async () => {
-    const canary = buildTarballCanary('atlasharness-atlasweb-0.1.7.tgz')
+    const canary = buildTarballCanary(pkgTarball('atlasharness'))
     const proc = Bun.spawn(['bun', 'run', scriptPath, '--out', outDir], { cwd: repoRoot, stdout: 'pipe', stderr: 'pipe' })
     const stderr = await new Response(proc.stderr).text()
     const exitCode = await proc.exited
@@ -57,11 +64,11 @@ describe('@atlasharness/atlasweb 0.1.7 publish staging (A1 self-contained)', () 
     expect(stderr.toLowerCase()).not.toContain('error')
     expect(exitCode).toBe(0)
     // 漂移源 guard：测试重建零写 build/ 发布名件（mtime 不动 / 缺席仍缺席）。
-    expect(buildTarballCanary('atlasharness-atlasweb-0.1.7.tgz')).toBe(canary)
+    expect(buildTarballCanary(pkgTarball('atlasharness'))).toBe(canary)
 
     const manifest = JSON.parse(readFileSync(join(stagingDir, 'package.json'), 'utf8')) as Record<string, unknown>
     expect(manifest.name).toBe('@atlasharness/atlasweb')
-    expect(manifest.version).toBe('0.1.7')
+    expect(manifest.version).toBe(VERSION)
     expect(manifest.private).toBeUndefined()
     expect(manifest.files).toEqual(['dist', 'server', 'README.md'])
     expect(manifest.license).toBe('MIT')
@@ -121,7 +128,7 @@ describe('@atlasharness/atlasweb 0.1.7 publish staging (A1 self-contained)', () 
   test('--name form: second-org staging (@atlaswork/atlasweb) with own tarball+integrity, same carrier provenance', async () => {
     // 双组织发布（version-contract.md）：同版本同内容第二 scope；
     // A1：镜像与主面同载体溯源同值（同 staging 产物派生）。
-    const canary = buildTarballCanary('atlaswork-atlasweb-0.1.7.tgz')
+    const canary = buildTarballCanary(pkgTarball('atlaswork'))
     const proc = Bun.spawn(['bun', 'run', scriptPath, '--name', '@atlaswork/atlasweb', '--out', outDir], {
       cwd: repoRoot, stdout: 'pipe', stderr: 'pipe',
     })
@@ -129,12 +136,12 @@ describe('@atlasharness/atlasweb 0.1.7 publish staging (A1 self-contained)', () 
     const exitCode = await proc.exited
     expect(stderr.toLowerCase()).not.toContain('error')
     expect(exitCode).toBe(0)
-    expect(buildTarballCanary('atlaswork-atlasweb-0.1.7.tgz')).toBe(canary)
+    expect(buildTarballCanary(pkgTarball('atlaswork'))).toBe(canary)
     const manifest = JSON.parse(
       readFileSync(join(atlasworkStaging, 'package.json'), 'utf8'),
     ) as Record<string, unknown>
     expect(manifest.name).toBe('@atlaswork/atlasweb')
-    expect(manifest.version).toBe('0.1.7')
+    expect(manifest.version).toBe(VERSION)
     expect(manifest.bin).toEqual({ atlasweb: 'server/atlasweb.js' })
     const carrier = manifest.atlaswebCarrier as { version: string; runtimeSha256: string }
     const mainManifest = JSON.parse(readFileSync(join(stagingDir, 'package.json'), 'utf8')) as {
@@ -145,7 +152,7 @@ describe('@atlasharness/atlasweb 0.1.7 publish staging (A1 self-contained)', () 
     const integrity = JSON.parse(
       readFileSync(join(atlasworkStaging, 'pack-integrity.json'), 'utf8'),
     ) as { tarball: string; sha256: string }
-    expect(integrity.tarball).toBe('atlaswork-atlasweb-0.1.7.tgz')
+    expect(integrity.tarball).toBe(pkgTarball('atlaswork'))
     expect(integrity.sha256).toMatch(/^[0-9a-f]{64}$/)
     expect(existsSync(atlasworkTarball)).toBe(true)
   }, { timeout: 180_000 }) // 测试预算 = staging 内建 vite build 真时延（同 :78 形；bun 默认 5s 会先杀测试体——F4 复核阻发项）
