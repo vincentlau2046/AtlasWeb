@@ -7,16 +7,17 @@
 
 1. **thinking 现状**：upstream 只提 text delta（`upstream.ts:185` `streamJsonTextDelta(line)` 单型）；projection BlockVM 三型 text/activity/annotation（`projection.ts:10-27`），**thinking 块走 `:87`「skipped unknown block kind」注记回退**——转录里已有的思考内容目前被当未知块丢弃显示。
 2. **引擎能力未探（两针，T0 实施侧定）**：① stream-json 是否发射 thinking delta（live 直播面前提）；② 引擎 CLI 有无 fork/截断入口（真编辑重发前提）。AtlasCode 引擎 transcript 确存 thinking 块（content type 'thinking'），**网关 reasoning_content 有发射方差（W-PRT-1 定谳）——判据禁 assert thinking 在场/缺席**。
-3. **既有面**：DisclosureRow/FoldToggle/TextShimmer primitives 在；ConversationView EmptyState 在（:88-94）；turn 重发命令面 = 既有 POST turn 通道（Composer onSubmit 同路）；W-USE-2 的 pw 七腿与 installed runner 全在（回归底座）。
+3. **既有面**：DisclosureRow/FoldToggle/TextShimmer primitives 在；ConversationView EmptyState 在（**实址 :154，v1.1 勘正——:88-94 系 W-USE-2 落码前基线，实施以 grep 实址为准**）；turn 重发命令面 = 既有 POST turn 通道（Composer onSubmit 同路）；W-USE-2 的 pw 七腿与 installed runner 全在（回归底座）。
+4. **引擎 thinking 块实形（v1.1 直证钉）**：`ThinkingBlock = { type: 'thinking'; thinking: string; signature: string }`（AtlasCode `src/kernel/types/message.ts:31` 逐字）——**源字段名 `thinking` 非 `text`，且带验签 `signature`**；单型无 redacted_thinking 子型（未来引擎加子型时 unknown-kind 回退自然兜底）。
 
 ## §1 规格设计（验收判据）
 
 | # | 能力 | 规格 | 验收判据 |
 |---|---|---|---|
-| S1 | 思考过程面板（replay 权威面，**必达**） | transcript `thinking` 块 → 折叠面板（DisclosureRow 形，默认收起，标签「思考过程」），内容逐字保真 | pw：含 thinking 块的会话渲染 panel 且默认收起、展开后文本 ≡ 转录原文；**无 thinking 会话零 panel**（方差容判据：禁 assert 在场） |
+| S1 | 思考过程面板（replay 权威面，**必达**） | transcript `thinking` 块 → 折叠面板（DisclosureRow 形，默认收起，标签「思考过程」），内容逐字保真 | pw：含 thinking 块的会话渲染 panel 且默认收起、展开后文本 ≡ 转录原文；**无 thinking 会话零 panel**（方差容判据：禁 assert 在场）。**判据种子钉（v1.1）**：正负腿种子均 = **合成 fixture 直写转录**（b12/installedApp fixture 先例形，custom-title+parentUuid 链同机制），**禁网关实跑产出做种子**——reasoning_content 发射方差（W-PRT-1）禁经种子渗入 replay 判据 |
 | S2 | 思考直播（live 面，**能力门控**） | T0 探针有 thinking delta → live 面板随流追加（同 S1 组件）；无 → 回合完成后随 follow 投影出现 | pw：T0 有则直播腿（追加单调），T0 无则记 N/A 并以 S1 完成后出现腿代 |
-| S3 | 重新生成 | 最后一条 user 消息 hover 动作「重新生成」→ 同文新回合提交（不截断历史）；回合运行中禁用 | pw：点按 → 队列 running 新 turnId；在途时按钮 disabled |
-| S4 | 编辑重发（近似形） | 最后一条 user 消息 hover 动作「编辑」→ 预填 Composer（≡ 原文可改）→ 提交为新回合；**真截断语义挂 T0-② 结论**（有 fork 入口 → 同波补真形；无 → 登记候选不阻塞） | pw：预填文本 ≡ 原消息原文；修改后提交内容 = 修改稿 |
+| S3 | 重新生成 | 最后一条 user 消息 hover 动作「重新生成」→ 同文新回合提交（不截断历史）；回合运行中禁用；**tooltip/footnote 显文「历史保留，将追加新回合」（v1.1，防「替换上次回答」误导）** | pw：点按 → 队列 running 新 turnId；在途时按钮 disabled |
+| S4 | 编辑重发（近似形） | 最后一条 user 消息 hover 动作「编辑」→ 预填 Composer（≡ 原文可改）→ 提交为新回合；**真截断语义挂 T0-② 结论**（有 fork 入口 → 同波补真形；无 → 登记候选不阻塞）；**预填源钉（v1.1）= 最后一条 user 消息 text 块串联**（非 thinking/activity/annotation 块）+ 同 S3 显文「历史保留，将追加新回合」 | pw：预填文本 ≡ 原消息 text 块串联原文；修改后提交内容 = 修改稿 |
 | S5 | 空态/加载态 | 切会话加载中 shimmer（TextShimmer）；EmptyState 保持 | pw：切会话过渡期 data-loading 在场 |
 | S6 | 回归底座 | W-USE-2 七腿 + first-wave 33 腿全绿维持 | pw 全量零回归 |
 
@@ -28,7 +29,7 @@
 
 ## §3 方案（自决）
 
-1. **S1 挂 replay 权威面优先**——转录是权威（任何会话任何时刻可得），live 直播是加速（方差容忍）。projection 增 `ThinkingBlockVM { kind:'thinking', text }`，`:87` unknown-kind 回退保留（覆盖面自然收窄）。
+1. **S1 挂 replay 权威面优先**——转录是权威（任何会话任何时刻可得），live 直播是加速（方差容忍）。projection 增 `ThinkingBlockVM { kind:'thinking', text }`，**映射钉（v1.1）：① `VM.text = block.thinking`（源字段名 `thinking`，message.ts:31）② `signature` 不入任何渲染/复制/预填面**（引擎验签 token 非用户内容——S4 复制/预填等复用面同禁）③ thinking 空串/缺字段 → **fail-closed 走既有 annotation 回退（禁空 panel）**。`:87` unknown-kind 回退保留（覆盖面自然收窄）。
 2. **S2 能力门控**：T0-① 有 → `turn.thinking` 事件镜像 turn.delta 形（controller 缓冲按 turnId 键、completed 权威替换——W-USE-2 撕裂三腿同形复制）；无 → N/A 记账。**判据全程方差容**。
 3. **S3 = 重发新回合**——引擎无 fork 前唯一诚实语义；复用既有 POST turn 命令面零新协议。
 4. **S4 近似形**——prefill 交付即用价值；真截断不假装（T0-② 有入口才补真形，无则登记 0.1.9+ 候选）。
@@ -36,8 +37,8 @@
 
 ## §4 实施计划（TDD）
 
-- **T0 引擎能力双探针**：seeded 沙箱隔离跑（样本 cwd 无点前缀）——①stream-json thinking delta 有无（含 glm-5 剖面， reasoning_content 方差三跑采样）②引擎 `--help`/parse 面 fork·截断入口有无。**产出书面结论附录**，S2/S4 真形据此定线。
-- **T1 thinking 面板（S1）**：先红——projection 测（thinking 块→ThinkingBlockVM / 非法块仍走回退）+ pw（panel 默认收起/展开逐字/无 thinking 零 panel）。文件：`projection.ts`、`ConversationView.tsx`（BlockRow 增 thinking 分支）、`views.css`。
+- **T0 引擎能力双探针**：seeded 沙箱隔离跑（样本 cwd 无点前缀）——①stream-json thinking delta 有无（含 glm-5 剖面， reasoning_content 方差三跑采样）②引擎 `--help`/parse 面 fork·截断入口有无。**产出书面结论附录，①按两级定性（v1.1）：schema 级**（引擎 stream-json 事件型是否含 thinking delta——upstream parser/引擎 schema 静态可证，稳定）**∧ 剖面级**（本网关是否发射——三跑采样）；S2 门控判据按两级出（如「schema 支持 ∧ 本剖面未发射 → S2 记方差 N/A 而非永久无」）——**防另一网关接入后直播面被错误永久关闭**。S2/S4 真形据此定线。
+- **T1 thinking 面板（S1）**：先红——projection 测（thinking 块→ThinkingBlockVM〔VM.text=block.thinking、signature 零外泄断言〕/ 空串·缺字段 fail-closed 回退 / 非法块仍走回退）+ pw（种子=合成 fixture 直写转录：panel 默认收起/展开逐字/无 thinking 零 panel/**展开长 thinking → 行高收敛 + tail-pin 不跳**〔ride W-USE-1 A2 可变高测量链，v1.1 注记 2〕）。文件：`projection.ts`、`ConversationView.tsx`（BlockRow 增 thinking 分支）、`views.css`。
 - **T2 思考直播（S2，条件）**：upstream parser 增 thinking delta 型 + controller 缓冲 + 面板直播；撕裂三腿（新回合重置/重连重置/迟到丢弃）随形复制。
 - **T3 重新生成（S3）**：hover 动作 + 在途禁用 + pw 腿。
 - **T4 编辑预填（S4）**：prefill 逻辑 + pw 腿；T0-② 有入口则真截断形另评。
@@ -53,7 +54,12 @@
 | 3 | S4 prefill 近似形先行 | 即用价值；真形挂能力探针不假装 |
 | 4 | unknown-kind 回退保留 | 既有容错面不收窄 |
 | 5 | 报裁项 | 无（授权在案） |
+| 6（v1.1） | 判据种子 = 合成 fixture 直写转录，禁网关实跑产出 | Atlas-reveiw 建议 1——reasoning_content 方差禁经种子渗入 replay 判据 |
+| 7（v1.1） | signature 隔离（渲染/复制/预填全禁）+ 空串 fail-closed 回退 | Atlas-reveiw 建议 2——验签 token 非用户内容（message.ts:31 直证） |
+| 8（v1.1） | T0-① 两级定性（schema ∧ 剖面） | Atlas-reveiw 建议 3——防换网关后直播面被错误永久关闭 |
+| 9（v1.1） | S3/S4 显文「历史保留，追加新回合」+ 预填源钉 text 块串联 | Atlas-reveiw 建议 4——语义诚实文案 |
 
 ## §6 变更记录
 
 - 2026-12-03 v1 出稿（F4）→ atlasweb-main 开工 + Atlas-reveiw 并行审计。
+- 2026-12-03 v1.1：Atlas-reveiw 审计折入（**方向 PASS 零必改**）——建议 1 判据种子合成 fixture 钉 + 建议 2 字段映射钉（`thinking` 非 `text` + signature 隔离 + fail-closed 回退）+ 建议 3 T0 两级定性 + 建议 4 语义显文/预填源钉 + 注记 1 EmptyState 实址 :154 勘正 + 注记 2 展开态×虚拟化红腿（行高收敛 + tail-pin 不跳）。
