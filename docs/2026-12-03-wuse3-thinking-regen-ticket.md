@@ -63,3 +63,34 @@
 
 - 2026-12-03 v1 出稿（F4）→ atlasweb-main 开工 + Atlas-reveiw 并行审计。
 - 2026-12-03 v1.1：Atlas-reveiw 审计折入（**方向 PASS 零必改**）——建议 1 判据种子合成 fixture 钉 + 建议 2 字段映射钉（`thinking` 非 `text` + signature 隔离 + fail-closed 回退）+ 建议 3 T0 两级定性 + 建议 4 语义显文/预填源钉 + 注记 1 EmptyState 实址 :154 勘正 + 注记 2 展开态×虚拟化红腿（行高收敛 + tail-pin 不跳）。
+
+## §7 T0 探针结论（实施侧附录，atlasweb-main 2026-12-03）
+
+探针环境：seeded 沙箱（mktemp 无点前缀 cwd + cfg 副本 settings/.credentials + 最小剖面
+mcpServers={}）；引擎 = 全局 atlas 0.1.140（live 同源）；样本 cwd 无点前缀。
+
+### T0-① stream-json thinking 能力（两级定性）
+
+| 级 | 结论 | 证据 |
+|---|---|---|
+| schema 级 | **支持** | 完整回合 assistant 消息 content 实测含 `{type:'thinking', thinking:<4897 字>, signature:<11 字>}` 块（2/2 完成跑均含；字段名 `thinking` ≡ message.ts:31 钉） |
+| 剖面级（发射形） | **终态整块，非逐 delta** | 72.7s 回合 → assistant + result 两行于回合末 9ms 内齐发（逐行时间戳实测）；引擎无逐字思考增量事件 |
+| 发射方差（W-PRT-1 同族） | 4 跑采样 2 完成 / 2 停滞 | 停滞形 = 150s 零输出（网关停滞，环境面非 schema 面；完成跑 thinking 全在场） |
+
+**S2 定线**：引擎无逐字思考事件流 → live 逐字追加无支撑 → 按工单「无 → 回合完成后随
+follow 投影出现」；S2 判据 = S1 完成后出现腿（能力门控记账，方差容禁 assert 在场）。
+**换网关防误关**：本结论钉的是剖面级发射形；schema 级支持恒在——若后续网关出逐 delta
+思考事件，S2 直播面可按 §3.2 形补真（controller 缓冲已按 turnId 键预留）。
+
+**探针工程注记**：`--approval-channel stream-json` × stdin EOF（</dev/null）= 必现零输出
+悬挂（host spawn 形 stdin 管常开无恙）；间歇网关停滞同形（零行）——直接 CLI 探针须
+timeout 包裹 + 逐跑 stderr 留档。
+
+### T0-② fork/截断入口
+
+- `--fork-session`（配合 --resume/--continue）：resume 时换新 session id——**session 级
+  分叉，非历史内截断**。
+- 全 help 面：--resume / --continue / --from-pr / --no-session-persistence / -n name；
+  **零 truncate/rewind/compact 历史截断入口**。
+- **S4 定线**：真截断语义无引擎入口 → 本波落近似形（prefill ≡ 原文 + 同文新回合，
+  「历史保留，将追加新回合」显文）；真形登记 0.1.9+ 候选（§3.4 预案一致，不阻塞）。
