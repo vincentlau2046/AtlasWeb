@@ -456,20 +456,29 @@ test('stream first segment within 500ms of first delta; completed text exactly o
       await expect(page.locator('[data-stream-cursor]')).toBeVisible()
 
       // completed：权威替换恰一次——流式行清零、assistant 回复「PONG」精确
-      // 文本恰一次、队列排空。
+      // 文本恰一次（转录域）、队列排空。
       //
-      // 构造分析（F4 2026-12-03 终判裁定修形，0.1.8 gate r3 实证引出）：
-      // 旧形 split('PONG') 全转录计数含 user 提示词自身——PONG_PROMPT 自含
-      // "PONG" 且 user 回合恒渲染转录面（S4 腿同文件同断言面实证）→ 计数
-      // 按构造 = 1(user) + 1(assistant 精确遵命时)；腿只能在模型 casing 未
-      // 精确遵命时假绿（r1/r2 绿 / r3 红 = 模型方差，非制品非网关）。
-      // 修形 = getByText exact 精确匹配（元素全文本恰 'PONG'）：user 整句
-      // 提示词天然排除；assistant 精确遵命 → 1；未遵命 → 0（真红——本腿
-      // fixture 前提本系遵命）；completed 文本重复应用 → ≥2（腿本义红）。
+      // 构造分析（F4 2026-12-03 终判裁定修形 + 分割探针二次修形）：
+      // ① 旧形 split('PONG') 全转录计数含 user 提示词自身——PONG_PROMPT 自含
+      //   "PONG" 且 user 回合恒渲染转录面 → 计数按构造，腿只能在模型 casing
+      //   未遵命时假绿（r1/r2 绿 / r3 红 = 模型方差，非制品非网关）。
+      // ② F4 裁定形 page.getByText exact：探针实证两缺陷——(a) 零容差即时
+      //   计数竞不过权威替换应用时延（排空后 ~0-0.5s 落地，healthy 2/2 实测
+      //   52ms/416ms；红窗 4/4 = 计数恒先于替换）→ Received 0 形红；
+      //   (b) page-wide 域混入 deliverables 推导卡（DeliverablesCard 逐字
+      //   回显最后 assistant 文本）→ 收敛后健康态 = 2（markdown p + 卡面），
+      //   `===1` 与任何真实态不符。载体/host/web-code 链经 wire 级探针全链
+      //   无罪（replacement 帧达 + replay API 达 + reload 达 + thinking 在场
+      //   渲染健康 + console 零错）。
+      // ③ 本形 = 转录 assistant 行域 + exact + 收敛等待（toHaveCount 轮询
+      //   15s 窗）：user 整句排除、卡面按构造排除、重复应用 → ≥2 红、
+      //   掉段 → 0 红、替换时延 → 窗内收敛绿。
       await expect(page.locator('[data-exec-queue]')).toHaveCount(0, { timeout: 90_000 })
       await expect(page.locator('[data-stream-row]')).toHaveCount(0)
-      const pongs = await page.getByText('PONG', { exact: true }).count()
-      expect(pongs, 'assistant PONG must appear exactly once (no duplicate, no dropped segment)').toBe(1)
+      await expect(
+        page.locator('[data-transcript] [data-role="assistant"]').getByText('PONG', { exact: true }),
+        'assistant PONG exactly once in transcript rows (convergence-wait; derived deliverables card excluded by scoping)',
+      ).toHaveCount(1, { timeout: 15_000 })
     } finally {
       sse.close()
     }
