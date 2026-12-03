@@ -7,7 +7,7 @@
 // data-search-target 标记与稳定 data-message-id 同行绑定。
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { MarkdownText, Pill, Tooltip, writeClipboard } from '@atlasweb/web-primitives'
+import { DisclosureRow, IconThinkOutlineRegular, MarkdownText, Pill, Tooltip, writeClipboard } from '@atlasweb/web-primitives'
 import type { MarkdownLabels } from '@atlasweb/web-primitives'
 import type { BlockVM, ConversationModel, MessageVM } from '../projection.ts'
 import { writeAnchor, type ReadingAnchor } from '../readingAnchor.ts'
@@ -132,6 +132,31 @@ function MessageRow({ message, searchTarget = false }: { message: MessageVM; sea
   )
 }
 
+/**
+ * W-USE-3 T1（S1 thinking-ready，工单 §2）：思考过程折叠面板——DisclosureRow
+ * 形、默认收起、展开区逐字文本。thinking-ready 休眠面：carrier（≤0.1.140）
+ * 不发 kind:'thinking' 投影块，缝位（AtlasCode 0.1.141 跨仓工单，映射钉
+ * carrier 落）落地即点亮。defaultOpen = 受控默认形（live 完成面/测试驱动用，
+ * replay 挂载恒缺省 = 默认收起）。
+ */
+export function ThinkingPanel({ text, defaultOpen = false }: { text: string; defaultOpen?: boolean }) {
+  const [open, setOpen] = useState(defaultOpen)
+  return (
+    <div className='web-code-thinking' data-thinking-panel>
+      <DisclosureRow
+        icon={<IconThinkOutlineRegular />}
+        title='思考过程'
+        open={open}
+        expandable
+        expandOnRowClick
+        onToggle={() => setOpen(previous => !previous)}
+      >
+        <div className='web-code-thinking-body' role='region' aria-label='思考过程'>{text}</div>
+      </DisclosureRow>
+    </div>
+  )
+}
+
 /** One block row inside a message. */
 function BlockRow({ block }: { block: BlockVM }) {
   if (block.kind === 'text') return <div className='web-code-text'><MarkdownText text={block.text} labels={MARKDOWN_LABELS} /></div>
@@ -143,6 +168,8 @@ function BlockRow({ block }: { block: BlockVM }) {
       </div>
     )
   }
+  // W-USE-3 T1：thinking 分支在 annotation 回退前（回退覆盖面收窄仅限 thinking）。
+  if (block.kind === 'thinking') return <ThinkingPanel text={block.text} />
   return (
     <div className='web-code-annotation' data-annotation role='note'>
       {block.reason}

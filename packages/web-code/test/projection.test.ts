@@ -246,3 +246,61 @@ describe('projection adapter — F6-PAGE paging merge', () => {
     expect(base).toEqual(frozen)
   })
 })
+
+// W-USE-3 T1（S1 thinking-ready 面，工单 v1.1 §3.1 映射钉）：thinking 块
+// thinking-ready 消费——缝位勘定（2026-12-03 三重实证，已报 F4）：engine 块实形
+// {type:'thinking', thinking, signature}（message.ts:31）在 carrier projectBlocks
+// 被全版本丢弃（0.1.131–0.1.140 同弃；wire BlockSchema 零第三块型）——S1 pw 验收
+// 腿等 carrier 投影分支落地。本组腿 = web-code 侧 thinking-ready 义务（任何缝位
+// 下都需要）：投影形 {kind:'thinking', text} → ThinkingBlockVM。字段映射钉落位
+// 分工：VM.text 源 = 引擎块 thinking 字段，该映射在 carrier projectBlocks（上游
+// 义务，发 {kind:'thinking', text: rec.thinking}）；signature 隔离 = carrier
+// 义务（投影块零 signature），web-code VM 构造仅窄拷 kind/text（双钉自证）。
+describe('projection adapter — thinking blocks (W-USE-3 T1 thinking-ready)', () => {
+  const thinkingProjection = (blocks: unknown[]) => modelFromProjection({
+    projection: seededProjection({
+      messages: [{ id: 'm1', role: 'assistant', createdAt: null, blocks }],
+    }),
+  })
+
+  test('thinking block narrows to ThinkingBlockVM with verbatim text (逐字保真)', () => {
+    const model = thinkingProjection([
+      { kind: 'thinking', text: '第一步先枚举 a 的取值范围……三位数各位阶乘和恒小于 3×6=18，故 abc≤18……' },
+      { kind: 'text', text: '满足条件的三位数是 145 与 405。' },
+    ])
+    expect(model.annotationCount).toBe(0)
+    expect(model.messages[0]?.blocks[0]).toEqual({ kind: 'thinking', text: '第一步先枚举 a 的取值范围……三位数各位阶乘和恒小于 3×6=18，故 abc≤18……' })
+    expect(model.messages[0]?.blocks[1]).toEqual({ kind: 'text', text: '满足条件的三位数是 145 与 405。' })
+  })
+
+  test('thinking VM never carries a signature (隔离钉：验签 token 非用户内容，零外泄)', () => {
+    const model = thinkingProjection([
+      { kind: 'thinking', text: '推理内容本体', signature: 'sk-ant-sig-TEST-XYZ' },
+    ])
+    const vm = model.messages[0]?.blocks[0]
+    // 窄拷断言：VM = {kind, text} 双字段，signature 不入 VM（toEqual 全形比对）。
+    expect(vm).toEqual({ kind: 'thinking', text: '推理内容本体' })
+    expect(JSON.stringify(model.messages)).not.toContain('sk-ant-sig-TEST-XYZ')
+  })
+
+  test('empty thinking text fails closed to annotation (禁空 panel，工单 v1.1 ③)', () => {
+    const model = thinkingProjection([{ kind: 'thinking', text: '' }])
+    const block = model.messages[0]?.blocks[0]
+    // 消息内注记形（RF3）：annotation 块落 blocks 内——annotationCount 计消息级
+    // skip，块级注记不入该计数（契约面如此，未知块既有行为同形）。
+    expect(block?.kind).toBe('annotation')
+    expect((block as { reason?: string }).reason).toContain('skipped unknown block kind')
+  })
+
+  test('thinking block missing text fails closed to annotation (缺字段同形)', () => {
+    const model = thinkingProjection([{ kind: 'thinking' }])
+    expect(model.messages[0]?.blocks[0]?.kind).toBe('annotation')
+  })
+
+  test('unknown block kinds still fall back (回退覆盖面保留——收窄仅限 thinking)', () => {
+    const model = thinkingProjection([{ kind: 'image', src: 'blob:x' }])
+    const block = model.messages[0]?.blocks[0]
+    expect(block?.kind).toBe('annotation')
+    expect((block as { reason?: string }).reason).toContain('skipped unknown block kind')
+  })
+})

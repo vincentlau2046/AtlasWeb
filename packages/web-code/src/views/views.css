@@ -561,6 +561,26 @@
   color: var(--dsw-alias-label-tertiary, #8a8f99);
 }
 
+/* W-USE-3 T1（S1 thinking-ready，工单 §2）：思考面板——展开区 13px/1.6
+ * secondary 色、左 2px accent 竖线缩进、--surface-raised 底；折叠态形归
+ * DisclosureRow 令牌（默认收起）。 */
+.web-code-thinking {
+  margin: 2px 0 8px;
+}
+
+.web-code-thinking-body {
+  margin: 4px 0 2px;
+  padding: 8px 10px;
+  background: var(--surface-raised);
+  border-left: 2px solid var(--accent);
+  border-radius: 0 4px 4px 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 /* W-USE-2 T1（S1）：in-flight 流式行（展示加速缓冲；completed 后权威行接管）。
  * 纯文本 pre-wrap 保换行/空格（半截 markdown 不中途渲染）。 */
 .web-code-stream-row .web-code-message-body {

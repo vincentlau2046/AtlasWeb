@@ -24,7 +24,21 @@ export interface AnnotationVM {
   reason: string
 }
 
-export type BlockVM = TextBlockVM | ActivityBlockVM | AnnotationVM
+/**
+ * Thinking panel block (W-USE-3 T1, S1 thinking-ready face). 投影形
+ * `{kind:'thinking', text}` 由 carrier projectBlocks 从引擎块
+ * `{type:'thinking', thinking, signature}`（message.ts:31）映射——VM.text 源 =
+ * 引擎块 thinking 字段（映射钉在 carrier 侧义务）；signature 隔离 = carrier
+ * 义务（投影块零 signature 字段），本 VM 构造仅窄拷 kind/text，验签 token
+ * 不入任何渲染/复制/预填面。carrier 全版本（≤0.1.140）尚未发该块型——本分支
+ * thinking-ready 休眠，缝位落地即点亮（对真实会话零行为变化）。
+ */
+export interface ThinkingBlockVM {
+  kind: 'thinking'
+  text: string
+}
+
+export type BlockVM = TextBlockVM | ActivityBlockVM | AnnotationVM | ThinkingBlockVM
 
 /** One renderable conversation message. */
 export interface MessageVM {
@@ -81,6 +95,13 @@ function narrowMessage(raw: unknown): MessageVM | undefined {
       }
       if (b.kind === 'activity' && typeof b.label === 'string') {
         blocks.push(typeof b.status === 'string' ? { kind: 'activity', label: b.label, status: b.status } : { kind: 'activity', label: b.label })
+        continue
+      }
+      // W-USE-3 T1：thinking-ready 分支（thinking-ready 休眠，缝位见
+      // ThinkingBlockVM 注）。空串/缺字段不收——fail-closed 走注记回退（禁空
+      // panel，工单 v1.1 ③）；signature 零拷（隔离钉，测试自证）。
+      if (b.kind === 'thinking' && typeof b.text === 'string' && b.text.length > 0) {
+        blocks.push({ kind: 'thinking', text: b.text })
         continue
       }
     }
