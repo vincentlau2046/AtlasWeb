@@ -455,12 +455,21 @@ test('stream first segment within 500ms of first delta; completed text exactly o
       // 流式光标在场（运行中视觉）。
       await expect(page.locator('[data-stream-cursor]')).toBeVisible()
 
-      // completed：权威替换恰一次——流式行清零、PONG 在转录中恰一次、队列排空。
+      // completed：权威替换恰一次——流式行清零、assistant 回复「PONG」精确
+      // 文本恰一次、队列排空。
+      //
+      // 构造分析（F4 2026-12-03 终判裁定修形，0.1.8 gate r3 实证引出）：
+      // 旧形 split('PONG') 全转录计数含 user 提示词自身——PONG_PROMPT 自含
+      // "PONG" 且 user 回合恒渲染转录面（S4 腿同文件同断言面实证）→ 计数
+      // 按构造 = 1(user) + 1(assistant 精确遵命时)；腿只能在模型 casing 未
+      // 精确遵命时假绿（r1/r2 绿 / r3 红 = 模型方差，非制品非网关）。
+      // 修形 = getByText exact 精确匹配（元素全文本恰 'PONG'）：user 整句
+      // 提示词天然排除；assistant 精确遵命 → 1；未遵命 → 0（真红——本腿
+      // fixture 前提本系遵命）；completed 文本重复应用 → ≥2（腿本义红）。
       await expect(page.locator('[data-exec-queue]')).toHaveCount(0, { timeout: 90_000 })
       await expect(page.locator('[data-stream-row]')).toHaveCount(0)
-      const transcriptText = await page.locator('[data-transcript]').textContent() ?? ''
-      const pongs = transcriptText.split('PONG').length - 1
-      expect(pongs, 'PONG must appear exactly once (no duplicate, no dropped segment)').toBe(1)
+      const pongs = await page.getByText('PONG', { exact: true }).count()
+      expect(pongs, 'assistant PONG must appear exactly once (no duplicate, no dropped segment)').toBe(1)
     } finally {
       sse.close()
     }

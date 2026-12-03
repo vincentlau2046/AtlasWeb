@@ -428,6 +428,12 @@ export async function launchInstalledBinExecution(app: InstalledApp, opts?: {
       child.kill('SIGTERM')
       const timer = setTimeout(() => child.kill('SIGKILL'), 5000)
       child.once('exit', () => clearTimeout(timer))
+      // 诊断门控（ATLASWEB_EXEC_KEEP_ROOT=1）：保留 root 供引擎侧转录取证
+      // （0.1.8 gate r3 后 terminal 面抖动定谳用；默认不变即焚）。
+      if (process.env.ATLASWEB_EXEC_KEEP_ROOT) {
+        process.stderr.write(`[diag] exec root preserved: ${root}\n`)
+        return
+      }
       rmSync(root, { recursive: true, force: true })
     },
   }
