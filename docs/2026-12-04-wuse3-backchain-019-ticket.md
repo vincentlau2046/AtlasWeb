@@ -13,12 +13,12 @@
 
 | # | 项 | 内容与判据源 |
 |---|---|---|
-| 1 | **carrier pin bump** | `package.json` 0.1.131→**0.1.142** + install；制品面 Δ 预期 = engine bundle 面新 thinking 投影/剥除臂 + version 字符串 |
+| 1 | **carrier pin bump** | `package.json` 0.1.131→**0.1.143**（v1.2 勘正：carrier 热修波后目标随版走；0.1.142 = thinking 缝位修形 + tests-only；0.1.143 = 审批待决窗 unref 击杀修形，跨仓工单 AtlasCode @4bf21ded）+ install；制品面 Δ 预期 = engine bundle 面新 thinking 投影/剥除臂 + 修形 + version 字符串 |
 | 2 | **S1 思考面板（replay 权威必达）** | 父工单 §1 S1 + §3.1 判据全形生效：折叠面板（DisclosureRow 形，默认收起，标签「思考过程」）、逐字保真、signature 三面（渲染/复制/预填）零外泄、空串/缺字段 fail-closed 回退禁空 panel、无 thinking 会话零 panel。**映射精化（v1.1 建议 2 折入）**：操作性映射 = **VM.text ← wire `block.text` ← engine `block.thinking`**——carrier 侧映射义务 carrier 波 v1.2 已钉；AtlasWeb web-code 层按 **wire 字段 `text`** 落码（wire 块无 `thinking` 字段，按字面读恒 undefined→fail-closed→面板空转；thinking-ready 面 projection.ts:103 已按 wire text 实现，T2 保持同形） |
 | 3 | **S2 能力门控记账** | T0 定线（父工单 §7）= 引擎终态整块非逐 delta → **S2 判据 = S1 完成后出现腿**；全程方差容禁 assert 在场；换网关后直播面防误关（两级定性在案） |
 | 4 | **E2E-10 signature 缺席腿** | `apps/atlasweb/test/e2e/e2e-10-contract-validation.test.ts` 增 wire 级断言腿：seed 含 signature 块 → replay parse PASS → **响应字节零 `signature` 子串**（比拒收样例强；父工单 §6 v1.2 归链在案）。**双侧形（v1.1 建议 1 折入）**：补正控断言「parsed projection 含 ≥1 `kind:'thinking'` 块且 text ≡ seed 原文」——单侧腿在 thinking 块整体回归脱落时恒绿，双侧（在场 ∧ 缺席）一行成本堵之 |
 | 5 | **bump rider 复核** | e2e fixtures 悬挂形注记/行为面 vs 0.1.142 干净退差异核（注释勘正或判据适配，逐处登记；不扩范围） |
-| 6 | **gateTruthTable 重锚**（v1.1 必改 2） | pin bump 即红三面，T1 义务同批重锚：①`packages/web-host/test/gateTruthTable.test.ts:41-42`（`carrierVersion==='0.1.131'` 硬断言）②`packages/web-host/src/gateTruthTable.ts:92-104` EXPECTED 块（upgradeVersion='0.1.131' + upgrade/downgrade sha 前缀）③`docs/attestations/gezi-i.json`（`carrier.upgradeVersion=0.1.131/downgradeVersion=0.1.130`；truth table :126 读文件 + :161 交叉核 `carrierPin()!==upgradeVersion` → 不同步改即 `state:'gap'`）。**重锚值：upgrade=0.1.142 / downgrade=0.1.141；sha 前缀源 = AtlasCode `docs/sri/v0.1.142.md` + `v0.1.141.md`（在档）；重锚走 SRI 对表链，禁实施中途 improvisation**（安全 pin 面，v1.1 预注册防之） |
+| 6 | **gateTruthTable 重锚**（v1.1 必改 2） | pin bump 即红三面，T1 义务同批重锚：①`packages/web-host/test/gateTruthTable.test.ts:41-42`（`carrierVersion==='0.1.131'` 硬断言）②`packages/web-host/src/gateTruthTable.ts:92-104` EXPECTED 块（upgradeVersion='0.1.131' + upgrade/downgrade sha 前缀）③`docs/attestations/gezi-i.json`（`carrier.upgradeVersion=0.1.131/downgradeVersion=0.1.130`；truth table :126 读文件 + :161 交叉核 `carrierPin()!==upgradeVersion` → 不同步改即 `state:'gap'`）。**重锚值（v1.2 随版走）：upgrade=0.1.143 / downgrade=0.1.142；sha 前缀源 = AtlasCode `docs/sri/v0.1.143.md` + `v0.1.142.md`（0.1.143 落档后）；重锚走 SRI 对表链，禁实施中途 improvisation**（安全 pin 面，v1.1 预注册防之） |
 
 **pw 判据种子钉（v1.1 折入，仍有效）**：S1 正负腿种子均 = **合成 fixture 直写转录**（b12/installedApp 先例形），禁网关实跑产出做种子。**S1 展开态红腿**：长 thinking 展开行高收敛 + tail-pin 不跳（ride W-USE-1 A2 可变高测量链）。
 
@@ -42,6 +42,8 @@
 4. **T4 gate**：canon + pw 冻结件全量 → 判定单 → 双 counter → 段 L。
 
 ## §5 变更记录
+
+- 2026-12-04 v1.2：**carrier 热修波插入（F4 裁定准 0.1.143）**——T1 pin bump 后 canon 3 红，atlasweb-main 五重证据链根因钉死（AtlasCode 0.1.136 #13 dispatch.ts:218/234-236 peek 探针超时支 pause+unref，设计面「已闭 stdin」≠ host「静默 stdin × stream-json 审批通道」剖面，pending 窗事件循环零引用=静默 exit 0）；F4 独立点核成立（commit 溯源/现行代码/剖面错配三重）→ 跨仓工单 `AtlasCode docs/2026-12-04-carrier-approval-window-hotfix-wave.md` @4bf21ded（实施Main 落码 + Atlas-reveiw 审计 + atlas-mainline-f4 记账）。本单变更：§1-1 bump 目标 0.1.142→**0.1.143**、§1-6 重锚值 upgrade=0.1.143/downgrade=0.1.142（sha 源=v0.1.143.md 落档后）；**T1 HOLD 至 0.1.143 发布**，canon 复跑（3 红预期转绿）后 T2/T3/T4 续行。附证采讫：真回合 wire thinking 块在场 = S1/S2 缝位激活实证。
 
 - 2026-12-04 v1：F4 出稿。父工单 W-USE-3 v1.3 判据正文不重抄，本单 = 激活钉（bump 目标 0.1.142、E2E-10 归位、rider、段 L 链）。
 - 2026-12-04 v1.1：**Atlas-reveiw 审计折入（方向 PASS + 必改 2 + 建议 2）**——必改 1：§2 canon pw 文件面勘正（v1 误归属 wuse2 单文件 37 腿；实测 37 腿跨 e2e/ 六件 = first-wave 27+wuse2 7+wuse3-alignment 3，[对照] 1 枚 grep-invert 后 36；canon 系 gate 预注册定义，文件面含糊即缩水口子）。必改 2：新增 §1-6 gateTruthTable 重锚面（test:41-42 + src:92-104 EXPECTED + **attestation gezi-i.json**〔F4 点核补全：audit 所列两文件外第三面，:126/:161 交叉核链实证，不同步改即 state:'gap'〕；upgrade=0.1.142/downgrade=0.1.141，sha 前缀源=AtlasCode SRI v0.1.142/v0.1.141.md，走 SRI 对表链禁 improvisation）。建议 1：E2E-10 腿补正控成双侧（在场∧缺席）。建议 2：§1-2 VM.text 映射精化（VM.text←wire `block.text`←engine `block.thinking`；wire 无 thinking 字段，按 v1 字面落码恒 undefined→面板空转）。审计注记 1/2（发布前提独立证实 + 授权面/gate 形对齐）在案不折正文。
