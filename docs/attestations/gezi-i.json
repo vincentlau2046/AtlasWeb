@@ -6,10 +6,10 @@
   "reportCommit": "55fe42c3053c280315f81cd99ce3f513f78dd826",
   "carrier": {
     "packageName": "@atlaswork/atlascode",
-    "upgradeVersion": "0.1.131",
-    "upgradeSha256Prefix": "62bbc6cfce86cc59",
-    "downgradeVersion": "0.1.130",
-    "downgradeSha256Prefix": "62bbc6cfce86cc59"
+    "upgradeVersion": "0.1.143",
+    "upgradeSha256Prefix": "26d855c57bb7f89a",
+    "downgradeVersion": "0.1.142",
+    "downgradeSha256Prefix": "6e39c53a96633c24"
   },
   "suites": {
     "hostPass": 125,

@@ -91,20 +91,19 @@ interface PairingRollbackAttestation {
 
 const EXPECTED = {
   kind: 'pairing-rollback-attestation',
-  upgradeVersion: '0.1.131',
-  // 0.1.131 = W-FC-1 cursorLedger 行为修 carrier（修形 1 issue 前置拒绝 +
-  // 修形 2 onActiveEvict 接线 @a4552457 + release 40f891cf；双 org published
-  // round-trip 双 MATCH——SRI docs/sri/v0.1.131.md @AtlasCode 582a0251）：
-  // runtime 9bbb766a…（cursorLedger/follow/readonlyRuntime 入 runtime 域）
-  // + execution b14e2ea5…（126 模块超集同源；134 entries 恒等）；
-  // cli.js 锚 18,244,289B 62bbc6cf… **恒等 0.1.129 连续第三版**（web-session
-  // runtime 域不入 cli bundle——Δ 账预注册兑现）⇒ 本轮 upgrade/downgrade
-  // 锚同值（cli.js 字节级恒等的直接后果，非抄写错误）。
-  // downgrade 锚 = 0.1.130 cli.js（同值 62bbc6cf…；0.1.129 同值在案
-  // 上一版 EXPECTED，0.1.128 腿 45259d7d… 在案 SRI v0.1.129.md 可回溯）。
-  upgradeSha256Prefix: '62bbc6cfce86cc59',
-  downgradeVersion: '0.1.130',
-  downgradeSha256Prefix: '62bbc6cfce86cc59',
+  upgradeVersion: '0.1.143',
+  // 0.1.143 = 审批待决窗 unref 空窗热修 carrier（dispatch.ts getInputPrompt
+  // 第三参 approvalChannelActive 门控；W-USE-3 后链 canon 3 红根修——跨仓工单
+  // AtlasCode docs/2026-12-04-carrier-approval-window-hotfix-wave.md @fdae3577
+  // v1.3；release 5e82d82a + SRI docs/sri/v0.1.143.md @AtlasCode 3afdccdc；
+  // 双 org published round-trip MATCH）：cli.js 锚 18,253,341B 26d855c5…
+  // **+265B 非恒等**（修形在 CLI bundle 打包树可达——f4 预证兑现，
+  // 0.141/0142 恒等注记形本版不适用）。
+  // downgrade 锚 = 0.1.142 cli.js 18,253,076B 6e39c53a…（SRI v0.1.142.md
+  // @AtlasCode 3cc9fa38 可回溯；0.1.141 腿同值 6e39c53a… 在案上一版 EXPECTED）。
+  upgradeSha256Prefix: '26d855c57bb7f89a',
+  downgradeVersion: '0.1.142',
+  downgradeSha256Prefix: '6e39c53a96633c24',
 } as const
 
 function isHex(s: string, len: number): boolean {
