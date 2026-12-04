@@ -222,6 +222,68 @@ export function createSessionRoot(baseDir: string): { mainDir: string; emptyDir:
 }
 
 /**
+ * W-USE-3 后链 T2 S1（工单 v1.1 判据种子钉）：thinking 合成 seed 工厂——
+ * 直写转录（custom-title + parentUuid 链同 createSessionRoot 机制），禁网关
+ * 实跑产出做种子（reasoning_content 发射方差 W-PRT-1 禁经种子渗入 replay
+ * 判据）。assistant 双块形 = 真实引擎转录同构（thinking+signature 前置、
+ * text 后置；preserved exec root 同构）。四会话：
+ * - think-0001：正 seed（SIG-CANARY 只入 signature 字段——映射钉 ② 泄漏探针）。
+ * - plain-0001：负 seed（纯 text，零 thinking）。
+ * - empty-think-0001：空 thinking 串（fail-closed，禁空 panel）。
+ * - longthink-0001：200 行长 thinking（展开行高收敛 + tail-pin 腿）。
+ */
+export function createThinkingSessionRoot(baseDir: string): { mainDir: string } {
+  const mainDir = join(baseDir, 'main')
+  mkdirSync(mainDir, { recursive: true })
+  const baseTs = '2026-11-20T12:00:00.000Z'
+  const stamp = (i: number): string => new Date(Date.parse(baseTs) + i * 60_000).toISOString()
+  const write = (sessionId: string, lines: string[]): void => {
+    writeFileSync(join(mainDir, `${sessionId}.jsonl`), lines.join(''), 'utf8')
+  }
+  const title = (sessionId: string, customTitle: string): string =>
+    sessionLine({ type: 'custom-title', sessionId, customTitle })
+  const assistantBlocks = (sessionId: string, content: Array<Record<string, unknown>>): string =>
+    sessionLine({
+      type: 'assistant', uuid: 'm002', parentUuid: 'm001', sessionId, timestamp: stamp(2),
+      message: { role: 'assistant', content },
+    })
+
+  const thinkLines: string[] = [title('think-0001', 'S1 thinking sample')]
+  thinkLines.push(makeMessage({ uuid: 'm001', role: 'user', text: 'S1 seed question.' }, null, 'think-0001', stamp(1)))
+  thinkLines.push(assistantBlocks('think-0001', [
+    { type: 'thinking', thinking: 'QUIETTHINK-BODY-7c41: deliberate quietly before answering.', signature: 'SIG-CANARY-QUIETTHINK-e55d0000' },
+    { type: 'text', text: 'QUIETREPLY-VISIBLE-2b90: the visible answer text block.' },
+  ]))
+  write('think-0001', thinkLines)
+
+  const plainLines: string[] = [title('plain-0001', 'S1 plain sample')]
+  plainLines.push(makeMessage({ uuid: 'm001', role: 'user', text: 'S1 plain question.' }, null, 'plain-0001', stamp(1)))
+  plainLines.push(assistantBlocks('plain-0001', [
+    { type: 'text', text: 'plain visible reply: no thinking block in this session.' },
+  ]))
+  write('plain-0001', plainLines)
+
+  const emptyLines: string[] = [title('empty-think-0001', 'S1 empty-thinking sample')]
+  emptyLines.push(makeMessage({ uuid: 'm001', role: 'user', text: 'S1 empty-thinking question.' }, null, 'empty-think-0001', stamp(1)))
+  emptyLines.push(assistantBlocks('empty-think-0001', [
+    { type: 'thinking', thinking: '' },
+    { type: 'text', text: 'empty-thinking visible reply: block body is empty string.' },
+  ]))
+  write('empty-think-0001', emptyLines)
+
+  const longBody = Array.from({ length: 200 }, (_, i) => `QUIETTHINK-LONG-${String(i + 1).padStart(4, '0')}: line of deliberation.`).join('\n')
+  const longLines: string[] = [title('longthink-0001', 'S1 long thinking sample')]
+  longLines.push(makeMessage({ uuid: 'm001', role: 'user', text: 'S1 long-thinking question.' }, null, 'longthink-0001', stamp(1)))
+  longLines.push(assistantBlocks('longthink-0001', [
+    { type: 'thinking', thinking: longBody, signature: 'SIG-CANARY-QUIETTHINK-e55d0000' },
+    { type: 'text', text: 'QUIETREPLY-TAIL-9a17: tail reply after the long thinking block.' },
+  ]))
+  write('longthink-0001', longLines)
+
+  return { mainDir }
+}
+
+/**
  * 受控复现程序（仅 0.1.3 对照腿）：源码宿主 + 已安装包 dist/。
  * 就绪协议 = stdout 恰一行 JSON {ready,port,token}。
  */

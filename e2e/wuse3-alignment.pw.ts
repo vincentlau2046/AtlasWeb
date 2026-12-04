@@ -1,7 +1,8 @@
 /**
  * W-USE-3「对标体验 I」波 pw 腿（工单 docs/2026-12-03-wuse3-thinking-regen-ticket.md
  * §1 验收判据；F4 裁定 (b) 范围 2026-12-03：S1/S2 thinking pw 腿移出 0.1.8 判据，
- * 随 AtlasCode 0.1.141 缝位波补——本文件只承载 S3/S4/S5 腿）。
+ * 随 AtlasCode 0.1.141 缝位波补。后链工单 0.1.9（T2）S1 腿归位本文件——
+ * 本文件承载 S1/S3/S4/S5 腿；S2 能力门控随缝位波另计）。
  *
  * 全部正断言走已安装包 `.bin/atlasweb`（ATLASWEB_TGZ，Node 运行、PATH 剥 bun），
  * 禁源码宿主回退。执行腿需 ATLASWEB_E2E_MINIMAL_PROFILE=1（最小剖面——
@@ -17,13 +18,19 @@
  * 3. S5 加载过渡面：?session 预开 + replay 请求延迟（page.route）→ 在途
  *    data-loading 在场、空态缺席；落地后转录行在场、loading 清（与真空会话
  *    可区分——「加载中」不得误述为「没有消息」）。
+ * 4. S1 思考过程面板（后链 T2，合成 seed 直写转录——判据种子钉 v1.1，禁网关
+ *    实跑产出做种子）：panel 默认收起「思考过程」/展开逐字 ≡ 转录原文/
+ *    无 thinking + 空 thinking 零 panel（fail-closed）/复制 clipboard ≡ text
+ *    块原文（thinking+signature 零泄——映射钉 ②）/长 thinking 展开行高收敛 +
+ *    tail-pin（ride A2 可变高测量链）。S1 腿在载体 <0.1.141（投影无 thinking
+ *    臂）下正腿预期红（缝位红，非腿 bug）——0.1.143 re-pin 后转绿。
  *
  * 报告卫生：令牌只在 runner 内存；不输出宿主绝对路径。
  */
 import { expect, test, type Page } from '@playwright/test'
 import {
-  cleanupInstalled, createSessionRoot, installTgz, launchInstalledBin,
-  launchInstalledBinExecution, mkdtempSafe,
+  cleanupInstalled, createSessionRoot, createThinkingSessionRoot, installTgz,
+  launchInstalledBin, launchInstalledBinExecution, mkdtempSafe,
   type ExecutionHostHandle, type InstalledApp, type InstalledBinHandle,
 } from './fixtures/installedApp'
 
@@ -149,6 +156,138 @@ test('S5: delayed replay shows the loading face in-flight, transcript lands afte
     await expect(page.locator('[data-transcript] [data-message-id]')).toHaveCount(4, { timeout: 20_000 })
     await expect(page.locator('[data-loading="true"]')).toHaveCount(0)
     expect(replayCount).toBe(1)
+  } finally {
+    host.close()
+  }
+})
+
+// ——— S1 思考过程面板（后链 T2；合成 seed 只读宿主，replay 权威面）———
+
+/** S1 共用：只读宿主 + thinking seed 根；打开指定会话并等 assistant 行在场（投影正控）。 */
+async function openThinkingSession(page: Page, host: InstalledBinHandle, sessionId: string): Promise<void> {
+  await page.goto(host.redeemUrl)
+  await page.goto(`${host.baseUrl}/?session=${sessionId}`)
+  await expect(page.locator('[data-message-id="m002"]')).toBeVisible({ timeout: 20_000 })
+}
+
+test('S1 positive: thinking transcript renders collapsed panel; expand shows verbatim body; signature zero-leak in render', async ({ page }) => {
+  test.setTimeout(120_000)
+  const baseDir = mkdtempSafe('atlasweb-wuse3-s1-')
+  const { mainDir } = createThinkingSessionRoot(baseDir)
+  const host: InstalledBinHandle = await launchInstalledBin(installed, mainDir)
+  try {
+    await openThinkingSession(page, host, 'think-0001')
+    const panel = page.locator('[data-message-id="m002"] [data-thinking-panel]')
+    await expect(panel).toHaveCount(1)
+
+    // 默认收起：row aria-expanded=false + body 缺席；标签「思考过程」。
+    const row = panel.locator('[data-disclosure-row]')
+    await expect(row).toHaveAttribute('aria-expanded', 'false')
+    await expect(panel.locator('.web-code-thinking-body')).toHaveCount(0)
+    await expect(row).toContainText('思考过程')
+
+    // 展开：body 逐字保真（textContent ≡ 转录 thinking 原文）+ region 面。
+    await row.click()
+    const body = panel.locator('.web-code-thinking-body')
+    await expect(body).toBeVisible()
+    await expect(body).toHaveAttribute('role', 'region')
+    await expect(body).toHaveAttribute('aria-label', '思考过程')
+    await expect(body).toHaveText('QUIETTHINK-BODY-7c41: deliberate quietly before answering.')
+
+    // 渲染零泄（映射钉 ②）：signature（SIG-CANARY）不入页面任何面；
+    // 正控——thinking 正文与可见回复在场（零泄断言非空转）。
+    const pageText = await page.locator('body').textContent() ?? ''
+    expect(pageText).not.toContain('SIG-CANARY')
+    expect(pageText).toContain('QUIETTHINK-BODY-7c41')
+    expect(pageText).toContain('QUIETREPLY-VISIBLE-2b90')
+  } finally {
+    host.close()
+  }
+})
+
+test('S1 negative: no-thinking and empty-thinking sessions render zero panels (fail-closed)', async ({ page }) => {
+  test.setTimeout(120_000)
+  const baseDir = mkdtempSafe('atlasweb-wuse3-s1n-')
+  const { mainDir } = createThinkingSessionRoot(baseDir)
+  const host: InstalledBinHandle = await launchInstalledBin(installed, mainDir)
+  try {
+    // 无 thinking 会话：零 panel（工单方差容判据——判缺席，非 assert 在场）。
+    await openThinkingSession(page, host, 'plain-0001')
+    await expect(page.locator('[data-thinking-panel]')).toHaveCount(0)
+    const plainText = await page.locator('body').textContent() ?? ''
+    expect(plainText).toContain('plain visible reply')
+
+    // 空 thinking 串：fail-closed——零空 panel，text 块照常在场。
+    await page.goto(`${host.baseUrl}/?session=empty-think-0001`)
+    await expect(page.locator('[data-message-id="m002"]')).toBeVisible({ timeout: 20_000 })
+    await expect(page.locator('[data-thinking-panel]')).toHaveCount(0)
+    const emptyText = await page.locator('body').textContent() ?? ''
+    expect(emptyText).toContain('empty-thinking visible reply')
+  } finally {
+    host.close()
+  }
+})
+
+test('S1 copy zero-leak: clipboard equals text-only message source (thinking + signature excluded)', async ({ page }) => {
+  test.setTimeout(120_000)
+  const baseDir = mkdtempSafe('atlasweb-wuse3-s1c-')
+  const { mainDir } = createThinkingSessionRoot(baseDir)
+  const host: InstalledBinHandle = await launchInstalledBin(installed, mainDir)
+  try {
+    await openThinkingSession(page, host, 'think-0001')
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: host.baseUrl })
+
+    // hover 显钮（wuse2 S4 同形）→ 复制 → Copied 反馈。
+    const message = page.locator('[data-message-id="m002"]')
+    await message.hover()
+    const button = message.getByRole('button', { name: 'Copy message' })
+    await expect(button).toBeVisible()
+    await expect.poll(() => button.evaluate(el => getComputedStyle(el).opacity), { timeout: 5_000 }).toBe('1')
+    await button.click()
+    await expect(page.locator('[data-copy-feedback]')).toContainText('Copied')
+
+    // clipboard ≡ text 块原文（messagePlainText 契约）：thinking 正文与
+    // signature（SIG-CANARY）双双零泄（映射钉 ②）。
+    const clipboard = await page.evaluate(() => navigator.clipboard.readText())
+    expect(clipboard).toBe('QUIETREPLY-VISIBLE-2b90: the visible answer text block.')
+  } finally {
+    host.close()
+  }
+})
+
+test('S1 long thinking: expand converges row height; tail reply reachable without jump', async ({ page }) => {
+  test.setTimeout(120_000)
+  const baseDir = mkdtempSafe('atlasweb-wuse3-s1l-')
+  const { mainDir } = createThinkingSessionRoot(baseDir)
+  const host: InstalledBinHandle = await launchInstalledBin(installed, mainDir)
+  try {
+    await openThinkingSession(page, host, 'longthink-0001')
+    const transcript = page.locator('[data-transcript]')
+    const row = page.locator('[data-thinking-panel] [data-disclosure-row]')
+    await expect(row).toHaveAttribute('aria-expanded', 'false')
+
+    // 展开 200 行 thinking → 行高收敛（A2 可变高测量链：连续两次 scrollHeight
+    // 读数相等且 >0）。
+    await row.click()
+    await expect(page.locator('.web-code-thinking-body')).toBeVisible()
+    await expect.poll(async () => {
+      const a = await transcript.evaluate(el => el.scrollHeight)
+      await page.waitForTimeout(300)
+      const b = await transcript.evaluate(el => el.scrollHeight)
+      return a === b && a > 0
+    }, { timeout: 20_000, intervals: [300] }).toBe(true)
+
+    // tail-pin：wheel 触底（A2 真实轮次口径）→ thinking 后置 text 块可达。
+    for (let round = 0; round < 3; round++) {
+      await transcript.hover()
+      await page.mouse.wheel(0, 40_000)
+      await page.waitForTimeout(200)
+    }
+    const reply = page.locator('[data-message-id="m002"] .web-code-text')
+    await expect(reply).toBeInViewport({ timeout: 10_000 })
+    // 不跳：300ms 后 reply 仍在视口（虚拟化无跳变）。
+    await page.waitForTimeout(300)
+    await expect(reply).toBeInViewport()
   } finally {
     host.close()
   }
