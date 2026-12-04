@@ -9,6 +9,9 @@
  * - 同引擎 × 去 mcpServers → exit=0 绿。
  * F4 2026-12-01 终判同形（腿注记 :564-567）：环境剖面×引擎代差，非制品
  * 缺陷；最小剖面/新引擎收口环境绿。
+ * pin 演进注记（2026-12-04）：上列判别实证为 0.1.131 时点记录；现 pin
+ * 0.1.143 热修波（增量 = approval-channel stdin 门控 + 收尸），mcpServers
+ * 悬挂剖面不在修形面——最小剖面纪律不变。
  *
  * 消费形 = env 门控（launchInstalledBinExecution：ATLASWEB_E2E_MINIMAL_PROFILE=1
  * 时 settings.json 经本函数落 cfgDir）。模型角色/提供商/env/凭据面逐字不动

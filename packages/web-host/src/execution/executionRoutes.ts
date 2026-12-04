@@ -53,7 +53,8 @@ export interface ExecutionRoutes {
   dispatch: (command: WebExecutionCommand) => Promise<ExecutionDispatchResult>
   /** 格 5（④ 新建会话）：POST /execution/sessions——host 侧预校验同族
    * （workspace 授权对表 + text 非空）后直调 upstream.createSession（route
-   * 层新入口，不经 kernel 命令并型——pinned 0.1.131 无 session.create）。
+   * 层新入口，不经 kernel 命令并型——pinned 0.1.143 无 session.create
+   * （0.1.131 时点初判，0.1.143 re-pin 复验 @2026-12-04：runtime 域零命中））。
    * 成功 → 200 {sessionId}（引擎 result JSON session_id 回读形）。 */
   createSession(workspaceId: string, text: string): Promise<ExecutionDispatchResult>
   /** B2 队列读投影（纯投影，零执法）。 */

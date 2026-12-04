@@ -42,6 +42,15 @@ describe('E2E-10 web-contract zod validation (browser-side proxy, strict)', () =
         { type: 'user', uuid: 'u1', parentUuid: null, timestamp: '2026-11-16T08:00:00.000Z', message: { role: 'user', content: 'the quick brown fox' } },
         { type: 'assistant', uuid: 'a1', parentUuid: 'u1', timestamp: '2026-11-16T08:00:01.000Z', message: { role: 'assistant', content: [{ type: 'text', text: 'jumps over the lazy dog' }] } },
       ],
+      // W-USE-3 后链 T3（建议 1 双侧腿种子）：thinking-bearing 会话——
+      // signature 只入引擎转录字段（SIG-CANARY 泄漏探针），禁网关实跑产出。
+      'think-sess': [
+        { type: 'user', uuid: 'u1', parentUuid: null, timestamp: '2026-11-16T09:00:00.000Z', message: { role: 'user', content: 'T3 thinking seed question' } },
+        { type: 'assistant', uuid: 'a1', parentUuid: 'u1', timestamp: '2026-11-16T09:00:01.000Z', message: { role: 'assistant', content: [
+          { type: 'thinking', thinking: 'QUIETTHINK-BODY-T3: deliberation before the reply.', signature: 'SIG-CANARY-T3-e55d0000' },
+          { type: 'text', text: 'T3 visible reply text block.' },
+        ] } },
+      ],
     })
     host = await launchHost({ scopes: [{ id: 'main', dir }] })
     cookie = cookieHeaderValue(await redeemForCookie(host.port, host.token))
@@ -115,6 +124,27 @@ describe('E2E-10 web-contract zod validation (browser-side proxy, strict)', () =
     const invalid = await httpRequest(host.port, '/sessions/search?scopeId=main&q=', { headers: { cookie } })
     expect(invalid.status).toBe(400)
     expect(WebSessionErrorResponseSchema.parse(JSON.parse(invalid.body)).error.code).toBe('invalidRequest')
+  })
+
+  // W-USE-3 后链 T3（建议 1 双侧腿）：thinking signature 缺席契约——
+  // ① 响应字节面：thinking-bearing 会话的 replay 响应字节零 `signature`
+  //    字面 + 零 SIG-CANARY 探针（映射钉 ②：签名不入 wire 任一面）；
+  // ② 投影面（正控）：strict parse 后 ≥1 thinking 块且 text ≡ seed 原文
+  //    （零泄断言非空转——投影确实在场，签名恰缺席）。
+  test('T3 thinking signature-absence (dual-sided): replay bytes zero signature; projection thinking block text ≡ seed', async () => {
+    const replayRes = await httpRequest(host.port, '/sessions/think-sess/replay?scopeId=main', { headers: { cookie } })
+    expect(replayRes.status).toBe(200)
+    expect(replayRes.body, '响应字节面：signature 字面零在场（映射钉 ②）').not.toContain('signature')
+    expect(replayRes.body, '响应字节面：SIG-CANARY 探针零在场').not.toContain('SIG-CANARY-T3')
+
+    const parsed = ReplaySessionSuccessSchema.parse(JSON.parse(replayRes.body))
+    expect(parsed.projection.semantics).toBe('persisted-effective-conversation')
+    const thinkBlocks = parsed.projection.messages.flatMap(m => m.blocks).filter(b => b.kind === 'thinking')
+    expect(thinkBlocks.length, '投影面正控：≥1 thinking 块').toBeGreaterThanOrEqual(1)
+    expect(thinkBlocks[0]).toEqual({ kind: 'thinking', text: 'QUIETTHINK-BODY-T3: deliberation before the reply.' })
+    // text 块照常在场（thinking 不挤占既有面）。
+    const textBlocks = parsed.projection.messages.flatMap(m => m.blocks).filter(b => b.kind === 'text')
+    expect(textBlocks.some(b => b.kind === 'text' && b.text === 'T3 visible reply text block.')).toBe(true)
   })
 
   test('teardown', async () => {
