@@ -10,6 +10,8 @@
 
 **v1.3（2026-12-06，Atlas-reveiw v1.2 delta 覆核建议 1 折入；方向 PASS）**：拆包前置 **plain-object guard**（JSON body 为字符串/数值原语 → 400，防 `'forkFromSessionId' in rec` 对原语抛 TypeError→500），gate wire 腿补「非对象 body → 400」态；另裁定入表：scopeId 'main' 装配硬编码 = 单 scope 契约（多 scope 后链随 route scopeId 透传再松开）；已删会话不可派生（listSessions filterDeleted 过滤 = 「不可见即不可派生」对形，与 UI 可得面一致）。
 
+**v1.4（2026-12-06，T3 落码实勘回票折入；F4 spot-check PASS）**：两处**等价形偏差**入票（§2 偏差回票纪律）——① 接口名实形 `ExecutionUpstream.reapAll()` ≡ §2 钉 `dispose()`（功能面逐字契合：TERM→宽限缺省 2s〔≤3s 钉内〕→KILL 组杀 `kill(-pid)`、注册表 close 出口自清、abort 与宿主退出共用 killGroup 幂等单点〔注记 2 兑现〕；命名取 reapAll 避 dispose 资源释放语义误读，无外部消费者）；注册表实形 `Set<pid>` ≡ 钉面 Set<ChildProcess>（runner/creator 出口 unregister 自清，语义恒等）。② pw L5 实形 = **真引擎长回合 × host SIGTERM 组灭**（票面 fake-atlas 变体改为真引擎端到端 + 5s 中段存活防自然终假阳；孙进程收割维度由单测真 sleep 孙腿覆盖——abort 组杀达孙判据在，等效或更强）。**C 先验结论**：引擎零自收口契约（直跑探针 EOF@5s/生成 19.2s 回合正常完成；真 host 形 SIGKILL 后孤儿引擎跑完整回合自然退，pgid=宿主组）→ A 主形双面（abort + 宿主退出）必要成立；结论候 T6 判定单落盘（§3 判据面）。launchCli shutdown 首步 reapAll 5s 界（先杀后关）实勘在。
+
 ## §0 活码重核 @bb49481（0.1.10 已发布树）
 
 1. **派生私件全链在引擎侧已备，AtlasWeb 侧零暴露**：
@@ -156,6 +158,8 @@ onCreate(workspaceId: string, text: string, forkFromSessionId?: string): Promise
 | 21 | 拆包前置 plain-object guard（原语 body → 400） | v1.3 Atlas-reveiw 建议 1：`in` 对原语抛 TypeError→500 违 fail-closed |
 | 22 | scopeId 'main' 装配硬编码 = 单 scope 契约 | v1.3 注记：wire 不携 scopeId（与裸形一致）；多 scope 后链随 route scopeId 透传再松开，防硬编码漂移 |
 | 23 | 已删会话不可派生（filterDeleted 过滤）= 对形 | v1.3 注记：listSessions 过滤 ⇒「不可见即不可派生」，与 UI 可得面（源=已 attach）一致；后链放开须显式裁 |
+| 24 | T3 接口实形命名 `reapAll()` ≡ §2 钉 `dispose()`；注册表 `Set<pid>` ≡ 钉面 Set<ChildProcess> | v1.4 实勘回票：单点 killGroup 幂等 + close 自清语义逐字达成；命名避免 dispose 资源释放误读；无外部消费者，等价替换不构成行为偏差 |
+| 25 | pw L5 采真引擎长回合作组灭验证（票面 fake-atlas 变体） | v1.4：真引擎端到端更强（5s 中段存活防自然终假阳）；孙层收割由单测真 sleep 孙腿覆盖（abort 组杀达孙判据在）；判定单注记 |
 
 ## §6 风险与红线面
 
