@@ -18,7 +18,7 @@ import { createThemeSettingsStore, provideBrand } from '@atlasweb/web-brand'
 import { apply as applyLayout } from '@atlasweb/web-layout'
 import { apply as applyCode, createHttpExecutionTransport, LaunchRecoveryScreen } from '@atlasweb/web-code'
 import { createRoot } from 'react-dom/client'
-import type { ThemeSettingsLike, WebCodeConfig } from '@atlasweb/web-code'
+import type { WebCodeConfig } from '@atlasweb/web-code'
 import { connect } from '@atlasweb/web-connection'
 import type { ThemeSettingsStorage } from '@atlasweb/web-brand'
 
@@ -103,11 +103,10 @@ async function boot(): Promise<() => void> {
       anchorStorage: typeof sessionStorage !== 'undefined' ? sessionStorage : null,
       // B3 设置注入（F9）：产品唯一受支持设置族 = 主题；store 结构面满足
       // web-code ThemeSettingsLike（fail-closed 校验在 web-brand host）。
-      // W-FC-5 注记绕行 + 分账登记：ThemeSettingsStore.getSnapshot() 实返
-      // { value: ThemeSettings | undefined } 包裹形，而 ThemeSettingsLike 要求
-      // 设置对象直出（settingsPanel 读 snapshot.preference）——真缺陷疑面
-      //（面板偏好态可能读到 undefined），见工单 §2 分账登记。
-      settings: { themeHost: themeStore as unknown as ThemeSettingsLike },
+      // W-FC-5 缺陷（包裹形 vs 直出形断裂，main.tsx:110 as-unknown-as cast
+      // 掩盖）已 @W-UI-1 T1 契约对齐修复：ThemeSettingsLike.getSnapshot 改
+      // 包裹形 ≅ store 真线形——结构满足由 tsc 执法，cast 摘除。
+      settings: { themeHost: themeStore },
       ...(execution !== undefined ? { execution } : {}),
     })
   } catch (error) {

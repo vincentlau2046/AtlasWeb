@@ -92,14 +92,20 @@ describe('B3 DeliverablesCard（F8 转录推导 · 不造假）', () => {
 })
 
 describe('B3 SettingsPanel（F9 只展示受支持设置有效值）', () => {
-  const host = (snapshot?: Partial<{ preference: string; fontSize: number; codeFontSize: number; terminalFontSize: number }>): ThemeSettingsLike => ({
-    getSnapshot: () => ({
+  // W-UI-1 T1：mock 形随契约对齐改包裹形（ThemeSettingsLike.getSnapshot →
+  // { value } ≅ web-brand ThemeSettingsStore 真线形）；section 引用稳定
+  //（useSyncExternalStore getSnapshot 缓存钉）。
+  const host = (snapshot?: Partial<{ preference: string; fontSize: number; codeFontSize: number; terminalFontSize: number }>): ThemeSettingsLike => {
+    const section = {
       preference: 'system', fontSize: 16, codeFontSize: 13, terminalFontSize: 13,
       textFontFamily: '', codeFontFamily: '', terminalFontFamily: '', ...snapshot,
-    }),
-    set: () => {},
-    subscribe: () => () => {},
-  })
+    }
+    return {
+      getSnapshot: () => ({ value: section }),
+      set: () => {},
+      subscribe: () => () => {},
+    }
+  }
 
   test('no host injected → zero render (fail-closed, 无空壳开关)', () => {
     expect(renderToString(<SettingsPanel themeHost={null} />)).toBe('')

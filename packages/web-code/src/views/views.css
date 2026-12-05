@@ -5,9 +5,12 @@
  * 表达悬停/选中（dsh 设计平台同法）。
  */
 
-/* ── §2 设计令牌（W-USE-2 T4 集中定义；0.1.9 深色模式只换值不加名）────
- * 语义层别名 dsh 词汇表（var 回退兜无 shell 面）；间距 4px 网格；动效
- * micro/surface 双档 ease-out；焦点环 2px + 2px offset 永不移除。 */
+/* ── §2 设计令牌（W-USE-2 T4 集中定义；W-UI-1 T1 fallback 卫生债收敛——
+ * --dsw-alias-* 直引消费面全部改经本块语义 token，alias 引用 + 字面回退
+ * 唯一定义点；暗值经平台暗块（body[data-ds-dark-theme] alias 翻转）自动
+ * 生效，views.css 暗臂只落平台不管的质感面（scrim/shadow/danger 文本色）。
+ * 间距 4px 网格；动效 micro/surface 双档 ease-out；焦点环 2px + 2px offset
+ * 永不移除。 */
 :root {
   --space-1: 4px;
   --space-2: 8px;
@@ -22,18 +25,38 @@
   --text-title: 20px;
   --surface: var(--dsw-alias-bg-layer-1, #fff);
   --surface-raised: var(--dsw-alias-bg-layer-2, #f5f6f8);
+  --surface-active: var(--dsw-alias-bg-layer-3, #ecedf1);
   --text-primary: var(--dsw-alias-label-primary, #0f1114);
   --text-secondary: var(--dsw-alias-label-secondary, #565b64);
+  --text-tertiary: var(--dsw-alias-label-tertiary, #8a8f99);
   --accent: var(--dsw-alias-brand-primary-new-colorprimary-new-color, #4b6bfb);
   --danger: #e5484d;
+  --danger-strong: #b3261e;
   --border: var(--dsw-alias-border-l2, #e2e4e9);
-  --code-bg: var(--dsw-alias-bg-layer-2, #f5f6f8);
+  --border-strong: var(--dsw-alias-border-l3, #cfd2d9);
+  --code-bg: var(--surface-raised);
   --reading-column: 760px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
   --radius-card: 8px;
   --radius-bubble: 10px;
   --radius-pill: 999px;
+  --scrim: rgba(15, 17, 20, 0.45);
+  --shadow-dialog: 0 12px 40px rgba(15, 17, 20, 0.18);
+  --shadow-panel: 0 4px 16px rgba(0, 0, 0, 0.12);
   --motion-micro: 150ms;
   --motion-surface: 250ms;
+}
+
+/* ── §2.1 暗臂（W-UI-1 T1：views.css 首个暗规则组）────────────────
+ * 色值面随平台暗块自动翻转（alias 消费）；本块只换平台不覆盖的质感/
+ * 状态值——深面纯阴影不可见 → shadow+hairline glow 混合（工单 §2.2 形）；
+ * scrim 加深保层差可读；danger 文本色提亮保 ≥4.5 对比。 */
+body[data-ds-dark-theme] {
+  --scrim: rgba(0, 0, 0, 0.65);
+  --shadow-dialog: 0 12px 40px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.07);
+  --shadow-panel: 0 4px 16px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.07);
+  --danger-strong: #ff7a7a;
 }
 
 /* ── 侧栏列布局钉（W-USE-2 T4 S6 三修形）────────────────────────
@@ -156,7 +179,7 @@
   height: 100%;
   min-height: 0;
   font-size: 13px;
-  color: var(--dsw-alias-label-primary, #0f1114);
+  color: var(--text-primary);
 }
 
 .web-code-nav form {
@@ -167,9 +190,9 @@
   width: 100%;
   box-sizing: border-box;
   padding: 6px 10px;
-  border: 1px solid var(--dsw-alias-border-l2, #e2e4e9);
-  border-radius: var(--dsw-radius-sm, 8px);
-  background: var(--dsw-alias-bg-layer-1, #fff);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
   color: inherit;
   outline: none;
 }
@@ -177,7 +200,7 @@
 .web-code-nav form input:focus {
   /* 真 dsh 词汇表：brand-primary=近黑墨色；accent 蓝 = brand-primary-new-color
      （light deepseek-500 / dark deepseek-450），fallback 兜无 shell 面。 */
-  border-color: var(--dsw-alias-brand-primary-new-colorprimary-new-color, #4b6bfb);
+  border-color: var(--accent);
 }
 
 .web-code-nav-search {
@@ -189,7 +212,7 @@
 
 .web-code-nav-search [data-search-empty] {
   padding: 6px 8px;
-  color: var(--dsw-alias-label-tertiary, #8a8f99);
+  color: var(--text-tertiary);
 }
 
 .web-code-nav-list {
@@ -213,14 +236,14 @@
   box-sizing: border-box;
   padding: 7px 8px 7px 10px;
   border: 0;
-  border-radius: var(--dsw-radius-sm, 8px);
+  border-radius: var(--radius-sm);
   background: transparent;
   color: inherit;
   text-align: left;
 }
 
 .web-code-nav-row:hover {
-  background: var(--dsw-alias-bg-layer-2, #f5f6f8);
+  background: var(--surface-raised);
 }
 
 .web-code-nav-main {
@@ -272,19 +295,19 @@
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: var(--dsw-alias-label-tertiary, #8a8f99);
+  color: var(--text-tertiary);
   font-size: 12px;
   line-height: 1;
   cursor: pointer;
 }
 
 .web-code-session-action:hover {
-  background: var(--dsw-alias-bg-layer-3, #ecedf1);
-  color: var(--dsw-alias-label-primary, #0f1114);
+  background: var(--surface-active);
+  color: var(--text-primary);
 }
 
 .web-code-session-action:focus-visible {
-  outline: 2px solid var(--dsw-alias-brand-primary-new-colorprimary-new-color, #4b6bfb);
+  outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
 
@@ -300,9 +323,9 @@
   flex: 1 1 auto;
   min-width: 0;
   padding: 4px 8px;
-  border: 1px solid var(--dsw-alias-brand-primary-new-colorprimary-new-color, #4b6bfb);
-  border-radius: var(--dsw-radius-sm, 8px);
-  background: var(--dsw-alias-bg-layer-1, #fff);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
   color: inherit;
   font: inherit;
   font-size: 13px;
@@ -318,7 +341,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(15, 17, 20, 0.45);
+  background: var(--scrim);
   padding: 20px;
 }
 
@@ -330,12 +353,12 @@
   width: 100%;
   box-sizing: border-box;
   padding: 18px;
-  border-radius: var(--dsw-radius-md, 12px);
-  background: var(--dsw-alias-bg-layer-1, #fff);
-  box-shadow: 0 12px 40px rgba(15, 17, 20, 0.18);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-dialog);
   font-size: 13px;
   line-height: 1.55;
-  color: var(--dsw-alias-label-primary, #0f1114);
+  color: var(--text-primary);
 }
 
 .web-code-dialog-actions {
@@ -346,33 +369,33 @@
 
 .web-code-dialog-actions button {
   padding: 6px 14px;
-  border: 1px solid var(--dsw-alias-border-l2, #e2e4e9);
-  border-radius: var(--dsw-radius-sm, 8px);
-  background: var(--dsw-alias-bg-layer-1, #fff);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
   color: inherit;
   font: inherit;
   cursor: pointer;
 }
 
 .web-code-dialog-actions button:hover {
-  background: var(--dsw-alias-bg-layer-2, #f5f6f8);
+  background: var(--surface-raised);
 }
 
 /* 破坏性确认钮：dsh 词汇表无 danger token（同 hover 注例——以字面量兜），
  * 用红系描边字 + hover 实底，与中性 Cancel 形成双档对照。 */
 .web-code-dialog-actions .web-code-danger-action {
-  border-color: #e5484d;
-  color: #e5484d;
+  border-color: var(--danger);
+  color: var(--danger);
 }
 
 .web-code-dialog-actions .web-code-danger-action:hover {
-  background: #e5484d;
+  background: var(--danger);
   color: #fff;
 }
 
 .web-code-nav-row[data-selected] {
-  background: var(--dsw-alias-bg-layer-3, #ecedf1);
-  box-shadow: inset 2px 0 0 var(--dsw-alias-brand-primary-new-colorprimary-new-color, #4b6bfb);
+  background: var(--surface-active);
+  box-shadow: inset 2px 0 0 var(--accent);
 }
 
 .web-code-nav-title {
@@ -385,12 +408,12 @@
 
 .web-code-nav-meta {
   font-size: 11px;
-  color: var(--dsw-alias-label-tertiary, #8a8f99);
+  color: var(--text-tertiary);
 }
 
 .web-code-nav-snippet {
   font-size: 12px;
-  color: var(--dsw-alias-label-secondary, #565b64);
+  color: var(--text-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -401,14 +424,14 @@
   flex-direction: column;
   gap: 6px;
   padding: 10px;
-  border: 1px solid var(--dsw-alias-border-l2, #e2e4e9);
-  border-radius: var(--dsw-radius-sm, 8px);
-  color: var(--dsw-alias-label-secondary, #565b64);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
 }
 
 .web-code-nav [data-empty-state] {
   padding: 16px 10px;
-  color: var(--dsw-alias-label-tertiary, #8a8f99);
+  color: var(--text-tertiary);
   line-height: 1.5;
 }
 
@@ -420,7 +443,7 @@
   align-items: center;
   min-height: 64px;
   padding: 0 16px;
-  color: var(--dsw-alias-label-tertiary, #8a8f99);
+  color: var(--text-tertiary);
 }
 
 .web-code-conversation {
@@ -428,7 +451,7 @@
   flex-direction: column;
   height: 100%;
   min-height: 0;
-  color: var(--dsw-alias-label-primary, #0f1114);
+  color: var(--text-primary);
 }
 
 .web-code-conversation-header {
@@ -436,7 +459,7 @@
   align-items: center;
   gap: 8px;
   padding: 10px 20px;
-  border-bottom: 1px solid var(--dsw-alias-border-l2, #e2e4e9);
+  border-bottom: 1px solid var(--border);
   flex: none;
 }
 
@@ -449,9 +472,9 @@
 
 /* CC 级可读列：居中限宽，长文不拉满整幅。 */
 .web-code-message {
-  max-width: var(--reading-column, 760px);
+  max-width: var(--reading-column);
   margin: 0 auto 18px;
-  border-radius: var(--dsw-radius-md, 12px);
+  border-radius: var(--radius-md);
   padding: 10px 14px;
   box-sizing: border-box;
   position: relative;
@@ -471,9 +494,9 @@
   justify-content: center;
   padding: 0;
   border: 0;
-  border-radius: var(--dsw-radius-sm, 8px);
+  border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--dsw-alias-label-tertiary, #8a8f99);
+  color: var(--text-tertiary);
   font-size: 14px;
   line-height: 1;
   cursor: pointer;
@@ -487,17 +510,17 @@
 }
 
 .web-code-copy-btn:hover {
-  background: var(--dsw-alias-bg-layer-3, #ecedf1);
-  color: var(--dsw-alias-label-primary, #0f1114);
+  background: var(--surface-active);
+  color: var(--text-primary);
 }
 
 .web-code-copy-btn:focus-visible {
-  outline: 2px solid var(--dsw-alias-brand-primary-new-colorprimary-new-color, #4b6bfb);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
 .web-code-copy-btn[data-copied='true'] {
-  color: var(--dsw-alias-label-secondary, #565b64);
+  color: var(--text-secondary);
 }
 
 /* W-USE-3 T3（S3）：重新生成钮——复制钮同族（28×28 hover 显隐），定位左移
@@ -519,12 +542,12 @@
 }
 
 .web-code-regen-btn:hover:not(:disabled) {
-  background: var(--dsw-alias-bg-layer-3, #ecedf1);
-  color: var(--dsw-alias-label-primary, #0f1114);
+  background: var(--surface-active);
+  color: var(--text-primary);
 }
 
 .web-code-regen-btn:focus-visible {
-  outline: 2px solid var(--dsw-alias-brand-primary-new-colorprimary-new-color, #4b6bfb);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
@@ -540,7 +563,7 @@
   top: 11px;
   right: 42px;
   font-size: 12px;
-  color: var(--dsw-alias-label-secondary, #565b64);
+  color: var(--text-secondary);
   pointer-events: none;
 }
 
@@ -551,8 +574,8 @@
 }
 
 .web-code-message[data-role='user'] {
-  background: var(--dsw-alias-bg-layer-2, #f5f6f8);
-  border: 1px solid var(--dsw-alias-border-l2, #e2e4e9);
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
 }
 
 .web-code-message[data-role='assistant'] {
@@ -563,12 +586,12 @@
 
 .web-code-message-meta {
   font-size: 11px;
-  color: var(--dsw-alias-label-tertiary, #8a8f99);
+  color: var(--text-tertiary);
   margin-bottom: 6px;
 }
 
 .web-code-message-body {
-  font-size: var(--text-body, 15px);
+  font-size: var(--text-body);
   line-height: 1.6;
   word-break: break-word;
 }
@@ -583,7 +606,7 @@
 
 .web-code-text code {
   font-size: 13px;
-  background: var(--dsw-alias-bg-layer-2, #f5f6f8);
+  background: var(--surface-raised);
   border-radius: 4px;
   padding: 1px 5px;
 }
@@ -593,15 +616,15 @@
   align-items: center;
   gap: 6px;
   font-size: 12px;
-  color: var(--dsw-alias-label-secondary, #565b64);
+  color: var(--text-secondary);
 }
 
 .web-code-annotation {
   margin: 4px 0 12px;
   padding: 6px 10px;
-  border-left: 2px solid var(--dsw-alias-border-l3, #cfd2d9);
+  border-left: 2px solid var(--border-strong);
   font-size: 12px;
-  color: var(--dsw-alias-label-tertiary, #8a8f99);
+  color: var(--text-tertiary);
 }
 
 /* W-USE-3 T1（S1 thinking-ready，工单 §2）：思考面板——展开区 13px/1.6
@@ -638,7 +661,7 @@
   height: 1em;
   margin-left: 2px;
   vertical-align: text-bottom;
-  background: var(--dsw-alias-brand-primary-new-colorprimary-new-color, #4b6bfb);
+  background: var(--accent);
   border-radius: 1px;
   animation: web-code-cursor-blink 1s steps(1) infinite;
 }
@@ -655,7 +678,7 @@
 
 /* 连接错误提示条。 */
 .web-code-conversation-header [data-conn-error] {
-  color: #b3261e;
+  color: var(--danger-strong);
 }
 
 /* B3（工单 2026-11-27-b3）：状态条 / 交付物卡 / 设置面板 */
@@ -665,23 +688,23 @@
   align-items: center;
   padding: 4px 12px;
   font-size: 12px;
-  color: var(--dsw-alias-label-primary, #0f1114);
-  border-top: 1px solid var(--dsw-alias-border-l2, #e2e4e9);
-  background: var(--dsw-alias-bg-layer-2, #f7f8fa);
+  color: var(--text-primary);
+  border-top: 1px solid var(--border);
+  background: var(--surface-raised);
 }
 .web-code-deliverables {
   margin: 12px 16px;
   padding: 10px 12px;
-  border: 1px solid var(--dsw-alias-border-l2, #e2e4e9);
-  border-radius: var(--dsw-radius-sm, 8px);
-  background: var(--dsw-alias-bg-layer-1, #ffffff);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
   font-size: 13px;
 }
 .web-code-deliverables-title { font-weight: 600; margin-bottom: 6px; }
 .web-code-deliverables-summary {
   margin-top: 6px;
   white-space: pre-wrap;
-  color: var(--dsw-alias-label-primary, #0f1114);
+  color: var(--text-primary);
 }
 .web-code-deliverables-note { margin-top: 6px; font-size: 11px; opacity: 0.65; }
 .web-code-settings { display: inline-block; }
@@ -692,10 +715,10 @@
   z-index: 30;
   min-width: 220px;
   padding: 10px 12px;
-  border: 1px solid var(--dsw-alias-border-l2, #e2e4e9);
-  border-radius: var(--dsw-radius-sm, 8px);
-  background: var(--dsw-alias-bg-layer-1, #ffffff);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  box-shadow: var(--shadow-panel);
 }
 .web-code-settings-row {
   display: flex;
@@ -708,9 +731,9 @@
 .web-code-workspaces {
   margin: 12px 16px;
   padding: 10px 12px;
-  border: 1px solid var(--dsw-alias-border-l2, #e2e4e9);
-  border-radius: var(--dsw-radius-sm, 8px);
-  background: var(--dsw-alias-bg-layer-1, #ffffff);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
   font-size: 13px;
 }
 .web-code-workspaces-title { font-weight: 600; margin-bottom: 6px; }
@@ -721,15 +744,15 @@
   padding: 4px 8px;
   text-align: left;
   border: 1px solid transparent;
-  border-radius: var(--dsw-radius-sm, 8px);
+  border-radius: var(--radius-sm);
   background: transparent;
   cursor: pointer;
   font: inherit;
-  color: var(--dsw-alias-label-primary, #0f1114);
+  color: var(--text-primary);
 }
-.web-code-workspaces-option:hover { background: var(--dsw-alias-bg-layer-2, #f7f8fa); }
+.web-code-workspaces-option:hover { background: var(--surface-raised); }
 .web-code-workspaces-option[data-workspace-selected] {
-  border-color: var(--dsw-alias-border-l2, #e2e4e9);
-  background: var(--dsw-alias-bg-layer-2, #f7f8fa);
+  border-color: var(--border);
+  background: var(--surface-raised);
   font-weight: 600;
 }
