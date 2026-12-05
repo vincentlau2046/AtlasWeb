@@ -12,6 +12,7 @@ import type { MarkdownLabels } from '@atlasweb/web-primitives'
 import type { BlockVM, ConversationModel, MessageVM } from '../projection.ts'
 import { writeAnchor, type ReadingAnchor } from '../readingAnchor.ts'
 import { computeVisibleRange, REPLAY_OVERSCAN, REPLAY_WINDOW_SIZE, type WindowRange } from '../windowing.ts'
+import { LightConeMark } from './brandMark.tsx'
 
 /** Read-only Code view markdown chrome (English; locale edge lives with the shell host). */
 const MARKDOWN_LABELS: MarkdownLabels = {
@@ -252,11 +253,18 @@ function BlockRow({ block }: { block: BlockVM }) {
   )
 }
 
-/** The empty-conversation face (RF2). */
+/** The empty-conversation face (RF2；W-UI-1 T4 品牌化——光锥徽标 + 标题 +
+ * 引导文案；标题句逐字保留，纯文本态无腿依赖。徽标呼吸 2s 归 CSS）。 */
 function EmptyState({ status }: { status: ConversationModel['status'] }) {
   return (
-    <div data-empty-state>
-      {status === 'idle' ? 'No session open.' : 'This session has no messages yet.'}
+    <div className='web-code-empty' data-empty-state>
+      <LightConeMark className='web-code-empty-mark' />
+      <div className='web-code-empty-title'>
+        {status === 'idle' ? 'No session open.' : 'This session has no messages yet.'}
+      </div>
+      <div className='web-code-empty-hint'>
+        Pick a session from the list, or create one to start the conversation.
+      </div>
     </div>
   )
 }

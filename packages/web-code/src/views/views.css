@@ -61,6 +61,10 @@ body {
   --hairline-strong: rgba(15, 17, 20, 0.1);
   /* CTA 深档（accent 直用对白字 4.37 < 4.5 AA——深一档 5.5 达标）。 */
   --accent-strong: #3b5ce0;
+  /* W-UI-1 T4：CTA 渐变族（白字双端点钉——#3b5ce0 5.51 / #5b4bc4 6.46，
+   * 较亮端点亦 ≥4.5，v1.1 补钉①非均值形）。 */
+  --accent-secondary: #5b4bc4;
+  --cta-gradient: linear-gradient(135deg, var(--accent-strong), var(--accent-secondary));
   --motion-micro: 150ms;
   --motion-surface: 250ms;
   --ease-out: cubic-bezier(0.2, 0, 0, 1);
@@ -135,6 +139,139 @@ body[data-ds-dark-theme] {
   }
 }
 
+/* ── 空态品牌面（W-UI-1 T4，工单 §2.5「昇腾光锥」）───────────────
+ * 光锥徽标（LightConeMark，渐变经 CSS var）+ 标题 + 引导文案；徽标
+ * 呼吸 2s（transform-origin 底心——锥体自锚点呼吸），reduce-motion 静帧。 */
+.web-code-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 64px 20px;
+  text-align: center;
+}
+
+.web-code-empty-mark {
+  width: 56px;
+  height: 56px;
+  color: var(--accent);
+  animation: web-code-cone-breathe 2s var(--ease-out) infinite alternate;
+  transform-origin: 50% 88%;
+}
+
+@keyframes web-code-cone-breathe {
+  from {
+    transform: scale(0.96);
+    opacity: 0.75;
+  }
+  to {
+    transform: scale(1.04);
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .web-code-empty-mark {
+    animation: none;
+  }
+}
+
+.web-code-empty-title {
+  font-size: var(--text-subhead);
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.web-code-empty-hint {
+  font-size: var(--text-meta);
+  color: var(--text-tertiary);
+  max-width: 360px;
+  line-height: 1.6;
+}
+
+/* ── 恢复屏（W-UI-1 T4 刷面；格 3 词汇/data 属性零漂移）──────────
+ * 卡片 elevation-3 居中 + 光锥徽标 + 渐变 Redeem CTA；boot 失败路径
+ * 渲染（views.css 随包可达）。 */
+.web-code-recovery {
+  max-width: 560px;
+  margin: 12vh auto 0;
+  padding: var(--space-6) var(--space-5);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow: var(--elevation-3);
+  color: var(--text-primary);
+  line-height: 1.6;
+  font-size: var(--text-meta);
+}
+
+.web-code-recovery-mark {
+  width: 48px;
+  height: 48px;
+  color: var(--accent);
+}
+
+.web-code-recovery h1 {
+  font-size: var(--text-title);
+  font-weight: 600;
+  margin: var(--space-3) 0;
+}
+
+.web-code-recovery p {
+  color: var(--text-secondary);
+  margin: 0 0 var(--space-3);
+}
+
+.web-code-recovery [data-recovery-invalid] {
+  color: var(--danger-strong);
+}
+
+.web-code-recovery input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text-primary);
+  font: inherit;
+  outline: none;
+}
+
+.web-code-recovery input:focus {
+  border-color: var(--accent);
+}
+
+.web-code-recovery input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.web-code-recovery button {
+  margin-top: var(--space-2);
+  padding: 8px 18px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: var(--cta-gradient);
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+
+.web-code-recovery button:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.web-code-recovery button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.web-code-recovery button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 /* ── 侧栏列布局钉（W-USE-2 T4 S6 三修形）────────────────────────
  * flex column：header 行（设置钮内联）/ body（flex-1 滚动）/ footer 常驻底。
  * 输入区全程在视口内且不与 status strip 相交（strip = app 级 grid 行）。 */
@@ -205,17 +342,17 @@ body[data-ds-dark-theme] {
 
 .webcode-new-session-submit {
   flex: 0 0 auto;
-  padding: 6px 12px;
-  border: 1px solid var(--border);
+  padding: 6px 14px;
+  border: 1px solid transparent;
   border-radius: var(--radius-card);
-  background: var(--surface);
-  color: inherit;
+  background: var(--cta-gradient);
+  color: #fff;
   font: inherit;
   cursor: pointer;
 }
 
 .webcode-new-session-submit:hover:not(:disabled) {
-  background: var(--surface-raised);
+  filter: brightness(1.06);
 }
 
 .webcode-new-session-submit:disabled {
@@ -665,6 +802,8 @@ body[data-ds-dark-theme] {
   font-size: 11px;
   color: var(--text-tertiary);
   margin-bottom: 6px;
+  /* W-UI-1 T4：数字面等宽（时间戳跳动抑制，工单 §2.4）。 */
+  font-variant-numeric: tabular-nums;
 }
 
 .web-code-message-body {
@@ -686,6 +825,7 @@ body[data-ds-dark-theme] {
   background: var(--surface-raised);
   border-radius: 4px;
   padding: 1px 5px;
+  font-variant-numeric: tabular-nums;
 }
 
 .web-code-activity {
@@ -768,6 +908,7 @@ body[data-ds-dark-theme] {
   color: var(--text-primary);
   border-top: 1px solid var(--border);
   background: var(--surface-raised);
+  font-variant-numeric: tabular-nums;
 }
 
 /* ── 执行 composer（W-UI-1 T2 质感面）──────────────────────────
@@ -829,7 +970,7 @@ body[data-ds-dark-theme] {
   padding: 8px 16px;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
-  background: var(--accent-strong);
+  background: var(--cta-gradient);
   color: #fff;
   font: inherit;
   cursor: pointer;

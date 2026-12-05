@@ -364,6 +364,7 @@ test('composer glass: backdrop blur + alpha floor + hairline + radius + composit
         before: el !== null ? getComputedStyle(el, '::before').backgroundImage : '',
         containerRadius: cs?.borderRadius ?? '',
         btnRadius: btn !== null ? getComputedStyle(btn).borderRadius : '',
+        btnBack: btn !== null ? getComputedStyle(btn).backgroundImage : '',
         containerColor: cs?.color ?? '',
         ancestorBg,
       }
@@ -426,6 +427,8 @@ test('composer glass: backdrop blur + alpha floor + hairline + radius + composit
       expect(face.before, `hairline gradient ${scheme}`).toContain('linear-gradient')
       expect(face.containerRadius, `container radius ${scheme}`).toBe('12px')
       expect(face.btnRadius, `submit radius ${scheme}`).toBe('8px')
+      // T4：submit CTA 渐变（token 族同源——渐变端点白字钉归 L14 逐端断）。
+      expect(face.btnBack, `submit gradient ${scheme}`).toContain('linear-gradient')
       // 有效合成底对比度钉（护栏面：玻璃不可牺牲文本可读）。
       const ratio = await compositeContrast()
       expect(ratio, `composite contrast ${scheme}`).toBeGreaterThanOrEqual(4.5)
@@ -540,6 +543,121 @@ test('reduce motion: entrance duration 0s + press transform off under emulation'
     // 静置面零动效；光标/菜单/copy 既有组件级 guard 并存不重复断）。
     expect(face.name).toBe('none')
     expect(face.duration).toBe('0s')
+  } finally {
+    await host.close()
+  }
+})
+
+// ——— L12 tabular-nums（W-UI-1 T4）：数字面等宽 computed ———
+
+test('tabular numerals: meta + code faces use tabular-nums', async ({ page }) => {
+  const host = await launchInstalledBin(installed, `${sessionsRoot}/main`)
+  try {
+    // long-0360（fenced code 块样本，i%9 置码——short-0001 纯文本无 code 面）。
+    await page.goto(host.redeemUrl)
+    await page.goto(`${host.baseUrl}/?session=long-0360`)
+    await expect(page.locator('[data-settings-toggle]')).toBeVisible({ timeout: 20_000 })
+    const face = await page.evaluate(() => ({
+      meta: getComputedStyle(document.querySelector('.web-code-message-meta')!).fontVariantNumeric,
+      code: getComputedStyle(document.querySelector('.web-code-text pre code')!).fontVariantNumeric,
+    }))
+    // T4 前基线：'normal' = 预注册红处。
+    expect(face.meta).toContain('tabular-nums')
+    expect(face.code).toContain('tabular-nums')
+  } finally {
+    await host.close()
+  }
+})
+
+// ——— L13 空态光锥徽标（W-UI-1 T4）：品牌识别 + 呼吸动效 + reduce 静帧 ———
+
+test('empty state: brand light-cone mark + breathing animation + reduce static', async ({ page }) => {
+  const host = await launchInstalledBin(installed, `${sessionsRoot}/main`)
+  try {
+    // 无 ?session → idle 空态面（transcript 区）。
+    await page.goto(host.redeemUrl)
+    await page.goto(host.baseUrl)
+    await expect(page.locator('[data-empty-state]')).toBeVisible({ timeout: 20_000 })
+    const mark = page.locator('[data-empty-state] [data-brand-mark]')
+    // T4 前基线：空态纯文本零徽标 → 计数 0 = 预注册红处。
+    await expect(mark).toHaveCount(1)
+    const face = await page.evaluate(() => {
+      const el = document.querySelector('[data-empty-state] [data-brand-mark]')
+      const cs = el !== null ? getComputedStyle(el) : null
+      return { name: cs?.animationName ?? '', duration: cs?.animationDuration ?? '' }
+    })
+    expect(face.name).toBe('web-code-cone-breathe')
+    expect(face.duration).toBe('2s')
+    // reduce 仿真：呼吸静帧（§2 动效钉）。
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await expect
+      .poll(() => page.evaluate(() => getComputedStyle(document.querySelector('[data-empty-state] [data-brand-mark]')!).animationName))
+      .toBe('none')
+  } finally {
+    await host.close()
+  }
+})
+
+// ——— L14 CTA 渐变（W-UI-1 T4）：token 渐变 + 白字双端点对比钉 ———
+
+test('CTA gradient: token gradient on composer submit + white text contrast vs both endpoints', async ({ page }) => {
+  test.setTimeout(120_000)
+  // CTA 实体 = composer submit（NewSessionPanel exec 门控——readonly 零 CTA
+  // 实体，index.tsx:291-293；恢复屏 Redeem 渐变归 L15）。
+  const host = await launchInstalledBinExecution(installed)
+  try {
+    await page.goto(host.redeemUrl)
+    await page.goto(`${host.baseUrl}/?workspace=${encodeURIComponent(host.workspaceId)}&session=short-0001`)
+    await expect(page.locator('[data-exec-composer]')).toBeVisible({ timeout: 20_000 })
+    const grad = await page.evaluate(() => {
+      const el = document.querySelector('[data-exec-submit]')
+      const cs = el !== null ? getComputedStyle(el) : null
+      return { image: cs?.backgroundImage ?? '', color: cs?.color ?? '' }
+    })
+    // T4 前基线：纯色底 → 渐变缺席 = 预注册红处。
+    expect(grad.image).toContain('linear-gradient')
+    // 白字对渐变双端点各自 ≥4.5（v1.1 补钉①——较亮端点钉，非均值）。
+    const stops = grad.image.match(/rgba?\([^)]+\)/g) ?? []
+    expect(stops.length).toBeGreaterThanOrEqual(2)
+    const lum = (c: string): number => {
+      const m = c.match(/rgba?\(([^)]+)\)/)
+      if (m === null) return -1
+      const [r, g, b] = m[1].split(',').map(s => Number(s.trim()) / 255)
+      const lin = (v: number): number => (v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4))
+      return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+    }
+    for (const stop of stops) {
+      const l1 = lum(stop)
+      const l2 = lum('rgb(255, 255, 255)')
+      const ratio = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05)
+      expect(ratio, `gradient stop ${stop} vs white`).toBeGreaterThanOrEqual(4.5)
+    }
+    expect(grad.color).toBe('rgb(255, 255, 255)')
+  } finally {
+    await host.close()
+  }
+})
+
+// ——— L15 恢复屏刷（W-UI-1 T4）：品牌徽标 + CTA 渐变 + 词汇族连续 ———
+
+test('recovery screen: brand mark + gradient CTA + vocabulary continuity', async ({ page }) => {
+  const host = await launchInstalledBin(installed, `${sessionsRoot}/main`)
+  try {
+    // 服务端消费单次 token → 携已消费 token 重访 → boot 兑换 401 → 恢复屏。
+    const redeem = await fetch(host.redeemUrl)
+    expect(redeem.ok, 'first redemption must succeed').toBe(true)
+    await page.goto(`${host.baseUrl}/?token=${encodeURIComponent(host.token)}`)
+    await expect(page.getByRole('alert')).toBeVisible({ timeout: 20_000 })
+    // T4 前基线：恢复屏零品牌零类化 → 徽标缺席 = 预注册红处。
+    await expect(page.locator('[data-recovery-notice] [data-brand-mark]')).toHaveCount(1)
+    const grad = await page.evaluate(() => {
+      const btn = Array.from(document.querySelectorAll('button')).find(b => b.textContent === 'Redeem')
+      return btn !== null ? getComputedStyle(btn).backgroundImage : ''
+    })
+    expect(grad).toContain('linear-gradient')
+    // 词汇族连续（A1 既设面——格 3 语义零漂移）。
+    await expect(page.getByRole('textbox', { name: 'Launch token' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Redeem' })).toBeVisible()
   } finally {
     await host.close()
   }

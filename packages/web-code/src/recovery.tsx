@@ -6,7 +6,11 @@
 // 面不动）；静态面 auth 前服务零变（本屏经静态面 boot 路径可达）。词汇
 // 族连续：role=alert + AtlasWeb 措辞（A1 'expired link explains recovery'
 // 腿与 NavigationColumnView 会话 401 指引同族）；零自动授权显文。
+// W-UI-1 T4 刷面：inline style 全撤 → views.css token 类（卡片 elevation-3
+// + 光锥徽标 + 渐变 Redeem CTA）；词汇/data 属性/文案逐字保留（A1 :77/:102
+// 两腿在押）。
 import { useState, type FormEvent } from 'react'
+import { LightConeMark } from './views/brandMark.tsx'
 
 export interface LaunchRecoveryScreenProps {
   /** boot 失败 detail（error message 原文；说明面）。 */
@@ -36,47 +40,32 @@ export function LaunchRecoveryScreen({ detail, redeem }: LaunchRecoveryScreenPro
     if (!ok) setInvalid(true)
   }
   return (
-    <div
-      role="alert"
-      data-recovery-notice=""
-      style={{
-        maxWidth: 560,
-        margin: '15vh auto 0',
-        padding: '0 16px',
-        fontFamily: 'system-ui, sans-serif',
-        lineHeight: 1.5,
-      }}
-    >
+    <div className='web-code-recovery' role='alert' data-recovery-notice=''>
+      <LightConeMark className='web-code-recovery-mark' />
       <h1>AtlasWeb session required</h1>
       <p>
         AtlasWeb could not open this link ({detail}). The open link is single-use
         and may have expired, or the session cookie is gone.
       </p>
       {invalid && (
-        <p data-recovery-invalid="">
+        <p data-recovery-invalid=''>
           That launch token was not accepted (invalid or already redeemed).
         </p>
       )}
       <form onSubmit={submit}>
         <input
-          type="text"
-          aria-label="Launch token"
-          data-recovery-token-input=""
+          type='text'
+          aria-label='Launch token'
+          data-recovery-token-input=''
           value={token}
           onChange={event => {
             setToken(event.target.value)
             setInvalid(false)
           }}
-          placeholder="Paste a launch token"
-          autoComplete="off"
-          style={{ width: '100%', boxSizing: 'border-box', padding: 8, fontSize: 14 }}
+          placeholder='Paste a launch token'
+          autoComplete='off'
         />
-        <button
-          type="submit"
-          data-recovery-redeem=""
-          disabled={submitting || trimmed === ''}
-          style={{ marginTop: 8, padding: '6px 16px', fontSize: 14 }}
-        >
+        <button type='submit' data-recovery-redeem='' disabled={submitting || trimmed === ''}>
           Redeem
         </button>
       </form>
