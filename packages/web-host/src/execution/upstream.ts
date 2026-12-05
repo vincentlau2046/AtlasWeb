@@ -73,12 +73,16 @@ export interface ExecutionUpstream {
   onEvent(cb: (e: WebExecutionEvent) => void): () => void
   /** §6 恢复原语（kernel replaySince 透传）。 */
   replaySince(workspaceId: string, sessionId: string, cursor?: string): ExecutionReplay
-  /** 格 5：新会话创建（首发 turn 携带；route 层直调，不经 kernel 命令并型）。 */
-  createSession(input: { workspaceId: string; text: string }): Promise<{ sessionId: string }>
+  /** 格 5：新会话创建（首发 turn 携带；route 层直调，不经 kernel 命令并型）。
+   *  W-DLV-1 T1：forkFromSessionId 在场 = 派生（spawn `--resume <id>
+   *  --fork-session`——引擎语义 restore.ts:131-170：保留新启动 session id，
+   *  父转录入上下文，父转录零改写；host 零 transcript 写红线不变）。 */
+  createSession(input: { workspaceId: string; text: string; forkFromSessionId?: string }): Promise<{ sessionId: string }>
 }
 
-/** 格 5：会话创建器 seam（缺省 = createSpawnCliSessionCreator 真体；单测注入）。 */
-export type SessionCreator = (input: { workspaceId: string; text: string }) => Promise<string>
+/** 格 5：会话创建器 seam（缺省 = createSpawnCliSessionCreator 真体；单测注入）。
+ *  W-DLV-1 T1：forkFromSessionId 透传（派生面）。 */
+export type SessionCreator = (input: { workspaceId: string; text: string; forkFromSessionId?: string }) => Promise<string>
 
 export interface ExecutionUpstreamOptions {
   /** 已认证连接身份真源（§5：actorId 服务端解析）——必填 fail-closed（F2）。 */
@@ -316,7 +320,8 @@ export function streamJsonSessionId(line: string): string | null {
 
 /**
  * 格 5 会话创建器真体工厂：spawn `atlas -p <text>` **无 --resume**（新会话
- * 语义；其余旗标与 runTurn 形一致——stream-json + verbose + 审批通道），
+ * 语义；forkFromSessionId 在场 = W-DLV-1 派生形，头部插 --resume/--fork-session；
+ * 其余旗标与 runTurn 形一致——stream-json + verbose + 审批通道），
  * cwd = 授权 workspace 目录。stdout 泵：approval_request → fail-closed deny
  * 决策行回写（创建回合无 kernel 审批链，零工具放行）；result 行 → stdin
  * end()（防悬挂同形，见 runTurn 注记）+ session_id 捕获。结算权威 = close/
@@ -340,7 +345,15 @@ export function createSpawnCliSessionCreator(options: {
       cliPath,
       // 无 --resume：新会话语义（格 5）。--output-format/--verbose/
       // --approval-channel 与 runTurn 形一致（结构化 stdout + 结构化审批面）。
-      ['-p', input.text, '--output-format', 'stream-json', '--verbose', '--approval-channel', 'stream-json'],
+      // W-DLV-1 T1：forkFromSessionId 在场 → 头部插 `--resume <id>
+      // --fork-session`（§2 钉 args 序：fork 三元组紧跟 -p text；引擎
+      // --fork-session 仅与 --resume/--continue 同 consum（parse.ts:287），
+      // 语义 = 保留新 session id + 父转录入上下文 + 父转录零改写）。
+      [
+        '-p', input.text,
+        ...(input.forkFromSessionId !== undefined ? ['--resume', input.forkFromSessionId, '--fork-session'] : []),
+        '--output-format', 'stream-json', '--verbose', '--approval-channel', 'stream-json',
+      ],
       { cwd: dir, stdio: ['pipe', 'pipe', 'pipe'] },
     )
     child.stdin?.on('error', () => {})

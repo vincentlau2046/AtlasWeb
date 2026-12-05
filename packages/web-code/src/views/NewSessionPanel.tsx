@@ -20,7 +20,10 @@ export interface NewSessionPanelProps {
   selectedWorkspaceId: string | null
   /** 创建面拒绝明示（status.error 同族；挂点未装配则组件不在场）。 */
   createError?: { code: string; message: string }
-  onCreate(workspaceId: string, text: string): void | Promise<void>
+  /** W-DLV-1 T1 派生源（在场 → 复选「从「<title>」派生」；null = 零复选，
+   *  现状形零回归）。源 = exec ready ∧ 已 attach 会话 ∧ 列表行 title。 */
+  derive?: { sessionId: string; title: string } | null
+  onCreate(workspaceId: string, text: string, forkFromSessionId?: string): void | Promise<void>
 }
 
 /** 工作区解析（单 auto / 多需选择 / 空或选择不在列表内不杜撰 → null）。 */
@@ -33,7 +36,7 @@ export function resolveCreateWorkspace(
   return null
 }
 
-export function NewSessionPanel({ workspaces, selectedWorkspaceId, createError, onCreate }: NewSessionPanelProps) {
+export function NewSessionPanel({ workspaces, selectedWorkspaceId, createError, derive, onCreate }: NewSessionPanelProps) {
   // workspaces 空 → 零渲染（无授权工作区 = 无创建目标，fail-closed）。
   if (workspaces.length === 0) return null
   return (
@@ -41,14 +44,21 @@ export function NewSessionPanel({ workspaces, selectedWorkspaceId, createError, 
       workspaces={workspaces}
       selectedWorkspaceId={selectedWorkspaceId}
       createError={createError}
+      derive={derive}
       onCreate={onCreate}
     />
   )
 }
 
-function NewSessionForm({ workspaces, selectedWorkspaceId, createError, onCreate }: NewSessionPanelProps) {
+function NewSessionForm({ workspaces, selectedWorkspaceId, createError, derive, onCreate }: NewSessionPanelProps) {
   const [text, setText] = useState('')
   const [pending, setPending] = useState(false)
+  // W-DLV-1 T1：派生复选（默认不勾 = 现状形；勾选 → onCreate 携
+  // derive.sessionId）。工作区锁 binding 工作区（§2 钉）：面板内本无选择器
+  // （解析 = 单 auto/选中项，hint 面），锁语义 = 解析规则不因勾选放宽——
+  // 未选工作区（多 ws 未选）勾派生 → workspaceId null → hint + 禁提交
+  // （不杜撰跨 ws 绑定；fork 源 id 引擎按 cwd 工程目录键检索）。
+  const [deriveOn, setDeriveOn] = useState(false)
   const workspaceId = resolveCreateWorkspace(workspaces, selectedWorkspaceId)
   // IME 防误发：composition 生命周期观察（primitives keyboard-composition——
   // 含 compositionend 后迟到闭合 keydown 边）；挂载即观察，卸载即 dispose。
@@ -60,11 +70,12 @@ function NewSessionForm({ workspaces, selectedWorkspaceId, createError, onCreate
   }, [])
   const submit = (): void => {
     if (pending || workspaceId === null || text.trim().length === 0) return
+    const forkFromSessionId = deriveOn && derive !== null && derive !== undefined ? derive.sessionId : undefined
     setPending(true)
     // 成功清输入、失败保留（Composer 同族）；错误面由 status.error 承载
     // （props 回流 data-new-session-error）；finally 释放在途（失败可重试）。
     void (async () => {
-      await onCreate(workspaceId, text)
+      await onCreate(workspaceId, text, forkFromSessionId)
       setText('')
     })().catch(() => {}).finally(() => setPending(false))
   }
@@ -76,6 +87,21 @@ function NewSessionForm({ workspaces, selectedWorkspaceId, createError, onCreate
       )}
       {workspaceId === null && (
         <div className='webcode-new-session-hint' data-new-session-hint>请先选择工作区再新建会话</div>
+      )}
+      {/* W-DLV-1 T1 派生复选：在场才渲染（derive null/缺省 = 零复选，现状形
+          零回归）；勾选 = 创建回合携 --resume <源> --fork-session（引擎保留
+          新 id，父转录零改写）。 */}
+      {derive !== null && derive !== undefined && (
+        <label className='webcode-new-session-derive' data-new-session-derive>
+          <input
+            type='checkbox'
+            data-new-session-derive-check
+            checked={deriveOn}
+            disabled={pending}
+            onChange={e => setDeriveOn(e.target.checked)}
+          />
+          <span>从「{derive.title}」派生</span>
+        </label>
       )}
       {/* form submit 形：Enter 原生提交（submit 钮 type=submit 同族）；
           IME guard 在 keydown 捕获相 preventDefault 拦下 form 提交。 */}

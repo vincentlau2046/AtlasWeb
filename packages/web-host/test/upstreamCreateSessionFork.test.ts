@@ -1,0 +1,155 @@
+// W-DLV-1 T1（§3 RED 腿名单）：派生新建 fork 全链——creator spawn args 逐字
+// + route 预验注入拒。§2 钉：args 序 `['-p', text, '--resume', fork,
+// '--fork-session', '--output-format', 'stream-json', '--verbose',
+// '--approval-channel', 'stream-json']`（fork 时）；fork 缺省零 resume 面
+// （格 5 现状形零回归）；fork 时 result 行 session_id = 新会话 id（引擎
+// restore.ts:145 语义，host 只回读）。route 预验：forkFromSessionId 在场
+// → 非空 string ∧ /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/（首字符禁 '-' =
+// flag 注入钉）→ 违 400 {code:'invalidRequest'} 且 engine 零触达。
+import { describe, expect, test } from 'bun:test'
+import { createWorkspaceAuthorizer } from '../src/execution/workspaceAuth'
+import { createExecutionUpstream, type SpawnSeam } from '../src/execution/upstream'
+import { createExecutionRoutes } from '../src/execution/executionRoutes'
+
+const line = (obj: unknown): string => `${JSON.stringify(obj)}\n`
+
+function fakeSpawn(lines: string[], exitCode: number): {
+  seam: SpawnSeam
+  calls: Array<{ command: string; args: string[]; cwd: string }>
+} {
+  type Listener = (chunk: Buffer) => void
+  const stdoutListeners: Listener[] = []
+  const closeListeners: Array<(code: number | null) => void> = []
+  const calls: Array<{ command: string; args: string[]; cwd: string }> = []
+  const child = {
+    stdout: { on: (_: string, l: Listener) => { stdoutListeners.push(l) } },
+    stderr: { on: () => {} },
+    stdin: { write: () => true, end: () => {}, on: () => {} },
+    on: (ev: string, l: (code: number | null) => void) => { if (ev === 'close') closeListeners.push(l) },
+    kill: () => { closeListeners.forEach((l) => l(null)) },
+  }
+  const seam: SpawnSeam = (command, args, options) => {
+    calls.push({ command, args: [...args], cwd: options.cwd })
+    queueMicrotask(() => {
+      stdoutListeners.forEach((l) => l(Buffer.from(lines.join(''))))
+      closeListeners.forEach((l) => l(exitCode))
+    })
+    return child as never
+  }
+  return { seam, calls }
+}
+
+describe('W-DLV-1 T1: createSpawnCliSessionCreator fork 面派生', () => {
+  test('fork args 逐字：-p, text, --resume, fork, --fork-session, 其余旗序不变', async () => {
+    const { createSpawnCliSessionCreator } = await import('../src/execution/upstream')
+    const f = fakeSpawn([line({ type: 'result', subtype: 'success', session_id: 'child-1' })], 0)
+    const creator = createSpawnCliSessionCreator({ workspaceDir: () => '/tmp/ws1', spawn: f.seam })
+    await creator({ workspaceId: 'ws1', text: '派生首发', forkFromSessionId: 'parent-abc' })
+    expect(f.calls.length).toBe(1)
+    expect(f.calls[0]!.args).toEqual([
+      '-p', '派生首发',
+      '--resume', 'parent-abc', '--fork-session',
+      '--output-format', 'stream-json', '--verbose', '--approval-channel', 'stream-json',
+    ])
+  })
+
+  test('fork 缺省（guard：现状形零回归）——args 零 --resume/--fork-session', async () => {
+    const { createSpawnCliSessionCreator } = await import('../src/execution/upstream')
+    const f = fakeSpawn([line({ type: 'result', session_id: 'new-1' })], 0)
+    const creator = createSpawnCliSessionCreator({ workspaceDir: () => '/tmp/ws1', spawn: f.seam })
+    await creator({ workspaceId: 'ws1', text: 'hi' })
+    expect(f.calls[0]!.args).not.toContain('--resume')
+    expect(f.calls[0]!.args).not.toContain('--fork-session')
+  })
+
+  test('fork 时 result 行 id 回读（guard：回读语义与 fork 无关，新 id = 引擎侧产物）', async () => {
+    const { createSpawnCliSessionCreator } = await import('../src/execution/upstream')
+    const f = fakeSpawn([line({ type: 'result', subtype: 'success', session_id: 'child-fresh' })], 0)
+    const creator = createSpawnCliSessionCreator({ workspaceDir: () => '/tmp/ws1', spawn: f.seam })
+    const out = await creator({ workspaceId: 'ws1', text: 'hi', forkFromSessionId: 'parent-abc' })
+    expect(out).toBe('child-fresh')
+  })
+})
+
+describe('W-DLV-1 T1: routes.createSession forkFromSessionId host 预验', () => {
+  const makeEnv = (overrides?: { forkTargetExists?: (sessionId: string) => boolean | Promise<boolean>; omitOracle?: boolean }) => {
+    const auth0 = createWorkspaceAuthorizer()
+    auth0.grantWorkspace('ws1', '/tmp/ws1')
+    let creatorTouches = 0
+    const upstream = createExecutionUpstream({
+      actorId: () => 'conn-1',
+      workspaceDir: (id) => auth0.workspaceDir(id),
+      runTurn: async () => 'completed',
+      sessionCreator: async (input) => {
+        creatorTouches += 1
+        return input.forkFromSessionId === undefined ? 'made-plain' : `made-fork-${input.forkFromSessionId}`
+      },
+    })
+    const routes = createExecutionRoutes({
+      upstream,
+      workspaceAuth: auth0,
+      ...(overrides?.omitOracle === true ? {} : { forkTargetExists: overrides?.forkTargetExists ?? (() => true) }),
+    })
+    return { routes, touches: () => creatorTouches }
+  }
+
+  test("首字符 '-' 注入 → 400 invalidRequest 且 engine 零触达（flag 夹带钉）", async () => {
+    const { routes, touches } = makeEnv()
+    const r = await routes.createSession('ws1', 'hi', '--evil-flag')
+    expect(r.status).toBe(400)
+    expect((r.body as { code?: string }).code).toBe('invalidRequest')
+    expect(touches()).toBe(0)
+  })
+
+  test('合法 fork id 透传 creator；缺省（undefined）不透传键', async () => {
+    const { routes } = makeEnv()
+    const ok = await routes.createSession('ws1', 'hi', 'parent-abc.123')
+    expect(ok.status).toBe(200)
+    expect(ok.body).toEqual({ sessionId: 'made-fork-parent-abc.123' })
+    const plain = await routes.createSession('ws1', 'hi')
+    expect(plain.status).toBe(200)
+    expect(plain.body).toEqual({ sessionId: 'made-plain' })
+  })
+
+  test('预验 regex 面：空串/非字符串/超长/非法字符 → 400 零触达', async () => {
+    const { routes, touches } = makeEnv()
+    for (const bad of ['', 'a'.repeat(129), 'has space', 'has/slash', 'has@at']) {
+      const r = await routes.createSession('ws1', 'hi', bad)
+      expect(r.status).toBe(400)
+      expect((r.body as { code?: string }).code).toBe('invalidRequest')
+    }
+    expect(touches()).toBe(0)
+  })
+
+  // L8 裁定腿（2026-12-06 实勘）：引擎 `-p --resume <miss> --fork-session`
+  // 容忍 miss → 降级全新会话（200 假派生，零继承上下文）——工单前提「引擎
+  // cwd 工程目录键天然设界」为假。fence 收 host 侧：forkTargetExists
+  // store-membership 预验（scope 'main' = 引擎 cwd 键存储部署契约）。
+  test('store-miss forkFrom → 400 invalidRequest 零触达（引擎 cwd 键设界的 host 侧执行）', async () => {
+    const { routes, touches } = makeEnv({ forkTargetExists: (id) => id === 'present-1' })
+    const r = await routes.createSession('ws1', 'hi', 'foreign-ws-session-01')
+    expect(r.status).toBe(400)
+    expect((r.body as { code?: string }).code).toBe('invalidRequest')
+    expect(touches()).toBe(0)
+  })
+
+  test('store-hit forkFrom 透传 creator（oracle 命中形）', async () => {
+    const { routes, touches } = makeEnv({ forkTargetExists: (id) => id === 'present-1' })
+    const ok = await routes.createSession('ws1', 'hi', 'present-1')
+    expect(ok.status).toBe(200)
+    expect(ok.body).toEqual({ sessionId: 'made-fork-present-1' })
+    expect(touches()).toBe(1)
+  })
+
+  test('oracle 缺省 → fail-closed 400 零触达（禁静默放宽缺省形）', async () => {
+    const { routes, touches } = makeEnv({ omitOracle: true })
+    const r = await routes.createSession('ws1', 'hi', 'present-1')
+    expect(r.status).toBe(400)
+    expect((r.body as { code?: string }).code).toBe('invalidRequest')
+    expect(touches()).toBe(0)
+    // 无 forkFrom 的创建不经 oracle（现状形零回归）。
+    const plain = await routes.createSession('ws1', 'hi')
+    expect(plain.status).toBe(200)
+    expect(plain.body).toEqual({ sessionId: 'made-plain' })
+  })
+})

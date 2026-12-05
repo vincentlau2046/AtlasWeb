@@ -248,7 +248,8 @@ export class ExecutionController {
 
   /**
    * 格 5（W-USE-1 ④ 新建会话）：POST /execution/sessions——裸形 body
-   * {workspaceId, text}（非 kernel 命令 envelope：pinned 0.1.131 协议无
+   * {workspaceId, text[, forkFromSessionId]}（W-DLV-1 T1 派生三参形；非 kernel
+   * 命令 envelope：pinned 0.1.131 协议无
    * session.create，bind.sessionId 必填不适用——创建时尚无会话）。200 回读
    * {sessionId}（引擎 result JSON session_id 回读形）；非 2xx / 200 缺
    * sessionId → status.error 明示 + throw（postCommand 同族错误面；fail-closed
@@ -257,10 +258,15 @@ export class ExecutionController {
    * 面——config.execution 缺则控制器不构造，见 index.tsx）。transport.post
    * 网络拒 → commandRejected 明示 + throw（终审 Important 2：不静默）。
    */
-  async createSession(input: { workspaceId: string; text: string }): Promise<{ sessionId: string }> {
+  async createSession(input: { workspaceId: string; text: string; forkFromSessionId?: string }): Promise<{ sessionId: string }> {
     let res: { status: number; body: unknown }
     try {
-      res = await this.transport.post('/execution/sessions', { workspaceId: input.workspaceId, text: input.text })
+      // W-DLV-1 T1：forkFromSessionId 透传（派生面；undefined 键不落 wire）。
+      res = await this.transport.post('/execution/sessions', {
+        workspaceId: input.workspaceId,
+        text: input.text,
+        ...(input.forkFromSessionId === undefined ? {} : { forkFromSessionId: input.forkFromSessionId }),
+      })
     } catch (error) {
       const message = `createSession rejected: ${error instanceof Error ? error.message : String(error)}`
       this.patch({ error: { code: 'commandRejected', message } })

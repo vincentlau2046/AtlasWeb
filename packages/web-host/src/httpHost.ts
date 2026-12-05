@@ -47,6 +47,9 @@ export interface HttpHostOptions {
   execution?: {
     upstream: import('./execution/upstream').ExecutionUpstream
     workspaceAuth: import('./execution/workspaceAuth').WorkspaceAuthorizer
+    /** W-DLV-1 T1 L8 裁定：fork 目标 store-membership 预验（见
+     *  ExecutionRoutesOptions.forkTargetExists）。 */
+    forkTargetExists?: (sessionId: string) => boolean | Promise<boolean>
   }
   /**
    * 可选 fence 扩展（W-USE-1 格 4）：--host 显式配置时传入（裸 IP/localhost
@@ -305,6 +308,9 @@ export function createHttpHost(options: HttpHostOptions): Server {
             const result = await executionRoutes.createSession(
               rec.workspaceId as string,
               rec.text as string,
+              // W-DLV-1 T1：派生源透传（非 string 缺省 = undefined → route
+              // 预验面单点——拆包层零自证）。
+              typeof rec.forkFromSessionId === 'string' ? rec.forkFromSessionId : undefined,
             )
             sendJson(res, result.status, result.body)
             return

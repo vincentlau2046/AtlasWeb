@@ -216,7 +216,19 @@ export async function main(argv: string[]): Promise<void> {
       actorId: () => args.actorId!,
       workspaceDir: (id) => workspaceAuth.workspaceDir(id),
     })
-    execution = { upstream, workspaceAuth }
+    execution = {
+      upstream,
+      workspaceAuth,
+      // W-DLV-1 T1 L8 裁定：fork 目标 store-membership 预验——引擎
+      // `-p --resume <miss> --fork-session` 实勘容忍 miss（降级全新会话，
+      // 200 假派生），fence 收 host 侧。scope 'main' = 引擎 cwd 工程目录键
+      // 存储（部署契约，live runbook 既持）；已删会话（列表隐）同 face——
+      // UI 列表 = 派生源权威。
+      forkTargetExists: async (sessionId) => {
+        const result = await sessionHost.listSessions({ scopeId: 'main' })
+        return result.sessions.some(s => s.sessionId === sessionId)
+      },
+    }
   }
   const server = createHttpHost({
     sessionHost,

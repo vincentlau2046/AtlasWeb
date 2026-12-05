@@ -299,8 +299,15 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
             workspaces={config.execution.workspaces}
             selectedWorkspaceId={wsSelected}
             createError={exec.error}
-            onCreate={(workspaceId, text): Promise<void> => (async () => {
-              const { sessionId } = await execution!.createSession({ workspaceId, text })
+            // W-DLV-1 T1 派生源：exec ready ∧ 已 attach 会话（selectedId）∧
+            // 列表行 title——三者齐 → 复选在场；否则 null 零复选（零回归）。
+            derive={exec.phase === 'ready' && selectedId !== null
+              ? { sessionId: selectedId, title: list.rows.find(r => r.id === selectedId)?.title ?? '(untitled)' }
+              : null}
+            onCreate={(workspaceId, text, forkFromSessionId): Promise<void> => (async () => {
+              const { sessionId } = await execution!.createSession(
+                forkFromSessionId === undefined ? { workspaceId, text } : { workspaceId, text, forkFromSessionId },
+              )
               if (workspaceSelection !== null) workspaceSelection.select(workspaceId)
               await controller.refreshSessions()
               await controller.openSession(sessionId)

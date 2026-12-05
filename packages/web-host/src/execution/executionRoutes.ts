@@ -38,6 +38,14 @@ export type WriteCommandType = (typeof WRITE_COMMAND_TYPES)[number]
 export interface ExecutionRoutesOptions {
   upstream: ExecutionUpstream
   workspaceAuth: WorkspaceAuthorizer
+  /**
+   * W-DLV-1 T1 L8 裁定：fork 目标 store-membership 预验 oracle（组合点
+   * launchCli 从 sessionHost scope 'main' 装配——部署契约 scope 'main' =
+   * 引擎 cwd 工程目录键存储）。forkFromSessionId 在场且 oracle 判否 →
+   * 400 零 upstream 触达。缺省（undefined）= fail-closed（fork 全拒），
+   * 禁静默放宽缺省形。
+   */
+  forkTargetExists?: (sessionId: string) => boolean | Promise<boolean>
   /** 注入面（单测 / 组合根共享）；缺省 = 本域内构造。 */
   queue?: ReturnType<typeof createQueueProjection>
   evidence?: ReturnType<typeof createApprovalEvidenceStore>
@@ -55,8 +63,11 @@ export interface ExecutionRoutes {
    * （workspace 授权对表 + text 非空）后直调 upstream.createSession（route
    * 层新入口，不经 kernel 命令并型——pinned 0.1.143 无 session.create
    * （0.1.131 时点初判，0.1.143 re-pin 复验 @2026-12-04：runtime 域零命中））。
-   * 成功 → 200 {sessionId}（引擎 result JSON session_id 回读形）。 */
-  createSession(workspaceId: string, text: string): Promise<ExecutionDispatchResult>
+   * 成功 → 200 {sessionId}（引擎 result JSON session_id 回读形）。
+   * W-DLV-1 T1：forkFromSessionId 在场 = 派生——host 预验非空 string ∧
+   * /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/（首字符禁 '-' = spawn argv flag
+   * 注入钉，§5-3）→ 违 400 {code:'invalidRequest'} 且 engine 零触达。 */
+  createSession(workspaceId: string, text: string, forkFromSessionId?: string): Promise<ExecutionDispatchResult>
   /** B2 队列读投影（纯投影，零执法）。 */
   queueSnapshot: (workspaceId: string, sessionId: string) => ExecutionQueueSnapshot
   /** B2 审批证据查询（服务端面；workspace 强制限定）。 */
@@ -143,7 +154,7 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
     // 格 5（④ 新建会话）：host 侧预校验同族（E1 授权对表 + 首发 turn 必携
     // 文本），拒且 upstream 零触达；引擎失败 → 502（上游面，非客户端错形
     // 4xx）——message 透传（诊断面），code=engineSessionCreateFailed。
-    createSession: async (workspaceId, text) => {
+    createSession: async (workspaceId, text, forkFromSessionId) => {
       if (typeof workspaceId !== 'string' || workspaceId.length === 0 || !options.workspaceAuth.isGranted(workspaceId)) {
         return {
           status: 403,
@@ -156,8 +167,38 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
           body: { code: 'invalidPayload', message: 'text must be a non-empty string (session creation carries the first turn)', retryable: false },
         }
       }
+      // W-DLV-1 T1：forkFromSessionId host 预验（在场才验；缺省 undefined
+      // 零语义）。首字符禁 '-' = spawn argv 注入钉——`--resume --evil-flag`
+      // 形夹带在入口拒，引擎 fail-closed 兜底不替代入口钉（§5-3）。
+      if (forkFromSessionId !== undefined && !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(forkFromSessionId)) {
+        return {
+          status: 400,
+          body: { code: 'invalidRequest', message: 'forkFromSessionId must match /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/ (leading "-" forbidden: spawn argv injection pin)', retryable: false },
+        }
+      }
+      // W-DLV-1 T1 L8 裁定（2026-12-06 实勘）：引擎 `-p --resume <miss>
+      // --fork-session` 容忍 miss → 降级全新会话（200 假派生，零继承上下文
+      // ——工单前提「引擎检索按 cwd 工程目录键天然设界」实勘为假）。fence 收
+      // host 侧：forkTargetExists store-membership 预验（组合点 launchCli 从
+      // sessionHost scope 'main' 装配；部署契约 scope 'main' = 引擎 cwd 工程
+      // 目录键存储，live runbook 既持）。store-miss（他 ws id / 已删会话
+      // ——列表隐 = 派生源权威缺席）→ 400 零 upstream 触达（零引擎 spawn、
+      // 零降级会话污染）。oracle 缺省 = fail-closed（禁静默放宽缺省形）。
+      if (forkFromSessionId !== undefined) {
+        const known = options.forkTargetExists === undefined
+          ? false
+          : await options.forkTargetExists(forkFromSessionId)
+        if (known !== true) {
+          return {
+            status: 400,
+            body: { code: 'invalidRequest', message: `forkFromSessionId "${forkFromSessionId}" not found in workspace transcript store (engine cwd-key retrieval bound; foreign/deleted session id fail-closed)`, retryable: false },
+          }
+        }
+      }
       try {
-        const { sessionId } = await options.upstream.createSession({ workspaceId, text })
+        const { sessionId } = await options.upstream.createSession(
+          forkFromSessionId === undefined ? { workspaceId, text } : { workspaceId, text, forkFromSessionId },
+        )
         return { status: 200, body: { sessionId } }
       } catch (error) {
         return {
