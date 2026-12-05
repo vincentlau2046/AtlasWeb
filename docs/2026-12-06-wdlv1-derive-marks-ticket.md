@@ -6,6 +6,8 @@
 
 **v1.1（2026-12-06，Atlas-reveiw 波前审计折入）**：方向 PASS（§0 活码主张全数独立实证）+ **必改 1**（workspaceFile 判据面自洽性：401 腿归属重划 + 腿数枚举对表）+ **建议 6**（TOCTOU open/fstat 硬形 / workspaceNotGranted 钉 / NUL·反斜杠 403 / fileDrag URL 透传桩〔noop 桩抑原生拖拽实勘〕/ 跨 ws fork 负腿 / 组杀 POSIX 注明）+ 注记 3（fork 剥 worktree=父零写自洽；abort·dispose 单函数收敛；nits 触 golden 面按 §3 判定形）。逐点已折 §2/§3/§5。
 
+**v1.2（2026-12-06，T1 落码实勘回票折入）**：L8 前提勘正——引擎 `-p --resume <miss> --fork-session` 实勘**容忍 miss → 降级全新会话**（200 假派生零继承，§0-1「cwd 工程目录键天然设界」前提为假）→ fence 收 host 侧 `forkTargetExists` store-membership 预验（缺省 fail-closed，§2 钉）；wire 类型钉——`forkFromSessionId` 键在场且非 string → 400（httpHost 拆包禁 `typeof` 过滤静默降 undefined，§2/§3 钉）。逐点已折 §2/§3/§4/§5/§6。
+
 ## §0 活码重核 @bb49481（0.1.10 已发布树）
 
 1. **派生私件全链在引擎侧已备，AtlasWeb 侧零暴露**：
@@ -45,9 +47,18 @@ SessionCreator 同 input 形
 ExecutionUpstream 增 dispose(): Promise<void>
 
 // packages/web-host/src/execution/executionRoutes.ts
-createSession(workspaceId, text, forkFromSessionId?)
-// host 预验：forkFromSessionId 在场 → 非空 string ∧ /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/
-//   （首字符禁 '-' = flag 注入钉）；违 → 400 {code:'invalidRequest'}，零 engine 启动
+createSession(workspaceId, text, forkFromSessionId?: unknown)
+// host 预验（v1.2 双 fence）：键在场（拆包判据 = 'forkFromSessionId' in rec）→
+//   ① typeof string ∧ 非空 ∧ /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/
+//   （首字符禁 '-' = flag 注入钉）
+//   ② store-membership：forkTargetExists(sessionId) 须 === true（oracle 缺省
+//   = fail-closed 全拒；v1.2 L8 实勘：引擎 resume miss 容忍→200 假派生）
+//   违 → 400 {code:'invalidRequest'}，零 engine 启动
+// 装配（launchCli）：forkTargetExists = sessionHost.listSessions({scopeId:'main'})
+//   .sessions.some(s => s.sessionId === id)（scope 'main' = 引擎 cwd 工程目录键
+//   存储，部署契约；oracle 抛错 → 500 宿主不崩）
+// 拆包（httpHost）：'forkFromSessionId' in rec ? rec.forkFromSessionId : undefined
+//   （裸值透传 route 单点自证；禁 typeof 过滤静默降 undefined——v1.2 类型钉）
 
 // packages/web-host/src/workspaceFile.ts（新）
 serveWorkspaceFile(req, res, url, opts: { workspaceDir(id): string | undefined })
@@ -89,7 +100,7 @@ onCreate(workspaceId: string, text: string, forkFromSessionId?: string): Promise
 ## §3 gate 形预注册（RED 腿名单 = T6 判据面）
 
 **unit（bun test）**
-- `upstreamCreateSessionFork.test.ts`：fork args 逐字（假 spawn 记录 argv）｜fork 缺省零 `--resume`/`--fork-session`（现状形零回归）｜fork 时 result 行 id 回读｜首字符 '-' 注入 → route 400 零 spawn。
+- `upstreamCreateSessionFork.test.ts`：fork args 逐字（假 spawn 记录 argv）｜fork 缺省零 `--resume`/`--fork-session`（现状形零回归）｜fork 时 result 行 id 回读｜首字符 '-' 注入 → route 400 零 spawn｜**v1.2 oracle 三态**（true → fork spawn；false → 400 零 spawn；oracle 缺省 → 400 fail-closed）｜**v1.2 wire 类型腿**（键在场非 string（数字/对象/数组）→ 400，禁静默降 undefined 假新会话）。
 - `workspaceFile.test.ts` **13 腿**（v1.1 必改 1 重划：401 = host auth fence 既有面，本文件零 401 腿；枚举逐枚对表）：①400 缺参/解码 ②403 `workspaceNotGranted`（code 逐字）③403 `../` 穿越 ④403 绝对路径根外 ⑤403 symlink 逃逸 ⑥403 NUL/反斜杠 ⑦404 目录 ⑧404 缺席 ⑨415 ext ⑩413 超帽 ⑪200 png 字节≡ + 四头恒 ⑫svg nosniff+CSP 双头 ⑬HEAD 200 零体。
 - `reapRider.test.ts`：spawn detached≡true｜dispose 序 TERM→宽限→KILL（注入 kill seam 断言 `kill(-pid)`）｜close 自清注册表｜正常回合零影响。
 
@@ -107,7 +118,7 @@ onCreate(workspaceId: string, text: string, forkFromSessionId?: string): Promise
 
 ## §4 TDD 实施序（atlasweb-main 落码；每 task 末全绿 + 提交）
 
-- **T1 派生**（红：upstreamCreateSessionFork 2F + pw L1/L2 红）→ upstream 三参 + route 预验 + controller + NewSessionPanel 复选 + index.tsx 接线。
+- **T1 派生**（红：upstreamCreateSessionFork 2F + pw L1/L2 红）→ upstream 三参 + route 双 fence（shape + store-membership oracle，v1.2）+ launchCli oracle 装配 + controller + NewSessionPanel 复选 + index.tsx 接线。
 - **T2 图表独立**（红：workspaceFile 十腿 + pw L3/L4 红）→ workspaceFile.ts 新模 + httpHost 路由挂载（execution 缺省 404 E1 形）+ ConversationView provider 装配。
 - **T3 收尸**（红：reapRider 3F + pw L5 红）→ 草案 C 先验记录 → detached+注册表+dispose + launchCli shutdown 首步。
 - **T4 nits**（红：pw L6/L7 红）→ views.css `::placeholder` token + settings 面板 surface 对齐。
@@ -136,6 +147,8 @@ onCreate(workspaceId: string, text: string, forkFromSessionId?: string): Promise
 | 16 | fileImages.fileDrag = URL 透传桩（拒 noop 桩） | v1.1 建议 4 实勘：noop 桩经 useImageDrag.onDragStart preventDefault 抑原生拖拽 = 回归 |
 | 17 | pw L8 跨 ws fork id 负腿 | v1.1 建议 5：引擎 cwd 工程目录键天然设界，判据仍须钉（防后链放松键面） |
 | 18 | 组杀 POSIX-only 注记（win32 另账）+ abort/dispose 共用单组杀函数（幂等单点注入） | v1.1 建议 6 + 注记 2 |
+| 19 | L8 fence 收 host 侧 = `forkTargetExists` store-membership（缺省 fail-closed；scope 'main'=cwd 工程目录键存储） | v1.2 实勘：引擎 `-p --resume <miss> --fork-session` 容忍 miss 降级全新会话（200 假派生）——工单 §0-1 前提为假，判据前提须勘正 |
+| 20 | wire 类型钉：`forkFromSessionId` 键在场非 string → 400（拆包透传裸值，route 单点自证） | v1.2：`typeof` 过滤静默降 undefined = 假新会话 200，违 fail-closed 与「在场 → string∧regex」钉 |
 
 ## §6 风险与红线面
 
@@ -143,4 +156,5 @@ onCreate(workspaceId: string, text: string, forkFromSessionId?: string): Promise
 - **detached 变更**：引擎 `--print` 面零控制终端依赖（TUI probe 无涉）；stdio 三 pipe 语义不变（detach 只改进程组归属）；canon 全量回归把门。
 - **真引擎腿网关依赖**：L1/L5 候 fixtures R3/R4 前置（~/.atlas settings+credentials 拷贝入沙箱）；网关停滞窗 = 腿红非制品，判定单按既有晨间窗口账形分记。
 - **转录零写**：fork 由引擎写新转录（host 只回读 id）；父转录零改写 = L1 sha 恒等腿。
+- **fork fence 残余窗（v1.2 记账）**：oracle 判定 → spawn 间源会话被删 → 引擎 miss 降级全新会话（窗极小，v0 记账；后链若收 JSONL 原子删面再收紧）。
 - **发布停点**：publish 分类器若拦 → 停候用户晨键（打破「无人值守」的唯一闸，转呈无效铁律既裁）。
