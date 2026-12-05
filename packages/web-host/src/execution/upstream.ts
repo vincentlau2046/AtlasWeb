@@ -48,6 +48,7 @@ import {
   type WebExecutionError,
 } from '@atlaswork/atlascode/web-session-runtime/execution'
 import type { WorkspaceAuthorizer } from './workspaceAuth'
+import { createReapRider, type ReapRider } from './reapRider'
 
 /** execution 出口事件/错误并型（合同 §2 事件流唯一形态）。 */
 export type ExecutionResult = WebExecutionEvent | WebExecutionError
@@ -59,11 +60,13 @@ export type {
   WebExecutionError,
 } from '@atlaswork/atlascode/web-session-runtime/execution'
 
-/** spawn seam：注入供单测（真体 = node:child_process.spawn）。 */
+/** spawn seam：注入供单测（真体 = node:child_process.spawn）。
+ *  W-DLV-1 T3：options.detached 加性（POSIX 独立进程组面——收尸 rider 组杀
+ *  前提）；缺省 undefined = 注入方零破坏（真体调用点恒传 true）。 */
 export type SpawnSeam = (
   command: string,
   args: readonly string[],
-  options: { cwd: string; signal?: AbortSignal; stdio?: ['pipe', 'pipe', 'pipe'] },
+  options: { cwd: string; signal?: AbortSignal; stdio?: ['pipe', 'pipe', 'pipe']; detached?: boolean },
 ) => Pick<ChildProcess, 'stdout' | 'stderr' | 'stdin' | 'on' | 'kill'>
 
 export interface ExecutionUpstream {
@@ -78,6 +81,9 @@ export interface ExecutionUpstream {
    *  --fork-session`——引擎语义 restore.ts:131-170：保留新启动 session id，
    *  父转录入上下文，父转录零改写；host 零 transcript 写红线不变）。 */
   createSession(input: { workspaceId: string; text: string; forkFromSessionId?: string }): Promise<{ sessionId: string }>
+  /** W-DLV-1 T3 收尸 rider：活引擎全量组杀（宿主优雅退出钩子消费面——
+   *  launchCli shutdown 首步）。C 先验实勘引擎零自收口契约（判定单既记）。 */
+  reapAll(): Promise<void>
 }
 
 /** 格 5：会话创建器 seam（缺省 = createSpawnCliSessionCreator 真体；单测注入）。
@@ -97,6 +103,8 @@ export interface ExecutionUpstreamOptions {
   now?: () => number
   /** runTurn 覆盖注入（单测；缺省 = spawnCliTurnRunner 真体）。 */
   runTurn?: ExecutionTurnRunner
+  /** W-DLV-1 T3 收尸 rider 注入（组合根持有宿主退出钩子面；缺省内部自建）。 */
+  reapRider?: ReapRider
   /** 格 5：会话创建器覆盖注入（单测；缺省 = createSpawnCliSessionCreator 真体）。 */
   sessionCreator?: SessionCreator
 }
@@ -112,9 +120,12 @@ export function createSpawnCliTurnRunner(options: {
   workspaceDir: (workspaceId: string) => string | undefined
   spawn?: SpawnSeam
   cliPath?: string
+  /** W-DLV-1 T3 收尸 rider（缺省内部自建——单测注入观测面）。 */
+  reapRider?: ReapRider
 }): ExecutionTurnRunner {
   const doSpawn = options.spawn ?? nodeSpawn
   const cliPath = options.cliPath ?? 'atlas'
+  const rider = options.reapRider ?? createReapRider()
   return async (deps): Promise<ExecutionTurnOutcome> => {
     const dir = options.workspaceDir(deps.bind.workspaceId)
     if (dir === undefined) {
@@ -141,8 +152,13 @@ export function createSpawnCliTurnRunner(options: {
       // 支（dispatch.ts getInputPrompt），零字节 pipe 不闭不悬挂；且决策写入
       // 仅在响应已发出的 approval_request 时发生（C1-d pending-gated 对偶，
       // 无审批回合 stdin 零字节）。
-      { cwd: dir, signal: deps.signal, stdio: ['pipe', 'pipe', 'pipe'] },
+      // W-DLV-1 T3 收尸 rider（A 主形，POSIX-only）：detached → 子得独立
+      // 进程组（pgid = pid）——abort/宿主退出面 process.kill(-pid) 组杀达
+      // 引擎工具孙全树（C 先验实勘引擎零自收口契约，判定单既记）。signal
+      // 面保留（node 内建 abort kill 兜底直子层）。
+      { cwd: dir, signal: deps.signal, stdio: ['pipe', 'pipe', 'pipe'], detached: true },
     )
+    rider.register(child.pid)
     // 子进程先死 + 迟到决策行写 → EPIPE 异步事件（uncaught 风险）；消费丢弃
     // ——kernel 已 settle（终态恰一个），决策行丢失方向 = 引擎收不到即
     // fail-closed deny（C1-e），无害。
@@ -196,9 +212,11 @@ export function createSpawnCliTurnRunner(options: {
     // 候后续日志面切片）。
     child.stderr?.on('data', () => {})
     // signal → kill（引擎真中止）；runner 返回 'cancelled'（终态以 kernel
-    // settleTurn 为准，恰一个）。
+    // settleTurn 为准，恰一个）。W-DLV-1 T3：组杀单点并列（TERM→宽限→KILL
+    // 达工具孙树；child.kill 直子面保留——fake 子无 pid 形零破坏）。
     const onAbort = (): void => {
       child.kill?.()
+      if (child.pid !== undefined) void rider.killGroup(child.pid)
     }
     deps.signal.addEventListener('abort', onAbort, { once: true })
     const exitCode = await new Promise<number | null>((resolve) => {
@@ -206,6 +224,7 @@ export function createSpawnCliTurnRunner(options: {
       child.on('error', () => resolve(-1))
     })
     deps.signal.removeEventListener('abort', onAbort)
+    rider.unregister(child.pid)
     if (deps.signal.aborted) return 'cancelled'
     return exitCode === 0 ? 'completed' : 'failed'
   }
@@ -333,9 +352,12 @@ export function createSpawnCliSessionCreator(options: {
   workspaceDir: (workspaceId: string) => string | undefined
   spawn?: SpawnSeam
   cliPath?: string
+  /** W-DLV-1 T3 收尸 rider（缺省内部自建——单测注入观测面）。 */
+  reapRider?: ReapRider
 }): SessionCreator {
   const doSpawn = options.spawn ?? nodeSpawn
   const cliPath = options.cliPath ?? 'atlas'
+  const rider = options.reapRider ?? createReapRider()
   return async (input): Promise<string> => {
     const dir = options.workspaceDir(input.workspaceId)
     if (dir === undefined) {
@@ -354,8 +376,11 @@ export function createSpawnCliSessionCreator(options: {
         ...(input.forkFromSessionId !== undefined ? ['--resume', input.forkFromSessionId, '--fork-session'] : []),
         '--output-format', 'stream-json', '--verbose', '--approval-channel', 'stream-json',
       ],
-      { cwd: dir, stdio: ['pipe', 'pipe', 'pipe'] },
+      // W-DLV-1 T3：detached 同 runTurn 形（创建回合同属收尸面——宿主退出
+      // 钩子经注册表组杀，创建中引擎不漏）。POSIX-only 既设。
+      { cwd: dir, stdio: ['pipe', 'pipe', 'pipe'], detached: true },
     )
+    rider.register(child.pid)
     child.stdin?.on('error', () => {})
     let sessionId: string | null = null
     const handleApprovalRequest = (req: StreamJsonApprovalRequest): void => {
@@ -395,6 +420,7 @@ export function createSpawnCliSessionCreator(options: {
       child.on('close', (code) => resolve(code))
       child.on('error', () => resolve(-1))
     })
+    rider.unregister(child.pid)
     if (exitCode !== 0) {
       throw new Error(`engine session creation failed: exit ${exitCode ?? 'null'}`)
     }
@@ -430,16 +456,21 @@ export function createExecutionUpstream(options: ExecutionUpstreamOptions): Exec
   }
   mountedAuthorizers.add(options)
 
+  // W-DLV-1 T3 收尸 rider：组合根显式注入（launchCli 持宿主退出钩子）或内部
+  // 自建（abort 面单飞也组杀——runTurn/creator 共享同实例，注册表单一真源）。
+  const reapRider = options.reapRider ?? createReapRider()
   const runTurn = options.runTurn ?? createSpawnCliTurnRunner({
     workspaceDir: options.workspaceDir,
     ...(options.spawn !== undefined ? { spawn: options.spawn } : {}),
     ...(options.cliPath !== undefined ? { cliPath: options.cliPath } : {}),
+    reapRider,
   })
   // 格 5：会话创建器（缺省真体；route 层直调入口，不经 kernel 命令并型）。
   const sessionCreator = options.sessionCreator ?? createSpawnCliSessionCreator({
     workspaceDir: options.workspaceDir,
     ...(options.spawn !== undefined ? { spawn: options.spawn } : {}),
     ...(options.cliPath !== undefined ? { cliPath: options.cliPath } : {}),
+    reapRider,
   })
   const composition: ExecutionComposition = createExecutionComposition({
     runTurn,
@@ -451,5 +482,6 @@ export function createExecutionUpstream(options: ExecutionUpstreamOptions): Exec
     onEvent: (cb) => composition.kernel.onEvent(cb),
     replaySince: (ws, sess, cursor) => composition.kernel.replaySince(ws, sess, cursor),
     createSession: async (input) => ({ sessionId: await sessionCreator(input) }),
+    reapAll: () => reapRider.reapAll(),
   }
 }

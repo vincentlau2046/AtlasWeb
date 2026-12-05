@@ -257,6 +257,12 @@ export async function main(argv: string[]): Promise<void> {
       // （残存空闲连接强拆）。server.close 先行会永等 SSE 连接 → 挂死。
       const closeWithTimeout = (p: Promise<void>, ms: number): Promise<void> =>
         Promise.race([p, new Promise<void>(r => setTimeout(r, ms))])
+      // W-DLV-1 T3 收尸 rider 首步：活引擎组杀（TERM→宽限→KILL，detached
+      // 独立组——C 先验实勘引擎零自收口契约，孤儿跑完整回合）。先杀后关：
+      // sessionHost/server 关停窗内引擎零孤儿。
+      if (execution?.upstream !== undefined) {
+        await closeWithTimeout(Promise.resolve(execution.upstream.reapAll()), 5000)
+      }
       await closeWithTimeout(sessionHost.close(), 2000)
       server.closeAllConnections?.()
       await closeWithTimeout(new Promise<void>(resolve => server.close(() => resolve())), 2000)

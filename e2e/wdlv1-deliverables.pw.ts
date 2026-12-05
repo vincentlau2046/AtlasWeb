@@ -17,6 +17,7 @@
  * 报告卫生：令牌只在 runner 内存；不输出宿主绝对路径。
  */
 import { expect, test, type Page } from '@playwright/test'
+import { execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
@@ -210,6 +211,68 @@ test('L4: /api/file wire fence — 401 no-cookie / 403 traversal / 415 non-image
     // ③ 非图扩展：白名单外 → 415。
     const notImage = await page.request.get(fileUrl('notes.txt'))
     expect(notImage.status(), 'ext outside image whitelist → 415').toBe(415)
+  } finally {
+    host.close()
+  }
+})
+
+test('L5: host SIGTERM reaps the engine process group (reap rider A-form)', async ({ page }) => {
+  test.setTimeout(120_000)
+  // 收尸 rider 端到端（T3；C 先验实勘引擎零自收口契约——孤儿跑完整回合）。
+  // 真引擎长回合 fire-and-forget（auth 面 = openExecApp + page.request——
+  // L8 同路，手工 fetch cookie 面未证不用）→ 回合中 host.close()（SIGTERM
+  // → shutdown 首步 reapAll）→ 引擎独立组内灭（自然终 ≈ 40s+，10s 内死 =
+  // 组杀实证）。
+  const host = await launchInstalledBinExecution(installed)
+  // 引擎定位 = host bin 直子（pgrep -P——cmdline 模式串可误中他进程内嵌文
+  // 本，探针实勘 207400 假阳面；直子关系无歧义）。
+  const findEngine = (): { pid: number; pgid: number } | null => {
+    try {
+      const out = execFileSync('pgrep', ['-P', String(host.pid)], { encoding: 'utf8' }).trim()
+      const pid = Number(out.split('\n')[0])
+      if (!Number.isInteger(pid) || pid <= 0) return null
+      const pgid = Number(execFileSync('ps', ['-o', 'pgid=', '-p', String(pid)], { encoding: 'utf8' }).trim())
+      return { pid, pgid }
+    } catch { return null }
+  }
+  const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true } catch { return false } }
+  try {
+    await openExecApp(page, host, 'short-0001')
+    // POST 在 redeem 后（先 fire 401 面——diag 实勘）；fire-and-forget，
+    // createSession 同步跑完整回合，host 死致连接错 = 预期。
+    const turnPost = page.request.post(`${host.baseUrl}/execution/sessions`, {
+      data: { workspaceId: host.workspaceId, text: '从 1 数到 1000，每行一个数字，不要停，不要省略，不要总结。' },
+      timeout: 120_000,
+    }).then(r => r.status()).catch(err => `ERR:${String(err).slice(0, 80)}`)
+    void turnPost
+    // 引擎子进程在场（回合中窗口；20s 上限）。
+    let engine: { pid: number; pgid: number } | null = null
+    const deadline = Date.now() + 20_000
+    while (engine === null && Date.now() < deadline) {
+      engine = findEngine()
+      if (engine === null) await new Promise(r => setTimeout(r, 500))
+    }
+    if (engine === null) {
+      // 诊断面：POST 终态 + 进程表（fixture 面误判防线）。
+      console.log(`[L5 diag] post status: ${await turnPost}`)
+      try { console.log(`[L5 diag] host children: ${execFileSync('pgrep', ['-a', '-P', String(host.pid)], { encoding: 'utf8' })}`) } catch { console.log('[L5 diag] pgrep -P empty/throw') }
+    }
+    expect(engine, 'engine child observed mid-turn').not.toBeNull()
+    // detached 独立组证据：pgid = 自身 pid（非宿主组继承——C 先验基线形
+    // pgid = 宿主组）。
+    expect(engine!.pgid, 'detached:true → engine leads its own process group')
+      .toBe(engine!.pid)
+    await new Promise(r => setTimeout(r, 5_000))
+    expect(alive(engine!.pid), 'engine still mid-turn at host-kill time (防自然终假阳)').toBe(true)
+    // 宿主优雅退出（SIGTERM → shutdown 首步 reapAll）。
+    const tClose = Date.now()
+    host.close()
+    let died = false
+    while (Date.now() - tClose < 10_000) {
+      if (!alive(engine!.pid)) { died = true; break }
+      await new Promise(r => setTimeout(r, 250))
+    }
+    expect(died, `engine group reaped within 10s of host SIGTERM (took ${Date.now() - tClose}ms; natural turn end would be 40s+)`).toBe(true)
   } finally {
     host.close()
   }
