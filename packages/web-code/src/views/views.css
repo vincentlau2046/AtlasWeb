@@ -63,6 +63,8 @@ body {
   --accent-strong: #3b5ce0;
   --motion-micro: 150ms;
   --motion-surface: 250ms;
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
+  --stagger-step: 40ms;
 }
 
 /* ── §2.1 暗臂（W-UI-1 T1：views.css 首个暗规则组）────────────────
@@ -77,6 +79,60 @@ body[data-ds-dark-theme] {
   --surface-glass: rgba(24, 26, 31, 0.78);
   --hairline-strong: rgba(255, 255, 255, 0.12);
   --danger-strong: #ff7a7a;
+}
+
+/* ── §2.2 动效族（W-UI-1 T3）──────────────────────────────────
+ * 入场：消息行 opacity+translate 滑移（**独立 translate 属性**——转录虚拟化
+ * 行 inline transform 定位在押（ConversationView 虚拟分支），animation 的
+ * transform 会覆盖 inline 定位；translate 与 transform 合成不冲突）。
+ * stagger = nth-child 视口级联（虚拟化下 sibling 序 = 视口窗序，级联语义
+ * 自然）；滚动重挂载重放入场 = 意面（scroll-into-view fade，reduce 全关）。
+ * 按压 scale 0.96（按钮族 :active）；reduce-motion 收拢块关入场+按压。 */
+@keyframes web-code-message-in {
+  from {
+    opacity: 0;
+    translate: 0 8px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+
+.web-code-message {
+  animation: web-code-message-in var(--motion-surface) var(--ease-out) both;
+}
+
+.web-code-message:nth-child(2) { animation-delay: calc(var(--stagger-step) * 1); }
+.web-code-message:nth-child(3) { animation-delay: calc(var(--stagger-step) * 2); }
+.web-code-message:nth-child(4) { animation-delay: calc(var(--stagger-step) * 3); }
+.web-code-message:nth-child(5) { animation-delay: calc(var(--stagger-step) * 4); }
+.web-code-message:nth-child(6) { animation-delay: calc(var(--stagger-step) * 5); }
+
+.web-code-copy-btn:active,
+.web-code-regen-btn:active,
+.web-code-edit-btn:active,
+.web-code-session-action:active,
+.webcode-new-session-submit:active:not(:disabled),
+.webcode-exec-composer-input button[data-exec-submit]:active:not(:disabled),
+.web-code-dialog-actions button:active {
+  transform: scale(0.96);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .web-code-message {
+    animation: none;
+  }
+
+  .web-code-copy-btn:active,
+  .web-code-regen-btn:active,
+  .web-code-edit-btn:active,
+  .web-code-session-action:active,
+  .webcode-new-session-submit:active:not(:disabled),
+  .webcode-exec-composer-input button[data-exec-submit]:active:not(:disabled),
+  .web-code-dialog-actions button:active {
+    transform: none;
+  }
 }
 
 /* ── 侧栏列布局钉（W-USE-2 T4 S6 三修形）────────────────────────

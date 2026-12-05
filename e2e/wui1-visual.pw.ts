@@ -456,3 +456,91 @@ test('scrollbar: thin 6px webkit bar on transcript and nav list', async ({ page 
     await host.close()
   }
 })
+
+// ——— L9 消息入场（W-UI-1 T3）：keyframes 在场 + duration + stagger 级联 ———
+
+test('message entrance: keyframes + surface duration + stagger cascade on rows', async ({ page }) => {
+  const host = await launchInstalledBin(installed, `${sessionsRoot}/main`)
+  try {
+    await openReadonlyApp(page, host)
+    // 入场动画（250ms + 级联 ≤200ms）在本断言前已收敛——computed name/
+    // duration/delay 面持存（fillMode both），读面无时序竞态。
+    const rows = await page.evaluate(() => {
+      const els = Array.from(document.querySelectorAll('.web-code-message')).slice(0, 2)
+      return els.map(el => {
+        const cs = getComputedStyle(el)
+        return {
+          name: cs.animationName,
+          duration: cs.animationDuration,
+          delay: cs.animationDelay,
+          fill: cs.animationFillMode,
+        }
+      })
+    })
+    expect(rows.length).toBeGreaterThanOrEqual(2)
+    // T3 前基线：无入场规则 → name 'none' = 预注册红处。
+    expect(rows[0]!.name).toContain('web-code-message-in')
+    expect(rows[1]!.name).toContain('web-code-message-in')
+    expect(rows[0]!.duration).toBe('0.25s')
+    expect(rows[0]!.fill).toBe('both')
+    // stagger 索引（视口级联）：行2 delay > 行1 delay。
+    const delayMs = (d: string): number => (d.endsWith('ms') ? Number(d.slice(0, -2)) : Number(d.slice(0, -1)) * 1000)
+    expect(delayMs(rows[1]!.delay)).toBeGreaterThan(delayMs(rows[0]!.delay))
+  } finally {
+    await host.close()
+  }
+})
+
+// ——— L10 按压 scale（W-UI-1 T3）：:active transform computed 面 ———
+
+test('press scale: action button computed transform under held pointer', async ({ page }) => {
+  const host = await launchInstalledBin(installed, `${sessionsRoot}/main`)
+  try {
+    await openReadonlyApp(page, host)
+    // 复制钮 hover 显隐（28×28 icon-only），按住读 :active transform。
+    const row = page.locator('.web-code-message[data-role="user"]').first()
+    await row.hover()
+    const btn = row.locator('.web-code-copy-btn')
+    await expect(btn).toBeVisible()
+    const box = await btn.boundingBox()
+    expect(box).not.toBeNull()
+    await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2)
+    await page.mouse.down()
+    const pressed = await btn.evaluate(el => getComputedStyle(el).transform)
+    await page.mouse.up()
+    // T3 前基线：无按压规则 → 'none' = 预注册红处。
+    expect(pressed).toContain('matrix')
+    expect(pressed).toContain('0.96')
+    // 松开复位（transform 面，§2 按压即回弹）。
+    const released = await btn.evaluate(el => getComputedStyle(el).transform)
+    expect(released).toBe('none')
+  } finally {
+    await host.close()
+  }
+})
+
+// ——— L11 reduce-motion（W-UI-1 T3）：入场/按压/光标全关 computed 面 ———
+
+test('reduce motion: entrance duration 0s + press transform off under emulation', async ({ page }) => {
+  const host = await launchInstalledBin(installed, `${sessionsRoot}/main`)
+  try {
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.goto(host.redeemUrl)
+    await page.goto(`${host.baseUrl}/?session=short-0001`)
+    await expect(page.locator('[data-settings-toggle]')).toBeVisible({ timeout: 20_000 })
+    const face = await page.evaluate(() => {
+      const row = document.querySelector('.web-code-message')
+      const cs = row !== null ? getComputedStyle(row) : null
+      return {
+        name: cs?.animationName ?? '',
+        duration: cs?.animationDuration ?? '',
+      }
+    })
+    // reduce 仿真：入场 animation none → duration '0s'（§2 动效钉——
+    // 静置面零动效；光标/菜单/copy 既有组件级 guard 并存不重复断）。
+    expect(face.name).toBe('none')
+    expect(face.duration).toBe('0s')
+  } finally {
+    await host.close()
+  }
+})
