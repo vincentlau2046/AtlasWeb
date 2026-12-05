@@ -130,8 +130,6 @@ describe('reapRider · T3 收尸（A 主形真进程腿）', () => {
     const ac = new AbortController()
     const outcome = runner(runnerDeps(ac.signal))
     const grandchild = await awaitPidFile(pidFile)
-    const enginePid = [...([] as number[])] // 引擎 pid 经注册表观测（seam 不外泄）
-    void enginePid
     expect(rider.size).toBe(1)
     await rider.reapAll()
     expect(await awaitDead(grandchild), 'reapAll → 组内孙灭').toBe(true)

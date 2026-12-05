@@ -277,3 +277,100 @@ test('L5: host SIGTERM reaps the engine process group (reap rider A-form)', asyn
     host.close()
   }
 })
+
+// ——— L6/L7 = T4 nits 面（工单 §1 ①②；暗切换走真 store——wui1 同形）———
+
+/** 暗属性在场断言（wui1 expectDark 同形）。 */
+async function expectDark(page: Page, on: boolean): Promise<void> {
+  await expect(page.locator(on ? 'body[data-ds-dark-theme]' : 'body:not([data-ds-dark-theme])')).toHaveCount(1)
+}
+
+/** computed 抽样面（L7 token 消费判定）。 */
+interface Face { radius: string; bg: string; border: string; color: string }
+
+test('L6: search placeholder contrast ≥4.5 in both palettes (label-dimmed inversion trap)', async ({ page }) => {
+  // nit ①：Input primitive 的 ::placeholder 用 --dsw-alias-label-dimmed——dsh
+  // 词汇里该 alias 是「主色反白填充上的暗标签」（light 主题 = 浅灰 bluish-200
+  // rgb(225,229,238)），作 surface 上 placeholder = 双主题双低对比（light
+  // 1.26 / dark 1.64 实算）。判定面：双主题 computed placeholder 对输入框
+  // surface ≥4.5 + 暗色真翻面（非冻结亮值——wui1 contrast 假绿同形堵面）。
+  const host = await launchInstalledBinExecution(installed)
+  try {
+    const measure = async (): Promise<{ color: string; ratio: number }> => page.evaluate(() => {
+      const lum = (c: string): number => {
+        const m = /rgba?\(([^)]+)\)/.exec(c)
+        if (m === null) return -1
+        const [r, g, b] = m[1]!.split(',').slice(0, 3).map(s => Number(s.trim()) / 255)
+        const lin = (v: number): number => (v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4))
+        return 0.2126 * lin(r!) + 0.7152 * lin(g!) + 0.0722 * lin(b!)
+      }
+      const input = document.querySelector('[data-nav-column] form input')
+      if (input === null) return { color: '', ratio: -1 }
+      const color = getComputedStyle(input, '::placeholder').color
+      const bg = getComputedStyle(input).backgroundColor
+      const l1 = lum(color)
+      const l2 = lum(bg)
+      return { color, ratio: (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05) }
+    })
+    await openExecApp(page, host, 'short-0001')
+    const light = await measure()
+    expect(light.color, 'light placeholder color resolved').not.toBe('')
+    expect(light.ratio, `light placeholder contrast ≥4.5 (pre-fix 1.26; got ${light.ratio.toFixed(2)})`).toBeGreaterThanOrEqual(4.5)
+    // 暗切换走真 store（settings dark option——wui1 L1 同路）。
+    await page.locator('[data-settings-toggle]').click()
+    await page.locator('[data-settings-option="dark"]').click()
+    await expectDark(page, true)
+    await page.locator('[data-settings-toggle]').click()
+    await expect(page.locator('[data-settings-panel]')).toHaveCount(0)
+    const dark = await measure()
+    expect(dark.color, 'dark placeholder color resolved').not.toBe('')
+    expect(dark.ratio, `dark placeholder contrast ≥4.5 (pre-fix 1.64; got ${dark.ratio.toFixed(2)})`).toBeGreaterThanOrEqual(4.5)
+    expect(dark.color, 'dark placeholder adapts (非冻结亮值)').not.toBe(light.color)
+  } finally {
+    host.close()
+  }
+})
+
+test('L7: settings panel inner controls align to design tokens (素形收敛)', async ({ page }) => {
+  // nit ②：面板壳已 token 化（wui1 L6 在押），inner controls（主题 option 钮
+  // + 数字 input + 行标签）全裸（浏览器默认 outset 钮 + UA 数字框——golden 04
+  // 素形）。判定面：token 消费 computed（radius --radius-sm / 底非 buttonface
+  // / 选中面可分辨）+ 暗底真翻面（非冻结亮值）。
+  const host = await launchInstalledBinExecution(installed)
+  try {
+    await openExecApp(page, host, 'short-0001')
+    await page.locator('[data-settings-toggle]').click()
+    await expect(page.locator('[data-settings-panel]')).toBeVisible()
+    const measure = async (): Promise<{ option: Face; selected: Face | null; input: Face | null }> => page.evaluate(() => {
+      const pick = (sel: string): Face | null => {
+        const el = document.querySelector(sel)
+        if (el === null) return null
+        const cs = getComputedStyle(el)
+        return { radius: cs.borderRadius, bg: cs.backgroundColor, border: cs.borderTopColor, color: cs.color }
+      }
+      return {
+        option: pick('[data-settings-option="light"]')!,
+        selected: pick('[data-settings-option][data-settings-selected]'),
+        input: pick('[data-settings-field="fontSize"] input'),
+      }
+    })
+    const light = await measure()
+    expect(light.option.radius, 'option radius = --radius-sm (pre-fix UA 0px)').toBe('8px')
+    expect(light.option.bg, 'option bg tokenized (pre-fix buttonface rgb(239,239,239))').not.toBe('rgb(239, 239, 239)')
+    expect(light.selected, 'selected option present (system initial)').not.toBeNull()
+    expect(
+      light.selected!.bg !== light.option.bg || light.selected!.border !== light.option.border,
+      'selected face distinguishable from unselected',
+    ).toBe(true)
+    expect(light.input, 'number input present').not.toBeNull()
+    expect(light.input!.radius, 'number input radius = --radius-sm').toBe('8px')
+    // 暗切换后同role复测（light option 两次均未选中——token 暗臂翻面断言）。
+    await page.locator('[data-settings-option="dark"]').click()
+    await expectDark(page, true)
+    const dark = await measure()
+    expect(dark.option.radius).toBe('8px')
+    expect(dark.option.bg, 'dark option bg flips (非冻结亮值)').not.toBe(light.option.bg)
+  } finally {
+    host.close()
+  }
+})
