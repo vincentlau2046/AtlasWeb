@@ -37,7 +37,8 @@
 // v 语义（v1.1 建议 5）：v ∉ {0} → 消费方不可复用且不得覆写 + 升级 hint
 
 // POST /auth/launch-token        （带位 = fence 后、auth 前，与 /auth/redeem 同带——v1.1 必改 2；
-//                                 fence 全局面照旧，HTTP 方法 POST 免 preflight）
+//                                 fence 全局面照旧；跨源面 = 自定义头致**预检必发且因零 CORS
+//                                 放行头而必败**〔§5 注记 2 同形；v1.1 随手修 1 勘正〕）
 请求头: x-atlasweb-control: <controlToken>  // 先等长判定再 timingSafeEqual；坏形一律 401 无抛
 200: { token: <string base64url> }          // 一次性，redeem-exactly-once
 401: { error: 'unauthorized' }               // 缺头 | 错值 | 缺 control 面（三义合一）
@@ -60,7 +61,7 @@
 // 浏览器 URL：`http://127.0.0.1:<port>/?token=<t>&session=<sid>`
 ```
 
-**复用算法（AC 侧，顺序即规范）**：解析 atlasweb bin（单次，建议 7）→ `--version` **数值元组** ≥ 0.1.12（建议 3）→ 读 control.json（缺失/坏形/`v∉{0}`/pid 死 → spawn）→ `GET http://127.0.0.1:<port>/api/version`（≤1.5s；401 且 body.error==='unauthorized' 才算 live）→ `POST /auth/launch-token`（401 → spawn）→ openBrowser。
+**复用算法（AC 侧，顺序即规范）**：解析 atlasweb bin（单次，建议 7）→ `--version` **数值元组** ≥ 0.1.12（建议 3）→ 读 control.json（缺失/坏形/pid 死 → spawn；**`v∉{0}` → 不 spawn、零文件触碰、升级 hint**——与 §1/§3「不可复用且不覆写」对齐，v1.1 折入勘正 2：spawn 会覆写文件，禁入 spawn 路径）→ `GET http://127.0.0.1:<port>/api/version`（≤1.5s；401 且 body.error==='unauthorized' 才算 live）→ `POST /auth/launch-token`（401 → spawn）→ openBrowser。
 
 ## §3 gate 形预注册
 
