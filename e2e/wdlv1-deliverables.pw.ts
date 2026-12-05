@@ -17,12 +17,18 @@
  * 报告卫生：令牌只在 runner 内存；不输出宿主绝对路径。
  */
 import { expect, test, type Page } from '@playwright/test'
-import { readFileSync, readdirSync, statSync } from 'node:fs'
+import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
-  cleanupInstalled, installTgz, launchInstalledBinExecution,
+  cleanupInstalled, installTgz, launchInstalledBinExecution, makeMessage,
   type ExecutionHostHandle, type InstalledApp,
 } from './fixtures/installedApp'
+
+/** 1×1 红点 PNG（70B；workspaceFile.test.ts 同源 fixture）。 */
+const PNG_1X1 = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+  'base64',
+)
 
 let installed: InstalledApp
 
@@ -141,6 +147,69 @@ test('L2: derive affordance gates on attached session', async ({ page }) => {
     await expect(page.locator('[data-exec-composer]')).toHaveCount(0)
     await expect(page.locator('[data-new-session-panel]')).toBeVisible()
     await expect(page.locator('[data-new-session-derive-check]')).toHaveCount(0)
+  } finally {
+    host.close()
+  }
+})
+
+test('L3: workspace image renders via /api/file and opens the lightbox (chart standalone open v0)', async ({ page }) => {
+  const host = await launchInstalledBinExecution(installed)
+  try {
+    // 种子：workspace 内 report/chart.png + 转录 chart-0001（assistant 文本
+    // 携 workspace 相对路径 markdown 图片——parseFileLink 接受裸相对路径，
+    // fileImages.resolve 命中 → /api/file src + lightbox 钮）。
+    mkdirSync(join(host.workspaceDir, 'report'), { recursive: true })
+    writeFileSync(join(host.workspaceDir, 'report', 'chart.png'), PNG_1X1)
+    const lines = [
+      `${JSON.stringify({ type: 'custom-title', sessionId: 'chart-0001', customTitle: 'Chart leg session' })}\n`,
+      makeMessage({ uuid: 'c001', role: 'user', text: '给我看图表。' }, null, 'chart-0001', '2026-11-20T10:00:00.000Z'),
+      makeMessage({ uuid: 'c002', role: 'assistant', text: '![chart](report/chart.png)' }, 'c001', 'chart-0001', '2026-11-20T10:00:01.000Z'),
+    ]
+    writeFileSync(join(host.scopeDir, 'chart-0001.jsonl'), lines.join(''), 'utf8')
+    await openExecApp(page, host, 'chart-0001')
+    // resolve 面：img src 走 /api/file（LoadedMarkdownImage 追加 per-mount
+    // load 参数——src 含 workspaceId 与 path 双编码查询）。
+    const img = page.locator('img[src*="/api/file"]').first()
+    await expect(img).toBeVisible({ timeout: 20_000 })
+    const resolvedSrc = await img.getAttribute('src')
+    expect(resolvedSrc, 'resolve maps workspace-relative path onto /api/file')
+      .toContain('workspaceId=')
+    expect(resolvedSrc).toContain('path=report%2Fchart.png')
+    // lightbox 面：点击图钮 → [role=dialog] 开（图独立打开 v0 主断言）。
+    await img.click()
+    const dialog = page.locator('[role=dialog]')
+    await expect(dialog).toBeVisible({ timeout: 10_000 })
+    await expect(dialog.locator('img')).toHaveAttribute('src', /.*/)
+    // 会话内原始 img 不因 lightbox 开启而消失（非跳转/非替换面）。
+    await expect(page.locator('img[src*="/api/file"]')).not.toHaveCount(0)
+  } finally {
+    host.close()
+  }
+})
+
+test('L4: /api/file wire fence — 401 no-cookie / 403 traversal / 415 non-image', async ({ page }) => {
+  const host = await launchInstalledBinExecution(installed)
+  try {
+    // 种子：图 + 非图 + 根外逃逸靶（realpath 围栏 403 需真实存在的逃逸目标——
+    // 不存在目标在 realpathSync 即 ENOENT → 404，非 403 判定面）。
+    mkdirSync(join(host.workspaceDir, 'report'), { recursive: true })
+    writeFileSync(join(host.workspaceDir, 'report', 'chart.png'), PNG_1X1)
+    writeFileSync(join(host.workspaceDir, 'notes.txt'), 'not an image\n')
+    writeFileSync(join(host.workspaceDir, '..', 'wsfile-outside.png'), PNG_1X1)
+    // cookie 面：redeem 入 app（浏览器 context 持会话 cookie；page.request
+    // 与 context 同 jar）。
+    await openExecApp(page, host, 'short-0001')
+    const fileUrl = (path: string): string =>
+      `${host.baseUrl}/api/file?workspaceId=${encodeURIComponent(host.workspaceId)}&path=${encodeURIComponent(path)}`
+    // ① 鉴权围栏：裸 fetch（无 cookie，undici 直连不走代理）→ 401。
+    const noCookie = await fetch(fileUrl('report/chart.png'))
+    expect(noCookie.status, 'no-cookie /api/file → 401 (host auth fence)').toBe(401)
+    // ② 路径逃逸：../ 越根（真实存在的外部文件）→ 403（realpath 围栏）。
+    const escape = await page.request.get(fileUrl('../wsfile-outside.png'))
+    expect(escape.status(), 'realpath escape → 403').toBe(403)
+    // ③ 非图扩展：白名单外 → 415。
+    const notImage = await page.request.get(fileUrl('notes.txt'))
+    expect(notImage.status(), 'ext outside image whitelist → 415').toBe(415)
   } finally {
     host.close()
   }

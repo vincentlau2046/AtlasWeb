@@ -21,6 +21,7 @@ import { pumpFollowEvents, SlowConsumerError } from './followPump'
 import type { LaunchAuth } from './auth'
 import type { SessionHost } from './sessionHost'
 import { createExecutionRoutes } from './execution/executionRoutes'
+import { serveWorkspaceFile } from './workspaceFile'
 
 export const SESSION_COOKIE = 'atlas_session'
 
@@ -338,6 +339,20 @@ export function createHttpHost(options: HttpHostOptions): Server {
         //  - /execution/approvals：服务端审批证据查询（workspace 强制限定，
         //    bind 不限定的跨域读取零路径）。
         // workspaceId 一律授权对表（未授权 403，事件/证据零泄露）；缺参 400。
+        // W-DLV-1 T2：GET/HEAD /api/file——workspace 图片白名单只读面（auth
+        // fence 之后、workspaceAuth 同实例 E1 同形）。execution 缺省 = 404
+        // 零披露（E1 同族）。判据面全在 serveWorkspaceFile（401 归上方
+        // auth fence 既有面——函数零 auth 自证，v1.1 必改 1-a）。
+        if ((req.method === 'GET' || req.method === 'HEAD') && path === '/api/file') {
+          if (options.execution === undefined) {
+            sendJson(res, 404, { error: 'not found' })
+            return
+          }
+          await serveWorkspaceFile(req, res, url, {
+            workspaceDir: (id) => options.execution!.workspaceAuth.workspaceDir(id),
+          })
+          return
+        }
         if (req.method === 'GET' && path.startsWith('/execution/')) {
           if (executionRoutes === null) {
             sendJson(res, 404, { error: 'not found' })
