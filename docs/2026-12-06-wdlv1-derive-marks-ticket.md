@@ -4,6 +4,8 @@
 **授权面**：规划带全版授权（「我直接授权到以规划的所有的版本发布，不需要等我授权。」2026-12-03T08:47:34Z + 「未来10版发布默认授权·无人值守·生产可用优先」2026-12-02T07:43Z）＋ 用户 2026-12-06 夜间全权（「OK，你负责继续推进，我需要睡觉了，整体交给你来裁定就可以」）。
 **铁律不豁免**：授权非跳门——判定单落盘 + 双 counter 在案 = 段 L 前置；publish 步若撞权限分类器 = 停点候用户晨起亲键（转呈无效铁律），本波发布可能在分类器挂点。
 
+**v1.1（2026-12-06，Atlas-reveiw 波前审计折入）**：方向 PASS（§0 活码主张全数独立实证）+ **必改 1**（workspaceFile 判据面自洽性：401 腿归属重划 + 腿数枚举对表）+ **建议 6**（TOCTOU open/fstat 硬形 / workspaceNotGranted 钉 / NUL·反斜杠 403 / fileDrag URL 透传桩〔noop 桩抑原生拖拽实勘〕/ 跨 ws fork 负腿 / 组杀 POSIX 注明）+ 注记 3（fork 剥 worktree=父零写自洽；abort·dispose 单函数收敛；nits 触 golden 面按 §3 判定形）。逐点已折 §2/§3/§5。
+
 ## §0 活码重核 @bb49481（0.1.10 已发布树）
 
 1. **派生私件全链在引擎侧已备，AtlasWeb 侧零暴露**：
@@ -38,6 +40,8 @@ SessionCreator 同 input 形
 //                 '--output-format','stream-json','--verbose','--approval-channel','stream-json']
 // fork 时 result 行 session_id = 新会话 id（引擎语义，restore.ts:145 直证）
 // dispose(): 活子全组 SIGTERM → ≤3s 宽限 → SIGKILL 残留；注册表 Set<ChildProcess> close 自清
+//   v1.1：abort 与 dispose 共用同一组杀函数（幂等、单点注入，注记 2 折入）；组杀面
+//   POSIX-only（process.kill(-pid)），win32 语义另账不覆盖（建议 6 折入）
 ExecutionUpstream 增 dispose(): Promise<void>
 
 // packages/web-host/src/execution/executionRoutes.ts
@@ -48,13 +52,18 @@ createSession(workspaceId, text, forkFromSessionId?)
 // packages/web-host/src/workspaceFile.ts（新）
 serveWorkspaceFile(req, res, url, opts: { workspaceDir(id): string | undefined })
 // GET/HEAD /api/file?workspaceId=<id>&path=<urlencoded>
-//   401 无有效 cookie（auth 链前移，路由本体不再自证）｜400 缺参/解码失败
-//   403 workspace 未授权（isGranted false，E1 同形）｜403 realpath 越界（含 symlink 逃逸）
-//   404 ENOENT/非 regular file｜415 ext ∉ {png,jpg,jpeg,gif,webp,avif,svg,bmp}
-//   413 stat.size > 25 MiB｜200/HEAD 流式 + content-type 按 ext
-//   响应头恒：X-Content-Type-Options: nosniff；Cache-Control: private, max-age=60
-//   svg 额外：Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'
+//   **401 归 host auth fence（既有面）——本函数零 auth 参数、零自证**（v1.1 必改 1-a）
+//   400 缺参/解码失败
+//   403 opts.workspaceDir(id) === undefined → {code:'workspaceNotGranted'}（E1 同形；v1.1 建议 2 钉）
+//   403 path 含 NUL/反斜杠（tryServeStatic:180 先例同形；v1.1 建议 3 折入）
+//   403 realpath 越界（`../` ∥ 绝对路径根外 ∥ symlink 逃逸——逐腿）
+//   404 ENOENT/非 regular file（目录/FIFO 拒）｜415 ext ∉ {png,jpg,jpeg,gif,webp,avif,svg,bmp}
+//   413 fstat.size > 25 MiB｜200/HEAD **同一 fd** 流式 + content-type 按 ext
+// 打开序（TOCTOU 硬形，v1.1 建议 1 采纳）：open(realpath(join(root,path)), O_RDONLY|O_NOFOLLOW)
+//   → fstat(fd) 校验 isFile/size → 该 fd 流式（path 零复开；FIFO/symlink 拒随 open/fstat 免费获得）
 // 围栏：realpath(join(root,path)) ∧ 前缀 realpath(root)+sep（root 自 workspaceAuth 逐请求取）
+// 响应头恒：X-Content-Type-Options: nosniff；Cache-Control: private, max-age=60
+//   svg 额外：Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'
 
 // packages/web-code/src/execution/executionController.ts
 createSession(input: { workspaceId: string; text: string; forkFromSessionId?: string })
@@ -68,9 +77,12 @@ onCreate(workspaceId: string, text: string, forkFromSessionId?: string): Promise
 //   派生源 = exec.phase==='ready' ∧ selectedId ∧ list 行 title → derive prop；
 //   onCreate 第三参 → execution.createSession
 //   MarkdownDelegateProvider 包 ConversationView（:384）：execution 在场 ∧ 工作区可解析
-//   （wsSelected ?? 单工作区）→ fileImages = { fileDrag: noop拖拽桩, resolve: path →
-//   `/api/file?workspaceId=<ws>&path=<encoded>`, labels: {dialog:'Image preview',
-//   close:'Close', open:'Open image', loading:'Loading image…', failed:'Image unavailable'} }
+//   （wsSelected ?? 单工作区）→ fileImages = { fileDrag: **URL 透传桩**（v1.1 建议 4 采纳：
+//   noop 桩会经 useImageDrag.onDragStart preventDefault 抑原生拖拽=回归；透传桩 =
+//   prepare → { start(dt){ dt.setData('text/uri-list', src); dt.setData('text/plain', src); return true },
+//   release: noop }），resolve: path → `/api/file?workspaceId=<ws>&path=<encoded>`,
+//   labels: {dialog:'Image preview', close:'Close', open:'Open image',
+//   loading:'Loading image…', failed:'Image unavailable'} }
 //   openFile: undefined v0（非图本地链接维持纯文本，零回归）
 ```
 
@@ -78,7 +90,7 @@ onCreate(workspaceId: string, text: string, forkFromSessionId?: string): Promise
 
 **unit（bun test）**
 - `upstreamCreateSessionFork.test.ts`：fork args 逐字（假 spawn 记录 argv）｜fork 缺省零 `--resume`/`--fork-session`（现状形零回归）｜fork 时 result 行 id 回读｜首字符 '-' 注入 → route 400 零 spawn。
-- `workspaceFile.test.ts` 十腿：401/400/403 未授权/403 越界（`../`、绝对路径外、symlink 逃逸）/404 目录/404 缺席/415 ext/413 超帽/200 png 字节≡/svg 双头（nosniff+CSP）/HEAD。
+- `workspaceFile.test.ts` **13 腿**（v1.1 必改 1 重划：401 = host auth fence 既有面，本文件零 401 腿；枚举逐枚对表）：①400 缺参/解码 ②403 `workspaceNotGranted`（code 逐字）③403 `../` 穿越 ④403 绝对路径根外 ⑤403 symlink 逃逸 ⑥403 NUL/反斜杠 ⑦404 目录 ⑧404 缺席 ⑨415 ext ⑩413 超帽 ⑪200 png 字节≡ + 四头恒 ⑫svg nosniff+CSP 双头 ⑬HEAD 200 零体。
 - `reapRider.test.ts`：spawn detached≡true｜dispose 序 TERM→宽限→KILL（注入 kill seam 断言 `kill(-pid)`）｜close 自清注册表｜正常回合零影响。
 
 **pw（e2e/wdlv1-deliverables.pw.ts，真候选件 + 真引擎 R3/R4 前置）**
@@ -88,8 +100,9 @@ onCreate(workspaceId: string, text: string, forkFromSessionId?: string): Promise
 - L4 `file route fail-closed wire legs`：直连 URL——未授 cookie 401（auth 前移形既有断言同构）｜越界 403｜非图 415。
 - L5 `host shutdown reaps engine process group`：假 atlas（PATH 前置）spawn 孙 `sleep 300` 并记 pid → 宿主 SIGTERM → 宿主 exit 0 ∧ 孙 pid `kill -0` ESRCH。
 - L6 `search placeholder contrast AA`（双主题 computed ≥4.5）｜L7 `settings panel surface token`（computed）。
+- L8 `derive with foreign workspace session id fails closed`（v1.1 建议 5 折入）：forkFrom = 他 ws 的 session id（引擎检索按 cwd 工程目录键天然设界）→ 干净错误面（route 错误 + 零新会话绑定 + 宿主零崩 + 零跨读），防后链放松 cwd 键面时无判据。
 
-**gate 准绳**：bun 全仓（三包 + web-host test 面）0 fail；pw canon 59 底座 + 新 7-8 腿全绿；golden = 0.1.10 集为地板，若 nits 触碰 golden 面（04 settings 面必核）→ T6 重采 `e2e/golden/0.1.11/`，否则沿用 + 判定单注记。
+**gate 准绳**：bun 全仓（三包 + web-host test 面）0 fail；pw canon 59 底座 + 新 **8 腿**（L1-L8）全绿；golden = 0.1.10 集为地板，若 nits 触碰 golden 面（04 settings 面必核）→ T6 重采 `e2e/golden/0.1.11/`，否则沿用 + 判定单注记。
 **家规**：pw/bun 全量日志落 `.superpowers/sdd/2026-12-06-wdlv1/logs/`；判定单落盘 `docs/`；双 counter（Atlasweb-F4 复核 + atlas-mainline-f4 实物核）在案前置段 L。
 
 ## §4 TDD 实施序（atlasweb-main 落码；每 task 末全绿 + 提交）
@@ -116,6 +129,13 @@ onCreate(workspaceId: string, text: string, forkFromSessionId?: string): Promise
 | 9 | DeliverablesCard 文件级不做，文案维持 | 无数据源（activity VM 无 tool input，§0-2 直证）；杜撰数据源违红线，跨仓 API 候后链 |
 | 10 | nits 三 ⇒ 二改一记（safe-area 仅 golden 证据） | env() headless computed≡0 构造性不可断言；既有裁维持 |
 | 11 | 真引擎派生腿 L1 与常量注入形 | 424242 种子 = 合成直写转录先例（禁网关产出种子纪律同族；L1 = 真回合链路不违） |
+| 12 | 401 腿归属重划：workspaceFile 零 401；401 = host auth fence 既有面（pw L4 wire 腿保留） | v1.1 必改 1-a（Atlas-reveiw）：函数无 auth 参数，函数内自证恰违 §2 钉 |
+| 13 | workspaceFile 腿数定谳 = 13 枚（枚举逐枚对表） | v1.1 必改 1-b：canon 判据逐枚对表纪律（W-USE-1 37/36 先例：含糊即缩水口子） |
+| 14 | TOCTOU 硬形：open(realpath, O_NOFOLLOW) → fstat(fd) → 同 fd 流式 | v1.1 建议 1：stat-open 间 swap 窗；FIFO/symlink 拒形随 open/fstat 免费获得 |
+| 15 | `workspaceDir undefined → 403 {code:'workspaceNotGranted'}` + NUL/反斜杠 403 逐钉 | v1.1 建议 2/3：产出层显式防实施自选漂移 + tryServeStatic:180 先例同形 |
+| 16 | fileImages.fileDrag = URL 透传桩（拒 noop 桩） | v1.1 建议 4 实勘：noop 桩经 useImageDrag.onDragStart preventDefault 抑原生拖拽 = 回归 |
+| 17 | pw L8 跨 ws fork id 负腿 | v1.1 建议 5：引擎 cwd 工程目录键天然设界，判据仍须钉（防后链放松键面） |
+| 18 | 组杀 POSIX-only 注记（win32 另账）+ abort/dispose 共用单组杀函数（幂等单点注入） | v1.1 建议 6 + 注记 2 |
 
 ## §6 风险与红线面
 
