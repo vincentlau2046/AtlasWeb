@@ -71,7 +71,10 @@ describe('executionRoutes · E1/E2 host 侧预校验', () => {
 })
 
 // HTTP 面（E1 引擎零启动 + probe 连接级鉴权 + fence 生效）——真 server 腿。
-function makeHttpHost(execution: boolean) {
+function makeHttpHost(execution: boolean, opts?: {
+  sessionCreator?: (input: { workspaceId: string; text: string; forkFromSessionId?: string }) => Promise<string>
+  forkTargetExists?: (sessionId: string) => boolean | Promise<boolean>
+}) {
   const sessionHost: SessionHost = createSessionHost({ productId: 'atlascode', scopes: [{ scopeId: 'main', storageDir: '/tmp/does-not-matter' }] })
   const auth = createLaunchAuth({ secret: 'test-secret-0123456789abcdef' })
   let executionOpt: Parameters<typeof createHttpHost>[0]['execution']
@@ -82,8 +85,13 @@ function makeHttpHost(execution: boolean) {
       actorId: () => 'conn-1',
       workspaceDir: (id) => ws.workspaceDir(id),
       runTurn: async () => 'completed',
+      ...(opts?.sessionCreator !== undefined ? { sessionCreator: opts.sessionCreator } : {}),
     })
-    executionOpt = { upstream, workspaceAuth: ws }
+    executionOpt = {
+      upstream,
+      workspaceAuth: ws,
+      ...(opts?.forkTargetExists !== undefined ? { forkTargetExists: opts.forkTargetExists } : {}),
+    }
   }
   const server = createHttpHost({ sessionHost, auth, ...(executionOpt !== undefined ? { execution: executionOpt } : {}) })
   return new Promise<{ server: typeof server; port: number; cookie: string }>((resolve) => {
@@ -134,6 +142,49 @@ describe('httpHost × execution（POST /execution/*）', () => {
     })
     expect(r.status).toBe(200)
     expect(((await r.json()) as { type?: string }).type).toBe('turn.accepted')
+  })
+})
+
+// W-DLV-1 T1 v1.2/v1.3 类型钉（工单 @7139bce/@f37d283 折入）：/execution/sessions
+// 拆包面 fail-closed——原语 JSON body → 400（'in' TypeError → 500 禁形）；
+// forkFromSessionId 键在场裸值透传（非 string 静默降 undefined = 200 假新
+// 会话缺口）→ route 类型钉 400。
+describe('格 5 v1.3: /execution/sessions 拆包 fail-closed', () => {
+  const postSessions = async (body: unknown) => {
+    let creatorTouches = 0
+    const { server, port, cookie } = await makeHttpHost(true, {
+      sessionCreator: async () => { creatorTouches += 1; return 'made-1' },
+      forkTargetExists: () => true,
+    })
+    hosts.push({ close: () => server.close() })
+    const r = await fetch(`http://127.0.0.1:${port}/execution/sessions`, {
+      method: 'POST',
+      headers: { host: `127.0.0.1:${port}`, cookie, 'content-type': 'application/json' },
+      body: typeof body === 'string' ? body : JSON.stringify(body),
+    })
+    return { status: r.status, json: (await r.json()) as { code?: string; sessionId?: string }, touches: () => creatorTouches }
+  }
+
+  test('原语 body（字符串/数值 JSON）→ 400 invalidRequest（plain-object guard）', async () => {
+    const s = await postSessions('"just a string"')
+    expect(s.status).toBe(400)
+    expect(s.json.code).toBe('invalidRequest')
+    const n = await postSessions('42')
+    expect(n.status).toBe(400)
+    expect(n.json.code).toBe('invalidRequest')
+  })
+
+  test('forkFromSessionId 键在场非 string（number）→ 400 零触达（非 string 静默降 undefined 禁形）', async () => {
+    const r = await postSessions({ workspaceId: 'ws1', text: 'hi', forkFromSessionId: 42 })
+    expect(r.status).toBe(400)
+    expect(r.json.code).toBe('invalidRequest')
+    expect(r.touches()).toBe(0)
+  })
+
+  test('forkFromSessionId 合法 string 仍 200 {sessionId}（拆包透传零回归）', async () => {
+    const r = await postSessions({ workspaceId: 'ws1', text: 'hi', forkFromSessionId: 'parent-ok' })
+    expect(r.status).toBe(200)
+    expect(r.json).toEqual({ sessionId: 'made-1' })
   })
 })
 

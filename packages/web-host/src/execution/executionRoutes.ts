@@ -66,8 +66,10 @@ export interface ExecutionRoutes {
    * 成功 → 200 {sessionId}（引擎 result JSON session_id 回读形）。
    * W-DLV-1 T1：forkFromSessionId 在场 = 派生——host 预验非空 string ∧
    * /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/（首字符禁 '-' = spawn argv flag
-   * 注入钉，§5-3）→ 违 400 {code:'invalidRequest'} 且 engine 零触达。 */
-  createSession(workspaceId: string, text: string, forkFromSessionId?: string): Promise<ExecutionDispatchResult>
+   * 注入钉，§5-3）→ 违 400 {code:'invalidRequest'} 且 engine 零触达。
+   * v1.2/v1.3 类型钉：签名 unknown（拆包裸值透传）——键在场非 string
+   * 静默降 undefined = 200 假新会话缺口，预验在此 fail-closed。 */
+  createSession(workspaceId: string, text: string, forkFromSessionId?: unknown): Promise<ExecutionDispatchResult>
   /** B2 队列读投影（纯投影，零执法）。 */
   queueSnapshot: (workspaceId: string, sessionId: string) => ExecutionQueueSnapshot
   /** B2 审批证据查询（服务端面；workspace 强制限定）。 */
@@ -168,23 +170,21 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
         }
       }
       // W-DLV-1 T1：forkFromSessionId host 预验（在场才验；缺省 undefined
-      // 零语义）。首字符禁 '-' = spawn argv 注入钉——`--resume --evil-flag`
-      // 形夹带在入口拒，引擎 fail-closed 兜底不替代入口钉（§5-3）。
-      if (forkFromSessionId !== undefined && !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(forkFromSessionId)) {
-        return {
-          status: 400,
-          body: { code: 'invalidRequest', message: 'forkFromSessionId must match /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/ (leading "-" forbidden: spawn argv injection pin)', retryable: false },
-        }
-      }
-      // W-DLV-1 T1 L8 裁定（2026-12-06 实勘）：引擎 `-p --resume <miss>
-      // --fork-session` 容忍 miss → 降级全新会话（200 假派生，零继承上下文
-      // ——工单前提「引擎检索按 cwd 工程目录键天然设界」实勘为假）。fence 收
-      // host 侧：forkTargetExists store-membership 预验（组合点 launchCli 从
-      // sessionHost scope 'main' 装配；部署契约 scope 'main' = 引擎 cwd 工程
-      // 目录键存储，live runbook 既持）。store-miss（他 ws id / 已删会话
-      // ——列表隐 = 派生源权威缺席）→ 400 零 upstream 触达（零引擎 spawn、
-      // 零降级会话污染）。oracle 缺省 = fail-closed（禁静默放宽缺省形）。
+      // 零语义）。v1.2/v1.3 类型钉：签名 unknown（httpHost 拆包裸值透传）
+      // ——键在场非 string（number/object/bool/null）禁静默降 undefined
+      // （200 假新会话缺口），在此 fail-closed 400。首字符禁 '-' = spawn
+      // argv 注入钉——`--resume --evil-flag` 形夹带在入口拒，引擎
+      // fail-closed 兜底不替代入口钉（§5-3）。
       if (forkFromSessionId !== undefined) {
+        if (
+          typeof forkFromSessionId !== 'string'
+          || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(forkFromSessionId)
+        ) {
+          return {
+            status: 400,
+            body: { code: 'invalidRequest', message: 'forkFromSessionId must be a non-empty string matching /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/ (leading "-" forbidden: spawn argv injection pin)', retryable: false },
+          }
+        }
         const known = options.forkTargetExists === undefined
           ? false
           : await options.forkTargetExists(forkFromSessionId)
@@ -195,6 +195,15 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
           }
         }
       }
+      // W-DLV-1 T1 L8 裁定（2026-12-06 实勘）：引擎 `-p --resume <miss>
+      // --fork-session` 容忍 miss → 降级全新会话（200 假派生，零继承上下文
+      // ——工单前提「引擎检索按 cwd 工程目录键天然设界」实勘为假）。fence 收
+      // host 侧：forkTargetExists store-membership 预验（组合点 launchCli 从
+      // sessionHost scope 'main' 装配；部署契约 scope 'main' = 引擎 cwd 工程
+      // 目录键存储，live runbook 既持）。store-miss（他 ws id / 已删会话
+      // ——列表隐 = 派生源权威缺席）→ 400 零 upstream 触达（零引擎 spawn、
+      // 零降级会话污染）。oracle 缺省 = fail-closed（禁静默放宽缺省形）。
+      // （membership 检查并入上方 forkFrom 预验块。）
       try {
         const { sessionId } = await options.upstream.createSession(
           forkFromSessionId === undefined ? { workspaceId, text } : { workspaceId, text, forkFromSessionId },

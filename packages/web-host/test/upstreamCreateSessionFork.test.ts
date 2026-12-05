@@ -152,4 +152,17 @@ describe('W-DLV-1 T1: routes.createSession forkFromSessionId host 预验', () =>
     expect(plain.status).toBe(200)
     expect(plain.body).toEqual({ sessionId: 'made-plain' })
   })
+
+  // v1.2/v1.3 类型钉（工单 @7139bce/@f37d283 折入）：键在场但非 string
+  // （number/object/array/bool/null）→ 400 零触达——静默降 undefined =
+  // 200 假新会话（用户意图派生却得全新会话，违 fail-closed）。
+  test('非 string forkFrom → 400 invalidRequest 零触达（类型钉）', async () => {
+    const { routes, touches } = makeEnv({ forkTargetExists: () => true })
+    for (const bad of [42, {}, [], true, null]) {
+      const r = await routes.createSession('ws1', 'hi', bad as unknown as string)
+      expect(r.status, `non-string ${JSON.stringify(bad)} → 400`).toBe(400)
+      expect((r.body as { code?: string }).code).toBe('invalidRequest')
+    }
+    expect(touches()).toBe(0)
+  })
 })

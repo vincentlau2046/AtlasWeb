@@ -304,13 +304,20 @@ export function createHttpHost(options: HttpHostOptions): Server {
               sendJson(res, 413, { error: 'resource limit' })
               return
             }
+            // W-DLV-1 T1 v1.3 类型钉（工单 @f37d283）：plain-object guard
+            // 前置——原语 JSON body（字符串/数值）走 'in' 会 TypeError →
+            // 500 禁形，此处 400 fail-closed；forkFromSessionId 键在场裸值
+            // 透传（非 string 静默降 undefined = 200 假新会话缺口——类型钉
+            // 归 route 预验单点，拆包层零判型）。
+            if (typeof created !== 'object' || created === null) {
+              sendJson(res, 400, { code: 'invalidRequest', message: 'body must be a JSON object', retryable: false })
+              return
+            }
             const rec = created as Record<string, unknown>
             const result = await executionRoutes.createSession(
               rec.workspaceId as string,
               rec.text as string,
-              // W-DLV-1 T1：派生源透传（非 string 缺省 = undefined → route
-              // 预验面单点——拆包层零自证）。
-              typeof rec.forkFromSessionId === 'string' ? rec.forkFromSessionId : undefined,
+              'forkFromSessionId' in rec ? rec.forkFromSessionId : undefined,
             )
             sendJson(res, result.status, result.body)
             return
