@@ -272,6 +272,69 @@ body[data-ds-dark-theme] {
   outline-offset: 2px;
 }
 
+/* ── 移动端基础适配（W-UI-1 T5，工单 §2.6；≤768 = 平台抽屉断点）────
+ * drawer 机制平台已在（AppFrame narrow<1024 真抽屉 + mask + inert）；
+ * 本块只补 views.css 面：触摸目标 ≥44px（含 regen/edit 钮位偏移按 44px
+ * 重算）、阅读列减 padding、pre 横向滚、composer 底部安全区（env 解析
+ * 平台相关，无 pw 断言面——rides T6 golden 审视）。 */
+@media (max-width: 768px) {
+  body .web-code-session-action {
+    width: 44px;
+    height: 44px;
+  }
+
+  body .web-code-copy-btn,
+  body .web-code-regen-btn,
+  body .web-code-edit-btn {
+    width: 44px;
+    height: 44px;
+  }
+
+  /* 44px 钮位重算：copy 右锚 8px + 44px + 6px 间距 = 58；edit 再 +50 = 108。 */
+  body .web-code-regen-btn {
+    right: 58px;
+  }
+
+  body .web-code-edit-btn {
+    right: 108px;
+  }
+
+  body .web-code-nav-row {
+    min-height: 44px;
+  }
+
+  body .web-code-settings > button[data-settings-toggle] {
+    min-height: 44px;
+    padding: 0 12px;
+  }
+
+  body .web-code-dialog-actions button {
+    min-height: 44px;
+  }
+
+  body .webcode-new-session-input,
+  body .webcode-new-session-submit {
+    min-height: 44px;
+  }
+
+  body .webcode-exec-composer-input input[data-exec-input],
+  body .webcode-exec-composer-input button[data-exec-submit] {
+    min-height: 44px;
+  }
+
+  body .webcode-exec-composer {
+    margin-bottom: calc(var(--space-2) + env(safe-area-inset-bottom, 0px));
+  }
+
+  body .web-code-transcript {
+    padding: 12px 12px 24px;
+  }
+
+  body .web-code-text pre {
+    overflow-x: auto;
+  }
+}
+
 /* ── 侧栏列布局钉（W-USE-2 T4 S6 三修形）────────────────────────
  * flex column：header 行（设置钮内联）/ body（flex-1 滚动）/ footer 常驻底。
  * 输入区全程在视口内且不与 status strip 相交（strip = app 级 grid 行）。 */

@@ -662,3 +662,122 @@ test('recovery screen: brand mark + gradient CTA + vocabulary continuity', async
     await host.close()
   }
 })
+
+// ——— L16 无横向滚动（W-UI-1 T5）：375 视口长码样本 ———
+
+test('mobile 375: no horizontal scroll with fenced code blocks', async ({ page }) => {
+  const host = await launchInstalledBin(installed, `${sessionsRoot}/main`)
+  try {
+    await page.setViewportSize({ width: 375, height: 720 })
+    await page.goto(host.redeemUrl)
+    await page.goto(`${host.baseUrl}/?session=long-0360`)
+    // 375 窄缺省侧栏收起——settings-toggle 在 inert 侧栏内不可见；
+    // 开屏锚 = 主列转录（内容在载代理）。
+    await expect(page.locator('[data-transcript]')).toBeVisible({ timeout: 20_000 })
+    const face = await page.evaluate(() => ({
+      doc: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      transcript: ((): number => {
+        const el = document.querySelector('.web-code-transcript')
+        return el !== null ? el.scrollWidth - el.clientWidth : 0
+      })(),
+    }))
+    // T5 前基线：pre 无 overflow-x 规则 → 长码行撑破（预留勘误位：若平台
+    // 已兜则此腿转护栏，入账）。
+    expect(face.doc, 'document horizontal overflow').toBeLessThanOrEqual(0)
+    expect(face.transcript, 'transcript horizontal overflow').toBeLessThanOrEqual(0)
+  } finally {
+    await host.close()
+  }
+})
+
+// ——— L17 抽屉周期 + 触摸目标（W-UI-1 T5）：375 视口 ———
+
+test('mobile 375: drawer cycle via toggle/mask + touch targets ≥44px', async ({ page }) => {
+  const host = await launchInstalledBin(installed, `${sessionsRoot}/main`)
+  try {
+    await page.setViewportSize({ width: 375, height: 720 })
+    await page.goto(host.redeemUrl)
+    await page.goto(`${host.baseUrl}/?session=short-0001`)
+    // 375 窄缺省侧栏收起——开屏锚 = 主列转录 + sessions-toggle（抽屉钮）。
+    await expect(page.locator('[data-transcript]')).toBeVisible({ timeout: 20_000 })
+
+    // drawer 机制（平台既有面，375 首验——预注册 GREEN 段）。
+    await expect(page.locator('[data-sidebar-drawer]')).toHaveCount(1)
+    await expect(page.locator('[data-sessions-toggle]')).toBeVisible()
+    // 窄缺省 auto-collapsed：侧栏收起（inert 属性在场）。
+    // 三态判别：'' = 关（inert 空 attr 在场）/ null = 开（attr 撤）——
+    // ?? '' 塌缩形会把 null/'' 混同（腿 bug 教训）。
+    const inertOf = (): Promise<string | null> => page.evaluate(() => {
+      const el = document.querySelector('[class*="sidebarCol"]')
+      return el !== null ? el.getAttribute('inert') : 'missing'
+    })
+    expect(await inertOf(), 'initial collapsed').toBe('')
+
+    // toggle 开 → drawer 开（inert 撤 + mask 在场）→ mask 收 → 回初态。
+    await page.locator('[data-sessions-toggle]').click()
+    await expect.poll(inertOf, 'drawer open').toBe(null)
+    const mask = page.locator('[data-sidebar-mask]')
+    await expect(mask).toHaveCount(1)
+    // mask 点击点须在抽屉面板（左缘覆盖区）之外——viewport 坐标直击
+    //（probe 实证 elementFromPoint(350,300) = mask；locator force-click
+    // 形此处有语义差，raw mouse.click 为已证开合形）。
+    await page.mouse.click(350, 300)
+    await expect.poll(inertOf, 'mask closes drawer').toBe('')
+    await expect(page.locator('[data-sessions-toggle]')).toBeVisible()
+
+    // 触摸目标 ≥44（媒体查询面——T5 前基线 22×22/28×28 = 预注册红处）。
+    await page.locator('[data-sessions-toggle]').click()
+    const sizes = await page.evaluate(() => {
+      const box = (sel: string): number[] => {
+        const el = document.querySelector(sel)
+        if (el === null) return []
+        const r = el.getBoundingClientRect()
+        return [r.width, r.height]
+      }
+      return {
+        action: box('.web-code-session-action'),
+        copy: box('.web-code-copy-btn'),
+        navRow: box('.web-code-nav-row'),
+        settingsToggle: box('[data-settings-toggle]'),
+      }
+    })
+    for (const [name, [w, h]] of Object.entries(sizes)) {
+      expect(w, `${name} width`).toBeGreaterThanOrEqual(44)
+      expect(h, `${name} height`).toBeGreaterThanOrEqual(44)
+    }
+  } finally {
+    await host.close()
+  }
+})
+
+// ——— L18 移动 composer（W-UI-1 T5）：375 执行宿主触摸目标 + 零溢出 ———
+
+test('mobile 375: composer touch targets ≥44px + no horizontal overflow', async ({ page }) => {
+  test.setTimeout(120_000)
+  const host = await launchInstalledBinExecution(installed)
+  try {
+    await page.setViewportSize({ width: 375, height: 720 })
+    await page.goto(host.redeemUrl)
+    await page.goto(`${host.baseUrl}/?workspace=${encodeURIComponent(host.workspaceId)}&session=short-0001`)
+    // drawer 收起态下 composer 在 inert 侧栏内——toggle 开后可见。
+    await page.locator('[data-sessions-toggle]').click()
+    await expect(page.locator('[data-exec-composer]')).toBeVisible({ timeout: 20_000 })
+    const face = await page.evaluate(() => {
+      const input = document.querySelector('[data-exec-input]')
+      const submit = document.querySelector('[data-exec-submit]')
+      const ih = input !== null ? input.getBoundingClientRect().height : 0
+      const sh = submit !== null ? submit.getBoundingClientRect().height : 0
+      return {
+        ih,
+        sh,
+        doc: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      }
+    })
+    // T5 前基线：submit ~34px = 预注册红处。
+    expect(face.ih, 'composer input height').toBeGreaterThanOrEqual(44)
+    expect(face.sh, 'composer submit height').toBeGreaterThanOrEqual(44)
+    expect(face.doc, 'document horizontal overflow').toBeLessThanOrEqual(0)
+  } finally {
+    await host.close()
+  }
+})
