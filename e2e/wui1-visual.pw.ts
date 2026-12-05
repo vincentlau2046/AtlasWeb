@@ -21,7 +21,8 @@
 import { expect, test, type Page } from '@playwright/test'
 import {
   cleanupInstalled, createSessionRoot, installTgz, launchInstalledBin,
-  mkdtempSafe, type InstalledApp, type InstalledBinHandle,
+  launchInstalledBinExecution, mkdtempSafe, type ExecutionHostHandle,
+  type InstalledApp, type InstalledBinHandle,
 } from './fixtures/installedApp'
 
 let installed: InstalledApp
@@ -195,6 +196,7 @@ test('views.css dark arm: dialog scrim + shadow adapt computed values under dark
 test('contrast floor: transcript body text vs surface ≥4.5 in both palettes', async ({ page }) => {
   const host = await launchInstalledBin(installed, `${sessionsRoot}/main`)
   try {
+    const colors: Record<'light' | 'dark', string> = { light: '', dark: '' }
     for (const scheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme: scheme })
       await page.goto(host.redeemUrl)
@@ -202,7 +204,7 @@ test('contrast floor: transcript body text vs surface ≥4.5 in both palettes', 
       await expect(page.locator('[data-settings-toggle]')).toBeVisible({ timeout: 20_000 })
       if (scheme === 'dark') await expectDark(page, true)
 
-      const ratio = await page.evaluate(() => {
+      const face = await page.evaluate(() => {
         const lum = (c: string): number => {
           const m = c.match(/rgba?\(([^)]+)\)/)
           if (m === null) return -1
@@ -216,7 +218,7 @@ test('contrast floor: transcript body text vs surface ≥4.5 in both palettes', 
           return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05)
         }
         const body = document.querySelector('.web-code-message-body')
-        if (body === null) return -1
+        if (body === null) return { ratio: -1, color: '' }
         const cs = getComputedStyle(body)
         let node: Element | null = body
         let bg = 'rgba(0, 0, 0, 0)'
@@ -228,10 +230,228 @@ test('contrast floor: transcript body text vs surface ≥4.5 in both palettes', 
           }
           node = node.parentElement
         }
-        return contrast(cs.color, bg)
+        return { ratio: contrast(cs.color, bg), color: cs.color }
       })
-      expect(ratio, `contrast ${scheme}`).toBeGreaterThanOrEqual(4.5)
+      expect(face.ratio, `contrast ${scheme}`).toBeGreaterThanOrEqual(4.5)
+      colors[scheme] = face.color
     }
+    // W-UI-1 T2 勘误增强（T1 假绿堵面）：文本色随主题适配——:root 语义层冻结
+    // 亮值时 fg/bg 同冻结成亮配对，比值照过；色差断言堵此类失败。
+    expect(colors.dark, 'dark text adapts').not.toBe(colors.light)
+  } finally {
+    await host.close()
+  }
+})
+
+// ——— L6 elevation 家族（W-UI-1 T2）：token 在场 + 消费面 computed + 暗臂差 ———
+
+test('elevation family: tokens defined + dialog/panel/card consumption + dark-arm delta', async ({ page }) => {
+  const host = await launchInstalledBin(installed, `${sessionsRoot}/main`)
+  try {
+    await openReadonlyApp(page, host)
+
+    // 面板（--elevation-2 消费面）。
+    await openSettingsPanel(page)
+    const panel = await page.evaluate(() => {
+      const el = document.querySelector('[data-settings-panel]')
+      const cs = el !== null ? getComputedStyle(el) : null
+      return {
+        e2: cs?.getPropertyValue('--elevation-2').trim() ?? '',
+        shadow: cs?.boxShadow ?? '',
+        radius: cs?.borderRadius ?? '',
+      }
+    })
+    await page.locator('[data-settings-toggle]').click() // 收面板（无 Esc 处理器）
+    await expect(page.locator('[data-settings-panel]')).toHaveCount(0)
+
+    // user 消息卡（--elevation-1 消费面）+ token 读面。
+    const card = await page.evaluate(() => {
+      const el = document.querySelector('.web-code-message[data-role="user"]')
+      const cs = el !== null ? getComputedStyle(el) : null
+      return {
+        e1: cs?.getPropertyValue('--elevation-1').trim() ?? '',
+        shadow: cs?.boxShadow ?? '',
+        radius: cs?.borderRadius ?? '',
+      }
+    })
+
+    // 删除对话框（--elevation-3 消费面）。
+    const row = page.locator('[data-session-list] [data-session-id]').first()
+    await row.hover()
+    await row.locator('[data-session-action="delete"]').click()
+    await expect(page.locator('[data-delete-backdrop]')).toBeVisible()
+    const dialogLight = await page.evaluate(() => {
+      const el = document.querySelector('[data-delete-dialog]')
+      const cs = el !== null ? getComputedStyle(el) : null
+      return {
+        e3: cs?.getPropertyValue('--elevation-3').trim() ?? '',
+        shadow: cs?.boxShadow ?? '',
+        radius: cs?.borderRadius ?? '',
+      }
+    })
+    await page.keyboard.press('Escape')
+    await expect(page.locator('[data-delete-backdrop]')).toHaveCount(0)
+
+    // token 在场（T2 前基线：--elevation-* 未定义 → 空串 = 预注册红处）。
+    expect(panel.e2, '--elevation-2 defined').not.toBe('')
+    expect(card.e1, '--elevation-1 defined').not.toBe('')
+    expect(dialogLight.e3, '--elevation-3 defined').not.toBe('')
+    // 消费面 computed（卡投影 T2 前基线 'none' = 预注册红处）。
+    expect(card.shadow, 'user card elevation').not.toBe('none')
+    // 机制面（T1 已通，护栏）：对话框/面板投影几何 + radius token 消费。
+    expect(dialogLight.shadow).not.toBe('none')
+    expect(dialogLight.shadow).toContain('40px')
+    expect(panel.shadow).toContain('16px')
+    expect(card.radius).toBe('12px')
+    expect(dialogLight.radius).toBe('12px')
+    expect(panel.radius).toBe('8px')
+
+    // 暗臂 elevation 差（暗形 shadow+glow 混合 ≠ 亮形）。
+    await openSettingsPanel(page)
+    await page.locator('[data-settings-option="dark"]').click()
+    await expectDark(page, true)
+    await page.locator('[data-settings-toggle]').click()
+    await expect(page.locator('[data-settings-panel]')).toHaveCount(0)
+    await row.hover()
+    await row.locator('[data-session-action="delete"]').click()
+    await expect(page.locator('[data-delete-backdrop]')).toBeVisible()
+    const dialogDark = await page.evaluate(() => {
+      const el = document.querySelector('[data-delete-dialog]')
+      const cs = el !== null ? getComputedStyle(el) : null
+      return {
+        e3: cs?.getPropertyValue('--elevation-3').trim() ?? '',
+        shadow: cs?.boxShadow ?? '',
+      }
+    })
+    expect(dialogDark.e3, 'dark --elevation-3 override').not.toBe(dialogLight.e3)
+    expect(dialogDark.shadow).not.toBe(dialogLight.shadow)
+  } finally {
+    await host.close()
+  }
+})
+
+// ——— L7 玻璃 composer（W-UI-1 T2；执行宿主，MINIMAL_PROFILE=1 由 runner 供）———
+
+test('composer glass: backdrop blur + alpha floor + hairline + radius + composite contrast both palettes', async ({ page }) => {
+  test.setTimeout(120_000)
+  const host = await launchInstalledBinExecution(installed)
+  try {
+    await page.goto(host.redeemUrl)
+    await page.goto(`${host.baseUrl}/?workspace=${encodeURIComponent(host.workspaceId)}&session=short-0001`)
+    await expect(page.locator('[data-exec-composer]')).toBeVisible({ timeout: 20_000 })
+
+    const readGlass = (): Promise<{
+      backdrop: string; bg: string; before: string
+      containerRadius: string; btnRadius: string
+      containerColor: string; ancestorBg: string
+    }> => page.evaluate(() => {
+      const el = document.querySelector('[data-exec-composer]')
+      const cs = el !== null ? getComputedStyle(el) : null
+      let node: Element | null = el
+      let ancestorBg = 'rgba(0, 0, 0, 0)'
+      while (node !== null) {
+        const c = getComputedStyle(node).backgroundColor
+        if (c !== 'rgba(0, 0, 0, 0)') {
+          ancestorBg = c
+          break
+        }
+        node = node.parentElement
+      }
+      const btn = document.querySelector('[data-exec-submit]')
+      return {
+        backdrop: cs?.backdropFilter ?? '',
+        bg: cs?.backgroundColor ?? '',
+        before: el !== null ? getComputedStyle(el, '::before').backgroundImage : '',
+        containerRadius: cs?.borderRadius ?? '',
+        btnRadius: btn !== null ? getComputedStyle(btn).borderRadius : '',
+        containerColor: cs?.color ?? '',
+        ancestorBg,
+      }
+    })
+
+    // 玻璃合成底对比度（容器文本色 vs glass rgba × 祖先不透明底 alpha 合成）。
+    const compositeContrast = (): Promise<number> => page.evaluate(() => {
+      const parse = (c: string): number[] | null => {
+        const m = c.match(/rgba?\(([^)]+)\)/)
+        if (m === null) return null
+        return m[1].split(',').map(s => Number(s.trim()))
+      }
+      const lum = (rgb: number[]): number => {
+        const lin = (v: number): number => (v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4))
+        return 0.2126 * lin(rgb[0] / 255) + 0.7152 * lin(rgb[1] / 255) + 0.0722 * lin(rgb[2] / 255)
+      }
+      const contrast = (a: number[], b: number[]): number => {
+        const l1 = lum(a)
+        const l2 = lum(b)
+        return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05)
+      }
+      const el = document.querySelector('[data-exec-composer]')
+      if (el === null) return -1
+      const cs = getComputedStyle(el)
+      const glass = parse(cs.backgroundColor)
+      const fg = parse(cs.color)
+      if (glass === null || fg === null) return -1
+      let node: Element | null = el
+      let base: number[] | null = null
+      while (node !== null) {
+        const parsed = parse(getComputedStyle(node).backgroundColor)
+        if (parsed !== null && (parsed.length < 4 || parsed[3] >= 1)) {
+          base = parsed
+          break
+        }
+        node = node.parentElement
+      }
+      if (base === null) return -1
+      const alpha = glass.length >= 4 ? glass[3] : 1
+      const composite = [0, 1, 2].map(i => glass[i] * alpha + base[i] * (1 - alpha))
+      return contrast(fg, composite)
+    })
+
+    for (const scheme of ['light', 'dark'] as const) {
+      if (scheme === 'dark') {
+        await openSettingsPanel(page)
+        await page.locator('[data-settings-option="dark"]').click()
+        await expectDark(page, true)
+        await page.locator('[data-settings-toggle]').click()
+        await expect(page.locator('[data-settings-panel]')).toHaveCount(0)
+      }
+      const face = await readGlass()
+      // 玻璃三件（T2 前基线：未样式化 → backdrop 'none' / alpha 0 / before 'none'
+      // = 预注册红处；双主题同断——暗臂玻璃形各证）。
+      expect(face.backdrop, `backdrop ${scheme}`).toContain('blur(12px)')
+      const m = face.bg.match(/rgba?\(([^)]+)\)/)
+      expect(m, `bg rgba ${scheme}`).not.toBeNull()
+      const bgAlpha = m !== null && m[1].split(',').length >= 4 ? Number(m[1].split(',')[3]) : 1
+      expect(bgAlpha, `glass alpha floor ${scheme}`).toBeGreaterThanOrEqual(0.72)
+      expect(face.before, `hairline gradient ${scheme}`).toContain('linear-gradient')
+      expect(face.containerRadius, `container radius ${scheme}`).toBe('12px')
+      expect(face.btnRadius, `submit radius ${scheme}`).toBe('8px')
+      // 有效合成底对比度钉（护栏面：玻璃不可牺牲文本可读）。
+      const ratio = await compositeContrast()
+      expect(ratio, `composite contrast ${scheme}`).toBeGreaterThanOrEqual(4.5)
+    }
+  } finally {
+    await host.close()
+  }
+})
+
+// ——— L8 细滚动桿（W-UI-1 T2）：transcript + nav list webkit 6px ———
+
+test('scrollbar: thin 6px webkit bar on transcript and nav list', async ({ page }) => {
+  const host = await launchInstalledBin(installed, `${sessionsRoot}/main`)
+  try {
+    await openReadonlyApp(page, host)
+    const face = await page.evaluate(() => ({
+      transcript: getComputedStyle(document.querySelector('.web-code-transcript')!, '::-webkit-scrollbar').width,
+      nav: getComputedStyle(document.querySelector('.web-code-nav-list')!, '::-webkit-scrollbar').width,
+      thumb: getComputedStyle(document.querySelector('.web-code-transcript')!, '::-webkit-scrollbar-thumb').backgroundColor,
+      track: getComputedStyle(document.querySelector('.web-code-transcript')!, '::-webkit-scrollbar-track').backgroundColor,
+    }))
+    // T2 前基线：无 scrollbar 规则 → width 'auto' = 预注册红处。
+    expect(face.transcript).toBe('6px')
+    expect(face.nav).toBe('6px')
+    expect(face.thumb).not.toBe('rgba(0, 0, 0, 0)')
+    expect(face.track).toBe('rgba(0, 0, 0, 0)')
   } finally {
     await host.close()
   }
