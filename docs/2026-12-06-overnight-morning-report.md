@@ -38,3 +38,4 @@
 - **当前**：候 atlas-mainline-f4 实物核第二票 → atlasweb-main 段 L（publish 分类器停点 = 你晨间亲键处）→ 我起七面验证（新第 5 面 = control.json/launch-token 标记面）→ W-SIDE-1 0.1.13 触发。
 - **联测单 v1.1 链闭（2026-12-06 上午）**：Atlas-reveiw 折入核 **PASS**（五笔对形 + 随手修 1 = §3 标题 J1-J9 已改）→ commit **650351e 已推 origin/main**；atlas-user-e2e 已收 v1.1 delta 开工。
 - **双 counter 已齐 + push 先序已兑现**：atlas-mainline-f4 第二票 GO（11 腿实物核）在卷；origin/main = **650351e**（AW-T1 全链 + bump d216d8f + 文档链），HEAD ≡ origin 无悬挂。**下一步 = atlasweb-main 发布尝试 → 分类器停点候你晨间亲键**（本 lane 不动、不唤醒）。
+- **收口腿联测 GREEN（候选先行轮，2026-12-06 午前）**：r-20261206-aw012-joint（J1-J9 全绿 + 我侧三项独立点核 + J9 显式腿形修订采认；AC 侧用 registry 实拉 0.1.144 = 测的=发布形）。观察① young-host control.json 滞留入挂账 rider 候裁（fail-open 自愈、非发布阻）。后链：段 L 后 e2e 对 registry 实拉 AW 0.1.12 复核一轮。
