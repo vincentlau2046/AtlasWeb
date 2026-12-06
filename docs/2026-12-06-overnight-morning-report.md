@@ -46,3 +46,7 @@
 - **根因族**：0.1.10 制品**无 reapAll**（0.1.11 W-DLV-1 T3 收尸 rider 之前的引擎零自收口契约）+ harness 清理仅杀父、未组杀 engine。
 - **处置**：用户侧已清；本 lane 实扫复验零残留（bracketed 形，避开 pgrep 自匹配 trap）＋ load 已回落正常形。
 - **后续防形（已生效）**：① e2e/验证 harness 清理步 = TERM host ≥1s → KILL → **engine 组杀** + 跑毕 bracketed pgrep 断言零残留；② 引擎腿制品 floor ≥0.1.11（无 reapAll 旧件手工组杀兜底）；③ 「残渣终态」判据显式含引擎残留=0 项；④ 陷阱入 memory ⑰。
+
+### 收口（2026-12-06 午后）
+
+- **0.1.12 全链收讫**：用户晨键（atlasweb-main session）→ 双 org 发布 + live :8940 升级（pid 715160，bin 0.1.12）→ 我侧**七面验证全绿**（安装树≡anchor diff rc=0 / api 26/26 / golden 照案 AE=67 同基线全归因 / served 资产逐字节 / **新第 5 面 control 19/19** / registry 双 org 实拉 sha≡锚件 / live 四线 + version 401 面）+ mainline round-trip 8 腿 GREEN + e2e 联测先行轮 GREEN → **SRI v0.1.12 落盘** → **W-SIDE-1 @0.1.13 开工信号已发**（atlasweb-main 起落码）。
