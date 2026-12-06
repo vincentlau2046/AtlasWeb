@@ -173,3 +173,65 @@ describe('httpHost delete/rename routes (W-USE-2 T2)', () => {
     }
   })
 })
+
+// —— W-SIDE-1 T1：GET /ui/sidebar + PUT /sessions/:id/pin 路由面。同 auth
+// fence（401 归既有面）；envelope op 名逐条钉（sidebarState/pinSession）；
+// body 拆包前置 plain-object guard（原语 body → 400，v1.3 判例）；?scopeId=
+// 显式透传（缺省 main）；scopeDenied → 403。
+describe('httpHost sidebar routes (W-SIDE-1 T1)', () => {
+  test('GET /ui/sidebar：401 未授 / 200 envelope of=sidebarState（pins/groups 形）', async () => {
+    const ctx = await startServer()
+    try {
+      const noAuth = await fetch(`${ctx.base}/ui/sidebar`, { headers: { host: `${HOST}:${PORT}` } })
+      expect(noAuth.status).toBe(401)
+      const cookieHeader = `atlas_session=${ctx.cookie}`
+      const ok = await fetch(`${ctx.base}/ui/sidebar`, { headers: { host: `${HOST}:${PORT}`, cookie: cookieHeader } })
+      expect(ok.status).toBe(200)
+      const body = await ok.json() as { kind: string; of: string; pins: unknown[]; groups: unknown[] }
+      expect(body.kind).toBe('response')
+      expect(body.of).toBe('sidebarState')
+      expect(body.pins).toEqual([])
+      expect(body.groups).toEqual([])
+    } finally {
+      await ctx.stop()
+    }
+  })
+
+  test('PUT /sessions/:id/pin：{pinned:true} → 200 of=pinSession → GET /ui/sidebar 在列；非布尔/原语 body/缺体 → 400', async () => {
+    const ctx = await startServer()
+    try {
+      const cookieHeader = `atlas_session=${ctx.cookie}`
+      const headers = { host: `${HOST}:${PORT}`, cookie: cookieHeader, 'content-type': 'application/json' }
+      const put = await fetch(`${ctx.base}/sessions/sess-1/pin`, { method: 'PUT', headers, body: JSON.stringify({ pinned: true }) })
+      expect(put.status).toBe(200)
+      const putBody = await put.json() as { kind: string; of: string }
+      expect(putBody.of).toBe('pinSession')
+      const state = await fetch(`${ctx.base}/ui/sidebar`, { headers: { host: `${HOST}:${PORT}`, cookie: cookieHeader } })
+      const stateBody = await state.json() as { pins: Array<{ sessionId: string }> }
+      expect(stateBody.pins.map(p => p.sessionId)).toEqual(['sess-1'])
+      for (const bad of [JSON.stringify({ pinned: 'yes' }), JSON.stringify(123), '', JSON.stringify({})]) {
+        const res = await fetch(`${ctx.base}/sessions/sess-1/pin`, { method: 'PUT', headers, body: bad })
+        expect(res.status, `非布尔/原语/缺体 → 400（body=${bad || '<empty>'}）`).toBe(400)
+      }
+    } finally {
+      await ctx.stop()
+    }
+  })
+
+  test('未知 scope → 403 scopeDenied（GET/PUT 双面）', async () => {
+    const ctx = await startServer()
+    try {
+      const cookieHeader = `atlas_session=${ctx.cookie}`
+      const get = await fetch(`${ctx.base}/ui/sidebar?scopeId=nope`, { headers: { host: `${HOST}:${PORT}`, cookie: cookieHeader } })
+      expect(get.status).toBe(403)
+      const put = await fetch(`${ctx.base}/sessions/sess-1/pin?scopeId=nope`, {
+        method: 'PUT',
+        headers: { host: `${HOST}:${PORT}`, cookie: cookieHeader, 'content-type': 'application/json' },
+        body: JSON.stringify({ pinned: true }),
+      })
+      expect(put.status).toBe(403)
+    } finally {
+      await ctx.stop()
+    }
+  })
+})

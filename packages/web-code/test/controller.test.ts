@@ -576,3 +576,52 @@ describe('WebCodeController — S5 loading transition face (0.1.8)', () => {
     expect(model.loading).toBe(false)
   })
 })
+
+// —— W-SIDE-1 T1：controller.sidebar 快照面。refreshSessions 并行拉
+// sidebarState（失败 → sidebar error 态，列表本体照常渲染——侧栏状态非
+// 阻断面）；pins = Map<sessionId, pinnedAt>；groups = 数组原样投影。
+describe('WebCodeController sidebar snapshot (W-SIDE-1 T1)', () => {
+  interface SidebarStub {
+    listSessions(opts?: Record<string, unknown>): Promise<{ sessions: Array<Record<string, unknown>> }>
+    getSidebarState(opts?: Record<string, unknown>): Promise<{ pins: Array<{ sessionId: string; pinnedAt: string }>; groups: Array<{ groupId: string; title: string; members: string[] }> }>
+    setPinned(sessionId: string, pinned: boolean, opts?: Record<string, unknown>): Promise<void>
+  }
+
+  function sidebarStub(sidebar: { pins: Array<{ sessionId: string; pinnedAt: string }>; groups: Array<{ groupId: string; title: string; members: string[] }> } = { pins: [], groups: [] }, fail = false) {
+    const calls: { pinned: Array<[string, boolean]> } = { pinned: [] }
+    const connection: AtlasConnection = {
+      listSessions: async () => ({ sessions: [{ sessionId: 'a-1', title: 'A', messageCount: 1, updatedAt: '2026-12-06T00:00:00.000Z' }] }),
+      getSidebarState: async () => {
+        if (fail) throw Object.assign(new Error('boom'), { code: 'httpError', status: 500 })
+        return { pins: sidebar.pins, groups: sidebar.groups }
+      },
+      setPinned: async (sessionId: string, pinned: boolean) => { calls.pinned.push([sessionId, pinned]) },
+    } as unknown as AtlasConnection
+    return { connection, calls }
+  }
+
+  test('refreshSessions 并行拉 sidebarState → sidebar ready + pins Map + groups 投影', async () => {
+    const { WebCodeController } = await import('../src/controller.ts')
+    const { connection } = sidebarStub({
+      pins: [{ sessionId: 'a-1', pinnedAt: '2026-12-06T00:00:00.000Z' }],
+      groups: [{ groupId: 'g-1', title: '项目', members: [] }],
+    })
+    const controller = new WebCodeController(connection)
+    await controller.refreshSessions()
+    const snapshot = controller.sidebar.getSnapshot()
+    expect(snapshot.status).toBe('ready')
+    expect(snapshot.pins.get('a-1')).toBe('2026-12-06T00:00:00.000Z')
+    expect(snapshot.groups).toEqual([{ groupId: 'g-1', title: '项目', members: [] }])
+    expect(controller.list.getSnapshot().status).toBe('ready')
+  })
+
+  test('getSidebarState 失败 → sidebar error 态、列表照常 ready（非阻断）', async () => {
+    const { WebCodeController } = await import('../src/controller.ts')
+    const { connection } = sidebarStub(undefined, true)
+    const controller = new WebCodeController(connection)
+    await controller.refreshSessions()
+    expect(controller.sidebar.getSnapshot().status).toBe('error')
+    expect(controller.list.getSnapshot().status).toBe('ready')
+    expect(controller.list.getSnapshot().rows).toHaveLength(1)
+  })
+})

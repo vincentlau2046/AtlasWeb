@@ -623,6 +623,44 @@ export function createHttpHost(options: HttpHostOptions): Server {
           }
           return
         }
+        // W-SIDE-1 T1：侧栏状态 + 置顶（.atlasweb/ sidecar 族——引擎转录零
+        // 触碰）。同 auth fence（401 归既有面）；envelope op 名逐条钉；错误
+        // 面同族（scopeDenied→403 / invalidRequest→400 / resourceLimit→429）。
+        if (req.method === 'GET' && path === '/ui/sidebar') {
+          const scopeId = url.searchParams.get('scopeId') ?? 'main'
+          try {
+            const state = await sessionHost.sidebarState({ scopeId })
+            sendEnvelope(res, 'sidebarState', scopeId, productId, state)
+          } catch (error) {
+            const code = (error as { code?: string }).code
+            if (code === 'scopeDenied') sendContractError(res, 403, 'scopeDenied', 'scope denied', scopeId, productId)
+            else if (code === 'resourceLimit') sendContractError(res, 429, 'resourceLimit', 'resource limit', scopeId, productId)
+            else sendJson(res, 500, { error: 'internal', code })
+          }
+          return
+        }
+        const pinMatch = path.match(/^\/sessions\/([^/]+)\/pin$/)
+        if (req.method === 'PUT' && pinMatch) {
+          const scopeId = url.searchParams.get('scopeId') ?? 'main'
+          const sessionId = decodeURIComponent(pinMatch[1]!)
+          // body 拆包前置类型守卫（v1.3 判例：原语 body/缺体 → 400 禁 500）。
+          const body = await readJsonBody(req)
+          const pinned = (body as { pinned?: unknown } | null)?.pinned
+          if (typeof pinned !== 'boolean') {
+            sendContractError(res, 400, 'invalidRequest', 'pinned must be a boolean', scopeId, productId)
+            return
+          }
+          try {
+            await sessionHost.pinSession({ scopeId, sessionId, pinned })
+            sendEnvelope(res, 'pinSession', scopeId, productId, { sessionId, pinned })
+          } catch (error) {
+            const code = (error as { code?: string }).code
+            if (code === 'scopeDenied') sendContractError(res, 403, 'scopeDenied', 'scope denied', scopeId, productId)
+            else if (code === 'invalidRequest') sendContractError(res, 400, 'invalidRequest', 'invalid request', scopeId, productId)
+            else sendJson(res, 500, { error: 'internal', code })
+          }
+          return
+        }
         const replayMatch = path.match(/^\/sessions\/([^/]+)\/replay$/)
         if (req.method === 'GET' && replayMatch) {
           const scopeId = url.searchParams.get('scopeId') ?? 'main'

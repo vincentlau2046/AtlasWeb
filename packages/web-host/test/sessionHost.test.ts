@@ -294,3 +294,103 @@ describe('createSessionHost · delete/rename sidecar（W-USE-2 T2）', () => {
     }
   })
 })
+
+// —— W-SIDE-1 T1：sidebarState 投影过滤 + pinSession（host 面）。读时剥除
+// 以可见集为权威（外域/已删 id 零渲染零泄漏）；写时级联（deleteSession 清
+// pin，幂等重放）；scopeDenied 归既有 error 族。
+describe('createSessionHost · sidebar pin（W-SIDE-1 T1）', () => {
+  const seedSession = (dir: string, id: string): void => {
+    writeFileSync(`${dir}/${id}.jsonl`, [
+      JSON.stringify({ type: 'user', uuid: 'u1', parentUuid: null, timestamp: '2026-11-16T08:00:00.000Z', message: { role: 'user', content: 'hi' } }),
+      JSON.stringify({ type: 'assistant', uuid: 'a1', parentUuid: 'u1', timestamp: '2026-11-16T08:00:01.000Z', message: { role: 'assistant', content: [{ type: 'text', text: 'hello' }] } }),
+    ].join('\n') + '\n')
+  }
+
+  test('sidecar 缺席 → sidebarState {pins:[],groups:[]}；pinSession → 在列（pinnedAt ISO）+ unpin 移除', async () => {
+    const { createSessionHost } = await import('../src/sessionHost')
+    const dir = mkdtempSync(join(tmpdir(), 'atlasweb-side1-'))
+    try {
+      seedSession(dir, 'sess-1')
+      const host = createSessionHost({ productId: 'atlascode', scopes: [{ scopeId: 'main', storageDir: dir }] })
+      await host.start()
+      try {
+        const empty = await host.sidebarState({ scopeId: 'main' })
+        expect(empty.pins).toEqual([])
+        expect(empty.groups).toEqual([])
+        await host.pinSession({ scopeId: 'main', sessionId: 'sess-1', pinned: true })
+        const pinned = await host.sidebarState({ scopeId: 'main' })
+        expect(pinned.pins).toHaveLength(1)
+        expect(pinned.pins[0]!.sessionId).toBe('sess-1')
+        expect(Number.isNaN(Date.parse(pinned.pins[0]!.pinnedAt))).toBe(false)
+        await host.pinSession({ scopeId: 'main', sessionId: 'sess-1', pinned: false })
+        expect((await host.sidebarState({ scopeId: 'main' })).pins).toEqual([])
+      } finally {
+        await host.close()
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('读时剥除：外域 id（无转录）+ tombstone id 零渲染；写时级联：deleteSession 清 pin（幂等重放）', async () => {
+    const { createSessionHost } = await import('../src/sessionHost')
+    const { mkdirSync } = await import('node:fs')
+    const dir = mkdtempSync(join(tmpdir(), 'atlasweb-side2-'))
+    try {
+      seedSession(dir, 'live-1')
+      seedSession(dir, 'tomb-1')
+      mkdirSync(join(dir, '.atlasweb'), { recursive: true })
+      writeFileSync(join(dir, '.atlasweb', 'pins.json'), JSON.stringify({ v: 0, pins: [
+        { sessionId: 'ghost', pinnedAt: '2026-12-06T00:00:00.000Z' },
+        { sessionId: 'live-1', pinnedAt: '2026-12-06T00:00:01.000Z' },
+        { sessionId: 'tomb-1', pinnedAt: '2026-12-06T00:00:02.000Z' },
+      ] }), 'utf8')
+      const host = createSessionHost({ productId: 'atlascode', scopes: [{ scopeId: 'main', storageDir: dir }] })
+      await host.start()
+      try {
+        // tomb-1 先入 tombstone（写路径走 host deleteSession 亦可；此处直写后验读面）。
+        await host.deleteSession({ scopeId: 'main', sessionId: 'tomb-1' })
+        const state = await host.sidebarState({ scopeId: 'main' })
+        expect(state.pins.map(p => p.sessionId)).toEqual(['live-1'])
+        // 写时级联：pin live-1 后 deleteSession → pins.json 该 id 消失（幂等重放）。
+        await host.pinSession({ scopeId: 'main', sessionId: 'live-1', pinned: true })
+        await host.deleteSession({ scopeId: 'main', sessionId: 'live-1' })
+        await host.deleteSession({ scopeId: 'main', sessionId: 'live-1' })
+        const after = await host.sidebarState({ scopeId: 'main' })
+        expect(after.pins).toEqual([])
+      } finally {
+        await host.close()
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('未知 scope → scopeDenied（sidebarState/pinSession 双面）', async () => {
+    const { createSessionHost } = await import('../src/sessionHost')
+    const dir = mkdtempSync(join(tmpdir(), 'atlasweb-side3-'))
+    try {
+      const host = createSessionHost({ productId: 'atlascode', scopes: [{ scopeId: 'main', storageDir: dir }] })
+      await host.start()
+      try {
+        for (const call of [
+          () => host.sidebarState({ scopeId: 'nope' }),
+          () => host.pinSession({ scopeId: 'nope', sessionId: 'x', pinned: true }),
+        ]) {
+          let threw = false
+          try {
+            await call()
+          } catch (error) {
+            threw = true
+            expect((error as { code?: string }).code).toBe('scopeDenied')
+          }
+          expect(threw).toBe(true)
+        }
+      } finally {
+        await host.close()
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})

@@ -18,6 +18,8 @@ import { join } from 'node:path'
 const SIDECAR_DIR = '.atlasweb'
 const DELETED_FILE = 'deleted.json'
 const TITLES_FILE = 'titles.json'
+const PINS_FILE = 'pins.json'
+const PINS_CAP = 500
 
 function sidecarPath(scopeDir: string, file: string): string {
   return join(scopeDir, SIDECAR_DIR, file)
@@ -92,4 +94,58 @@ export function writeTitleOverride(scopeDir: string, sessionId: string, title: s
   const titles = readTitleOverrides(scopeDir)
   titles.set(sessionId, title)
   writeSidecarJson(scopeDir, TITLES_FILE, { v: 0, titles: Object.fromEntries([...titles.entries()].sort()) })
+}
+
+// —— W-SIDE-1 T1：pin 面（pins.json，工单 docs/2026-12-06-sidebar-pin-group-ticket.md
+// §2 钉）。帽 fail-closed（400 invalidRequest 由上层映射）；写侧原子同族；
+// 读侧 fail-open 同族。
+
+/** sidecar 域 invalidRequest（帽越界面；httpHost 按 code → 400）。 */
+function sidecarInvalidRequest(message: string): Error {
+  const error = new Error(message)
+  ;(error as { code?: string }).code = 'invalidRequest'
+  return error
+}
+
+/** pin 读面：`{v:0, pins:[{sessionId, pinnedAt}]}` → Map；非形项忽略。 */
+export function readPins(scopeDir: string): Map<string, string> {
+  const raw = readSidecarJson(scopeDir, PINS_FILE)
+  const out = new Map<string, string>()
+  const pins = (raw as { pins?: unknown } | null)?.pins
+  if (Array.isArray(pins)) {
+    for (const entry of pins) {
+      const sessionId = (entry as { sessionId?: unknown } | null)?.sessionId
+      const pinnedAt = (entry as { pinnedAt?: unknown } | null)?.pinnedAt
+      if (typeof sessionId === 'string' && sessionId.length > 0 && typeof pinnedAt === 'string') {
+        out.set(sessionId, pinnedAt)
+      }
+    }
+  }
+  return out
+}
+
+/** pins.json 序列化形（sessionId 字典序稳定写——文件序与展示序解耦）。 */
+function serializePins(pins: Map<string, string>): Array<{ sessionId: string; pinnedAt: string }> {
+  return [...pins.entries()]
+    .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
+    .map(([sessionId, pinnedAt]) => ({ sessionId, pinnedAt }))
+}
+
+/**
+ * pin 写面：幂等——重 pin 刷新 pinnedAt（「最近置顶在上」投影序的时基）；
+ * pinned=false 移除（未 pin id = no-op）。帽 500 fail-closed（新增第 501 个
+ * 抛 invalidRequest；集内重 pin = 刷新非新增，不触帽）。
+ */
+export function writePin(scopeDir: string, sessionId: string, pinned: boolean): void {
+  const pins = readPins(scopeDir)
+  if (!pinned) {
+    if (!pins.delete(sessionId)) return // 未 pin id unpin = no-op 零写
+    writeSidecarJson(scopeDir, PINS_FILE, { v: 0, pins: serializePins(pins) })
+    return
+  }
+  if (!pins.has(sessionId) && pins.size >= PINS_CAP) {
+    throw sidecarInvalidRequest(`pins cap exceeded (${PINS_CAP})`)
+  }
+  pins.set(sessionId, new Date().toISOString())
+  writeSidecarJson(scopeDir, PINS_FILE, { v: 0, pins: serializePins(pins) })
 }

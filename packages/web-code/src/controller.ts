@@ -21,6 +21,14 @@ export interface SessionListModel {
   rows: SessionRowVM[]
 }
 
+/** W-SIDE-1 T1：侧栏 pin/group 状态模型（pins = Map<sessionId, pinnedAt>）。 */
+export interface SidebarModel {
+  status: 'idle' | 'loading' | 'ready' | 'error'
+  error?: { code: string; message: string }
+  pins: Map<string, string>
+  groups: Array<{ groupId: string; title: string; members: string[] }>
+}
+
 /** One search hit. */
 export interface SearchResultVM {
   sessionId: string
@@ -118,8 +126,11 @@ export class WebCodeController {
   readonly sessionId: ObservableSnapshot<string | null>
   /** A2 定位目标（null = 无；换会话即清——标记不跨会话泄露）。 */
   readonly targetMessage: ObservableSnapshot<TargetMessageState | null>
+  /** W-SIDE-1 T1：侧栏 pin/group 状态（refreshSessions 并行拉；失败非阻断）。 */
+  readonly sidebar: ObservableSnapshot<SidebarModel>
 
   private readonly list: Source<SessionListModel>
+  private readonly sidebarModel: Source<SidebarModel>
   private readonly searchModel: Source<SearchModel>
   private readonly model: Source<ConversationModel>
   private readonly titles: Source<SessionTitleState>
@@ -135,10 +146,12 @@ export class WebCodeController {
 
   constructor(private readonly connection: AtlasConnection) {
     this.list = new Source<SessionListModel>({ status: 'idle', rows: [] })
+    this.sidebarModel = new Source<SidebarModel>({ status: 'idle', pins: new Map(), groups: [] })
     this.searchModel = new Source<SearchModel>({ status: 'idle', query: '', results: [] })
     this.model = new Source<ConversationModel>(emptyConversation())
     this.titles = new Source<SessionTitleState>({ byId: {} })
     this.sessionList = this.list
+    this.sidebar = this.sidebarModel
     this.searchState = this.searchModel
     this.conversation = this.model
     this.sessionId = this.sessionIdSource
@@ -149,6 +162,7 @@ export class WebCodeController {
   /** Reload the session list (paged first page). */
   async refreshSessions(): Promise<void> {
     this.list.set({ ...this.list.getSnapshot(), status: 'loading' })
+    this.pullSidebar() // W-SIDE-1 T1：并行拉（不 await——侧栏状态非阻断面）
     try {
       const { sessions } = await this.connection.listSessions()
       this.rows = sessions.map(row => {
@@ -165,6 +179,27 @@ export class WebCodeController {
     } catch (error) {
       const e = error as AtlasConnectionError
       this.list.set({ status: 'error', error: errorFace(e), rows: [] })
+    }
+  }
+
+  /**
+   * W-SIDE-1 T1：侧栏状态并行拉取（refreshSessions 触发）。失败 → sidebar
+   * error 态而列表本体照常（工单 §2：侧栏状态非阻断面）；既有 pins/groups
+   * 保留（瞬态失败不空抛已投影面）。
+   */
+  private async pullSidebar(): Promise<void> {
+    this.sidebarModel.set({ ...this.sidebarModel.getSnapshot(), status: 'loading' })
+    try {
+      const state = await this.connection.getSidebarState()
+      this.sidebarModel.set({
+        status: 'ready',
+        pins: new Map(state.pins.map(pin => [pin.sessionId, pin.pinnedAt])),
+        groups: state.groups,
+      })
+    } catch (error) {
+      const e = error as AtlasConnectionError
+      const prev = this.sidebarModel.getSnapshot()
+      this.sidebarModel.set({ ...prev, status: 'error', error: errorFace(e) })
     }
   }
 

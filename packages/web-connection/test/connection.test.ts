@@ -505,3 +505,29 @@ describe('web-connection: Atlas transport adapter (fixture host)', () => {
     await fixture.stop()
   })
 })
+
+// —— W-SIDE-1 T1：getSidebarState/setPinned（connection 加性方法；URL 携
+// scopeId 同形——v1.1 建议 1：`ui/sidebar?scopeId=` / `sessions/<id>/pin?scopeId=`）。
+describe('connection sidebar face (W-SIDE-1 T1)', () => {
+  test('getSidebarState → {pins,groups} 形；setPinned → host 侧在列（round-trip）', async () => {
+    const fixture = await startFixture()
+    try {
+      const { connect } = await loadAdapter()
+      const conn = (await connect({ baseUrl: fixture.base, credential: fixture.credential })) as AtlasConnectionStub & {
+        getSidebarState(opts?: Record<string, unknown>): Promise<{ pins: Array<{ sessionId: string; pinnedAt: string }>; groups: unknown[] }>
+        setPinned(sessionId: string, pinned: boolean, opts?: Record<string, unknown>): Promise<void>
+      }
+      const empty = await conn.getSidebarState()
+      expect(empty.pins).toEqual([])
+      expect(empty.groups).toEqual([])
+      await conn.setPinned('sess-1', true)
+      const pinned = await conn.getSidebarState()
+      expect(pinned.pins.map(p => p.sessionId)).toEqual(['sess-1'])
+      expect(Number.isNaN(Date.parse(pinned.pins[0]!.pinnedAt))).toBe(false)
+      await conn.setPinned('sess-1', false)
+      expect((await conn.getSidebarState()).pins).toEqual([])
+    } finally {
+      await fixture.stop()
+    }
+  })
+})

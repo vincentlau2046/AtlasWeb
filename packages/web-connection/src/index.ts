@@ -59,6 +59,12 @@ export interface AtlasFollowOptions {
 /** A4 连接状态面：UI「正在连接/在线跟随/重连中/无法恢复可重试」的原始信号。 */
 export type AtlasFollowState = 'connecting' | 'live' | 'reconnecting' | 'ended'
 
+/** W-SIDE-1 T1：侧栏 pin/group 状态（GET /ui/sidebar envelope 载荷投影）。 */
+export interface SidebarState {
+  pins: Array<{ sessionId: string; pinnedAt: string }>
+  groups: Array<{ groupId: string; title: string; members: string[] }>
+}
+
 export interface AtlasFollowHandle {
   /** 协议事件流（closed 终态或 abort 后结束；resetRequired 透传后同流续上）。 */
   events: AsyncIterable<AtlasSessionEvent>
@@ -94,6 +100,14 @@ export interface AtlasConnection {
    */
   deleteSession(sessionId: string, opts?: { scopeId?: string }): Promise<void>
   renameSession(sessionId: string, title: string, opts?: { scopeId?: string }): Promise<void>
+  /**
+   * W-SIDE-1 T1（工单 docs/2026-12-06-sidebar-pin-group-ticket.md §2）：侧栏
+   * pin/group 状态投影 + 置顶。URL 携 scopeId 同形（v1.1 建议 1：
+   * `ui/sidebar?scopeId=` / `sessions/<id>/pin?scopeId=`）。信封响应族；
+   * 错误面 = AtlasConnectionError（code 原样）。
+   */
+  getSidebarState(opts?: { scopeId?: string }): Promise<SidebarState>
+  setPinned(sessionId: string, pinned: boolean, opts?: { scopeId?: string }): Promise<void>
   /**
    * B3 收尾波工单增量①：只读 workspace 发现列表（GET /execution/workspaces）。
    * /execution 路由族 = 裸 JSON（非 envelope）；响应仅 workspaceId 字符串——
@@ -396,6 +410,10 @@ export async function connect(config: AtlasConnectionConfig): Promise<AtlasConne
     },
     renameSession: async (sessionId, title, opts) => {
       await request(`sessions/${encodeURIComponent(sessionId)}?scopeId=${encodeURIComponent(scope(opts))}`, { method: 'PATCH', body: { title } })
+    },
+    getSidebarState: opts => request(`ui/sidebar?scopeId=${encodeURIComponent(scope(opts))}`),
+    setPinned: async (sessionId, pinned, opts) => {
+      await request(`sessions/${encodeURIComponent(sessionId)}/pin?scopeId=${encodeURIComponent(scope(opts))}`, { method: 'PUT', body: { pinned } })
     },
     follow,
     async listWorkspaces() {

@@ -25,7 +25,7 @@ import {
   type ReadonlySessionRuntime,
   type ReadonlySessionScopes,
 } from '@atlaswork/atlascode/web-session-runtime'
-import { readDeletedSessionIds, readTitleOverrides, writeDeletedSessionIds, writeTitleOverride } from './sessionSidecar.ts'
+import { readDeletedSessionIds, readPins, readTitleOverrides, writeDeletedSessionIds, writePin, writeTitleOverride } from './sessionSidecar.ts'
 
 /** W-USE-2 T2：sidecar 错误面（host 预验 fail-closed；路由按 code 分态）。 */
 function sidecarError(code: 'scopeDenied' | 'invalidRequest', message: string): Error {
@@ -59,6 +59,15 @@ export interface SessionHost {
   // id 的 replay/follow 仍可达（数据在，仅列表隐）。
   deleteSession(request: { scopeId: string; sessionId: string }): Promise<void>
   renameSession(request: { scopeId: string; sessionId: string; title: string }): Promise<void>
+  // W-SIDE-1 T1（工单 docs/2026-12-06-sidebar-pin-group-ticket.md §2）：侧栏
+  // pin/group 状态投影 + 置顶写。pin/group 落 .atlasweb/ sidecar（引擎转录
+  // 零触碰——§0-7 判例）；投影过滤以「当前可见会话集」为权威（外域/陈旧 id
+  // 剥除零泄漏；空组仍返回——管理面可见，T2 并入 groups）。
+  sidebarState(request: { scopeId: string }): Promise<{
+    pins: Array<{ sessionId: string; pinnedAt: string }>
+    groups: Array<{ groupId: string; title: string; members: string[] }>
+  }>
+  pinSession(request: { scopeId: string; sessionId: string; pinned: boolean }): Promise<void>
   close(): Promise<void>
 }
 
@@ -201,6 +210,9 @@ export function createSessionHost(options: SessionHostOptions): SessionHost {
       if (request.sessionId.length === 0) throw sidecarError('invalidRequest', 'sessionId must be non-empty')
       // tombstone 面：引擎转录零触碰（.atlasweb/ 命名空间内写）。
       writeDeletedSessionIds(dir, [request.sessionId])
+      // W-SIDE-1 T1：写时级联清 pin（幂等——未 pin id no-op；读时剥除为
+      // 第二道保险，见 sidebarState）。
+      writePin(dir, request.sessionId, false)
     },
     async renameSession(request) {
       if (closed) throw new Error('closed')
@@ -214,6 +226,30 @@ export function createSessionHost(options: SessionHostOptions): SessionHost {
       }
       // titles override 面：custom-title JSONL 行零触碰（v1.1 必改 1）。
       writeTitleOverride(dir, request.sessionId, title)
+    },
+    async sidebarState(request) {
+      if (closed) throw new Error('closed')
+      if (!started) throw new Error('not started')
+      const dir = scopeDirs.get(request.scopeId)
+      if (dir === undefined) throw sidecarError('scopeDenied', 'scope denied')
+      // 可见集 = 当前可见会话行 id 集（runtime 全量 list + tombstone 过滤，
+      // 与 listSessions 投影同链）——pins/groups 引用的外域/陈旧 id 读时
+      // 剥除（零泄漏零渲染，工单 §2 投影过滤钉）；空组 T2 并入（管理面可见）。
+      const result = await runtime.listSessions({ scopeId: request.scopeId }, undefined)
+      const visible = new Set(filterDeleted(request.scopeId, result.sessions).map(row => row.sessionId))
+      const pins = [...readPins(dir).entries()]
+        .filter(([sessionId]) => visible.has(sessionId))
+        .map(([sessionId, pinnedAt]) => ({ sessionId, pinnedAt }))
+      return { pins, groups: [] as Array<{ groupId: string; title: string; members: string[] }> }
+    },
+    async pinSession(request) {
+      if (closed) throw new Error('closed')
+      if (!started) throw new Error('not started')
+      const dir = scopeDirs.get(request.scopeId)
+      if (dir === undefined) throw sidecarError('scopeDenied', 'scope denied')
+      if (request.sessionId.length === 0) throw sidecarError('invalidRequest', 'sessionId must be non-empty')
+      // pin 写面（帽 500 fail-closed 由 sidecar 抛 invalidRequest，路由映射 400）。
+      writePin(dir, request.sessionId, request.pinned)
     },
     async close(): Promise<void> {
       if (closed) return
