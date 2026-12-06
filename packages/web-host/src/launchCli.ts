@@ -334,6 +334,15 @@ export async function main(argv: string[]): Promise<void> {
       process.exit(0)
     })()
   }
+  // W-WEB-1 观察① rider（F4 裁定 2026-12-06，文档化即止——0.1.13 判定单
+  // §7 挂账折入；comments-only 零行为变更）。control.json 滞留 ⇔ KILL 先于
+  // 本 handler 关停末步的删除动作（正控 TERM→50ms→KILL 切断优雅路径即复现；
+  // 裸 TERM idle 形 0.3s 优雅退即净，e2e 清理纪律已修形 TERM 先行 ≥1s）。
+  // 删除居末步为设计而非缺陷：优雅排水窗正是消费方复用活 host 的窗口
+  // （J1 reusedrunningatlaswebhost 直证），首步删 = 造重复实例窗反劣；
+  // 滞留件良性——陈 token 对新实例恒败，消费方 dead-pid fail-open 分支 +
+  // 写面 steal/discard 自愈（J4 已证）。KILL 早达之滞留窄窗不归零，不以
+  // 行为变更换取（(a) shutdown 首步删方案已裁不取）。
   process.on('SIGTERM', () => shutdown('SIGTERM'))
   process.on('SIGINT', () => shutdown('SIGINT'))
 }
