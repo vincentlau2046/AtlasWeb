@@ -39,3 +39,10 @@
 - **联测单 v1.1 链闭（2026-12-06 上午）**：Atlas-reveiw 折入核 **PASS**（五笔对形 + 随手修 1 = §3 标题 J1-J9 已改）→ commit **650351e 已推 origin/main**；atlas-user-e2e 已收 v1.1 delta 开工。
 - **双 counter 已齐 + push 先序已兑现**：atlas-mainline-f4 第二票 GO（11 腿实物核）在卷；origin/main = **650351e**（AW-T1 全链 + bump d216d8f + 文档链），HEAD ≡ origin 无悬挂。**下一步 = atlasweb-main 发布尝试 → 分类器停点候你晨间亲键**（本 lane 不动、不唤醒）。
 - **收口腿联测 GREEN（候选先行轮，2026-12-06 午前）**：r-20261206-aw012-joint（J1-J9 全绿 + 我侧三项独立点核 + J9 显式腿形修订采认；AC 侧用 registry 实拉 0.1.144 = 测的=发布形）。观察① young-host control.json 滞留入挂账 rider 候裁（fail-open 自愈、非发布阻）。后链：段 L 后 e2e 对 registry 实拉 AW 0.1.12 复核一轮。
+
+### 附：引擎孤儿自旋事件（用户实机报，已解，2026-12-06）
+
+- **现象**：4 个引擎子进程（身份 = e2e 验证拉起，env `ATLASWEB_TGZ=/tmp/wdlv1/green3/atlaswork-atlasweb-0.1.10.tgz` + `ATLASWEB_E2E_MINIMAL_PROFILE=1`；cwd `/tmp/atlasweb-e2e-*` 已删）父进程死亡后挂在 systemd --user 下，stdio socketpair 对端已亡 → 各恰满 1 核自旋（4 核、load 4.69、nice 5）。
+- **根因族**：0.1.10 制品**无 reapAll**（0.1.11 W-DLV-1 T3 收尸 rider 之前的引擎零自收口契约）+ harness 清理仅杀父、未组杀 engine。
+- **处置**：用户侧已清；本 lane 实扫复验零残留（bracketed 形，避开 pgrep 自匹配 trap）＋ load 已回落正常形。
+- **后续防形（已生效）**：① e2e/验证 harness 清理步 = TERM host ≥1s → KILL → **engine 组杀** + 跑毕 bracketed pgrep 断言零残留；② 引擎腿制品 floor ≥0.1.11（无 reapAll 旧件手工组杀兜底）；③ 「残渣终态」判据显式含引擎残留=0 项；④ 陷阱入 memory ⑰。
