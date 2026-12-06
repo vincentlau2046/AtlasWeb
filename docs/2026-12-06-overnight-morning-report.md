@@ -30,3 +30,11 @@
 1. AW-T1 落码 → gate → 双 counter → 段 L（publish 若撞分类器 = 停点候你晨间亲键，转呈无效铁律照旧）。
 2. W-SIDE-1 审计折入 → AW-T1 段 L 后开工 0.1.13。
 3. 0.1.12 后链登记项：forkFrom oracle workspace 域化加固（安全残留注记）、openFile 文本查看（0.1.14候）、Composer/NewSessionPanel placeholder token 同族。
+
+## 五、晨间补记（2026-12-06 上午，AW-T1 counter 收口）
+
+- **AW-T1 @0.1.12 counter 回票 = GO 维持 + lexicon 行 6 走审 PASS**（已发 atlasweb-main / atlas-mainline-f4）：bun 全仓 787/1skip/0（87 文件）+ pw canon 71/0（5.5m）独立复跑 ≡ 判定单；候选双件 sha256/内部结构/双 org 同源逐字节复核；变更面 13 文件零越界；secret scan 净；安全抽验与 §3 账一致。
+- **0.1.11 口径勘正入账**：gate「683/0（68 文件）= 全仓」实为 packages/ 面；当点 96144cd 可发现文件 83（15 未覆盖，含 smoke 词表腿，内容判定潜伏 RED）→ 0.1.12 4c71354 修复后全仓复绿；0.1.11 制品功能面无涉。已落 SRI v0.1.11 勘正节 + 判定单 §11（本地 commit 0eb6dec，候 AW-T1 链上 origin 后一并推送）。
+- **当前**：候 atlas-mainline-f4 实物核第二票 → atlasweb-main 段 L（publish 分类器停点 = 你晨间亲键处）→ 我起七面验证（新第 5 面 = control.json/launch-token 标记面）→ W-SIDE-1 0.1.13 触发。
+- **联测单 v1.1 链闭（2026-12-06 上午）**：Atlas-reveiw 折入核 **PASS**（五笔对形 + 随手修 1 = §3 标题 J1-J9 已改）→ commit **650351e 已推 origin/main**；atlas-user-e2e 已收 v1.1 delta 开工。
+- **双 counter 已齐 + push 先序已兑现**：atlas-mainline-f4 第二票 GO（11 腿实物核）在卷；origin/main = **650351e**（AW-T1 全链 + bump d216d8f + 文档链），HEAD ≡ origin 无悬挂。**下一步 = atlasweb-main 发布尝试 → 分类器停点候你晨间亲键**（本 lane 不动、不唤醒）。
