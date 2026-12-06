@@ -152,6 +152,27 @@ describe('controlSidecar（W-WEB-1 AW-T1）', () => {
     }
   })
 
+  test('FIFO 入口 → 非阻塞 corrupt 语义（不悬挂 + 原路归还；写面 fail-open 覆写）', () => {
+    const dir = makeDir()
+    try {
+      mkdirSync(join(dir, '.atlasweb'), { recursive: true })
+      // mkfifo（POSIX；node:fs 无 API——spawnSync 真体）。FIFO 上 readFileSync
+      // 永阻塞 = SIGTERM 关停 deadline 击穿面（复核②第二波）：窃取后仅正则
+      // 文件才读，FIFO = corrupt 语义（raw=null）→ 删面原路归还 / 写面 fail-open。
+      const { spawnSync } = require('node:child_process') as typeof import('node:child_process')
+      expect(spawnSync('mkfifo', [controlPath(dir)]).status, 'mkfifo 前置').toBe(0)
+      const t0 = Date.now()
+      removeControlFile(dir, process.pid)
+      expect(Date.now() - t0, '删面零悬挂（deadline 内返回）').toBeLessThan(3000)
+      expect(existsSync(controlPath(dir)), 'pid 不可证 → 原路归还（FIFO 未被误删）').toBe(true)
+      writeControlFile(dir, info())
+      expect(statSync(controlPath(dir)).isFile(), '写面 fail-open：FIFO 原子换正则 v=0').toBe(true)
+      expect(readControlFile(dir)?.v).toBe(0)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   test('removeControlFile：v∉{0} 文件 pid≡self 亦删（本实例自产自删不受版本闸缚）——v=1 属更新实例则 pid 必异', () => {
     const dir = makeDir()
     try {

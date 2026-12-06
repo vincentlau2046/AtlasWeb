@@ -30,7 +30,7 @@
  * staticRoot = 打包 dist（与 scope 根分离）、/sessions 枚举只 .jsonl
  * （§3 建议 8 腿）——发现文件不入任何服出面。
  */
-import { closeSync, constants as fsConstants, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeSync } from 'node:fs'
+import { closeSync, constants as fsConstants, mkdirSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeSync } from 'node:fs'
 import { join } from 'node:path'
 
 const SIDECAR_DIR = '.atlasweb'
@@ -76,7 +76,16 @@ function stealControl(scopeDir: string): { stolen: string | null; raw: string | 
   }
   let raw: string | null = null
   try {
-    raw = readFileSync(stolen, 'utf8')
+    // 安全复核（第二波 ②折入半）：窃得名仅「正则文件 ∧ ≤64KiB」才读——
+    // FIFO/设备入口 readFileSync 永阻塞（SIGTERM 关停 deadline 击穿防）；
+    // 超帽/异形 = corrupt 语义（raw=null，stolen 在场 → 归还/弃置路径不动）。
+    // 窃得名 = pid+时戳+随机私名（不可预告植面）；同用户本地行为者已越
+    // 信任边界（既设单用户面），此处收口的是阻塞型资源意外/低成本的
+    // 深度防御。per-scope 进程锁（复核①）认账不采：SIGKILL 残锁 = 后续
+    // 全部写面死锁新死路，劣于既设竞态包络（工单 §4 自决 5 + AC pid
+    // 存活探测消费兜底）。
+    const st = statSync(stolen)
+    if (st.isFile() && st.size <= 64 * 1024) raw = readFileSync(stolen, 'utf8')
   } catch {
     raw = null
   }
