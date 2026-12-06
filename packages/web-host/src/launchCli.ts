@@ -70,6 +70,8 @@ interface CliArgs {
   actorId?: string
   /** W-USE-1 格 4：--host 绑定地址（裸形；[x] 归一为 x）。缺省 127.0.0.1 零变。 */
   host?: string
+  /** W-WEB-1 AW-T1 ③：引擎 CLI 路径（裸名 PATH 查找 | 绝对路径；透传 upstream）。 */
+  cliPath?: string
 }
 
 function parseArgs(argv: string[]): CliArgs {
@@ -95,6 +97,7 @@ function parseArgs(argv: string[]): CliArgs {
       if (eq <= 0) throw new Error(`--workspace expects id=dir, got "${spec}"`)
       args.workspaces.push({ workspaceId: spec.slice(0, eq), dir: spec.slice(eq + 1) })
     } else if (a === '--actor-id') args.actorId = argv[++i] ?? ''
+    else if (a === '--cli-path') args.cliPath = argv[++i] ?? ''
     else throw new Error(`unknown argument: ${a}`)
   }
   if (args.secret !== undefined && args.secret.length < 16) throw new Error('--secret (if given) must be >=16 bytes')
@@ -154,6 +157,13 @@ function parseArgs(argv: string[]): CliArgs {
     }
   }
   if (!Number.isInteger(args.port) || args.port < 0 || args.port > 65535) throw new Error('--port invalid')
+  // W-WEB-1 AW-T1 ③ --cli-path 纵深防：含分隔符 ∧ 非绝对 = PATH 混淆/相对
+  // 逃逸面（'foo/bar' 相对 cwd 解析随启动目录漂移）→ 硬错非零退。合法形 =
+  // 裸名（PATH 查找，缺省 'atlas' 同族）或绝对路径（AC /webui spawn 面传
+  // 引擎二进绝对路径，工单 §2 argv 契约）。
+  if (args.cliPath !== undefined && args.cliPath.includes('/') && !args.cliPath.startsWith('/')) {
+    throw new Error(`--cli-path: must be a bare command name or an absolute path (got "${args.cliPath}")`)
+  }
   // 数值参数 fail-closed（e2e 发现④）：NaN/Infinity 不得静默入
   // createLaunchAuth（ttl 行为未定义）/ pump 超时（setTimeout(NaN) 即触发
   // = 每条 follow 流被立刻强断）。
@@ -194,7 +204,26 @@ function parseArgs(argv: string[]): CliArgs {
   return args
 }
 
+/** --version 版本真源：import.meta.url 邻接 package.json（打包面 = 发布
+ * manifest；dev = 包 manifest 0.0.0——gate 断言形状不断言值，工单 §3）。 */
+function readVersion(): string {
+  const raw = readFileSync(new URL('../package.json', import.meta.url), 'utf8')
+  const parsed = JSON.parse(raw) as { version?: unknown }
+  if (typeof parsed.version !== 'string' || parsed.version.length === 0) {
+    throw new Error('package.json version field missing or empty')
+  }
+  return parsed.version
+}
+
 export async function main(argv: string[]): Promise<void> {
+  // W-WEB-1 AW-T1 ③ --version：main 顶判定（parseArgs 之前）——npmEntry 面
+  // 追加 --static <dist> 后 argv[0] 仍为 --version，版本查询先于一切参数
+  // 校验（否则安装面 --version 永不可达）。语义钉 = stdout 恰一行 semver，
+  // 零服务启动零诊断输出。
+  if (argv[0] === '--version') {
+    process.stdout.write(`${readVersion()}\n`)
+    return
+  }
   const args = parseArgs(argv)
   const sessionHost: SessionHost = createSessionHost({
     productId: 'atlascode',
@@ -216,6 +245,8 @@ export async function main(argv: string[]): Promise<void> {
     const upstream = createExecutionUpstream({
       actorId: () => args.actorId!,
       workspaceDir: (id) => workspaceAuth.workspaceDir(id),
+      // W-WEB-1 AW-T1 ③：--cli-path 透传（runner/creator 双 spawn 面）。
+      ...(args.cliPath !== undefined ? { cliPath: args.cliPath } : {}),
     })
     execution = {
       upstream,
