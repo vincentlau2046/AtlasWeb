@@ -53,3 +53,4 @@ ready 线:    AW stdout 一行 {ready:true, port, token, host}；AC 读 token �
 - AC TUI PTY 驱动环境形差（bun/node 双栈 PATH 归一自决）；spawn host 常驻 = 泄漏面风险 → 清理步必达（pgrep -g 组灭验证）。
 - 页面面断言窄口径（URL 剥 token + 会话可达）；深层 UX 由既有 pw 面覆盖，本单不重测。
 - 对表钉：以 AC 仓 `webui.ts` 现行实现为准；若 AC 侧 storageDir 推导与 §1 不一致 = 联测 RED 回票两侧（不是本单解释空间）。
+- **勿加断言**（AC 对表回票 2026-12-06 补）：AC `classifyControl` 对 `host`/`startedAt` 零核、`controlToken` 仅核非空串（43 字符 base64url 形由 AW 写面保证）——判定单 §8-3 宽容面注记；J 腿**不得**设「AC 拒收异形 host/startedAt」类断言（AC 零消费不拒收）。
