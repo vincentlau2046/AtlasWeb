@@ -1,0 +1,32 @@
+# 夜间值守晨报 — 2026-12-06（Atlasweb-F4）
+
+**值守口径**：用户 2026-12-06 夜间全权（「OK，你负责继续推进，我需要睡觉了，整体交给你来裁定就可以」）＋ 规划带全版授权（2026-12-03 / 2026-12-02 亲键「无人值守·生产可用优先」）。
+
+## 一、已完成（按时间序）
+
+1. **W-DLV-1 @0.1.11 波全链收口**（派生新建 + 图表独立打开 v0 + 收尸 rider + W-UI-1 nits 三）：
+   - 落码 T1-T4（caba6e5 → 7952e62 → 84f21ad → 135f9a2 → 78d1eef）→ T6 判定单 + golden 重采（96144cd）→ §9 发布回票（0224214）。
+   - gate GO：bun 全仓 **683 pass / 0 fail**（2303 expect）；pw canon **67/0**（底座 59 + 新 8 腿）；golden 0.1.11 八张重采，pixel-diff 全归因零未解释漂移；双 counter 在案（Atlasweb-F4 + atlas-mainline-f4 双 GO）。
+   - **publish 双 org**（分类器按设计拦停 → 你在 atlasweb-main session 本地亲键批准后执行）：@atlaswork/atlasweb 与 @atlasharness/atlasweb 0.1.11，registry 双 latest=0.1.11。
+   - anchor 双冻结件落 `build/anchor-archive/`（66ef9e42 / 2fc1c45c）；live :8940 升 0.1.11。
+2. **七面验证全绿**（含 api/file 新第 4 面）：安装树 vs anchor `diff -r` rc=0；自属实例授权腿 26/26（400/401/403×5/404×2/413/415/200 四头+字节/svg CSP/HEAD）；golden 04 照案 AE=67/1,024,000 全归因侧栏日期标签；served 资产 sha256 ≡ 安装树；双 org round-trip lane 侧复算逐字合。
+3. **SRI + 波收口册落盘**：`docs/sri/v0.1.11.md` + 判定单 §10 七面回票，@98151a7 已推 origin/main。
+4. **W-WEB-1 AW-T1 @0.1.12 已放行 atlasweb-main**（工单 v1.2 @efeb238；AC-T1 侧 gate 双 counter 已齐；已在落码中）。
+5. **W-SIDE-1 侧栏置顶/分组 @0.1.13 工单 v1 已落盘**（@bff344e；0.1.12 版位归 AW-T1 故顺延 0.1.13；openFile 顺候 0.1.14）——已呈 Atlas-reveiw 波前审计；atlasweb-main 排队知会（开工信号候 AW-T1 段 L）。
+
+## 二、需要你知道的一件事（纪律事件，已自披露处置）
+
+夜间验证时我对 live 日志用了一次 `head` 直读，致 ready 行中的 **live 一次性 token 回显**（纪律铁律是 token 行禁回显、只用 grep -c）。**处置**：立即 stop/start **轮换作废**（旧 pid 389459 → 新 pid **398107**），旧 token 随进程内存消亡；OPEN_LINK.txt 已重写，**零读取零兑换**；轮换后四线复验全绿（index 200 / sessions 401 / api/file unauth 401 / redeem bad 401）。
+**对你的影响**：若你之前没点过旧链接，直接读 `~/.local/share/atlasweb-live/OPEN_LINK.txt` 拿新链接即可；若已有 30 天 cookie 登录态，浏览器照常可用（0.1.9 轮换判例同形）。事件已入跨 lane 账（atlas-mainline-f4 采认 + 教训钉入 instrumentation 族）。
+
+## 三、当前状态（一条线）
+
+- **live :8940** = 0.1.11 在役（pid 398107，@atlasharness 面安装树 ≡ anchor 逐字节；双 org registry 0.1.11）。
+- **origin/main** = bff344e（0.1.11 收口 + W-SIDE-1 工单）；工作树净。
+- **进行中（atlasweb-main lane）**：AW-T1 @0.1.12 落码；**候办（本 lane）**：Atlas-reveiw W-SIDE-1 审计回票 → 折入 → 双信号；AW-T1 候选到 → F4 判据点核。
+
+## 四、接下来（无需你操作，除非 publications 分类器候键）
+
+1. AW-T1 落码 → gate → 双 counter → 段 L（publish 若撞分类器 = 停点候你晨间亲键，转呈无效铁律照旧）。
+2. W-SIDE-1 审计折入 → AW-T1 段 L 后开工 0.1.13。
+3. 0.1.12 后链登记项：forkFrom oracle workspace 域化加固（安全残留注记）、openFile 文本查看（0.1.14候）、Composer/NewSessionPanel placeholder token 同族。
