@@ -677,3 +677,70 @@ describe('NavigationColumnView — W-SIDE-1 T3 分节面', () => {
     expect(html).toContain('Pinned latest') // 行渲染原样
   })
 })
+
+describe('NavigationColumnView — W-SIDE-1 T4 菜单+a11y 面', () => {
+  const rows = [
+    { id: 's1', title: 'Pinned one', messageCount: 1, updatedAt: '2026-12-06T00:00:00Z' },
+    { id: 's2', title: 'Grouped', messageCount: 1, updatedAt: '2026-12-06T00:00:00Z' },
+    { id: 's3', title: 'Resting', messageCount: 1, updatedAt: '2026-12-06T00:00:00Z' },
+  ]
+  const sections = [
+    { kind: 'pinned' as const, key: 'pinned', rows: [rows[0]!] },
+    { kind: 'group' as const, key: 'g-1', title: '项目', rows: [rows[1]!] },
+    { kind: 'rest' as const, key: 'rest', rows: [rows[2]!] },
+  ]
+  const base = {
+    sessions: rows, sections, listStatus: 'ready' as const,
+    searchResults: [] as Array<{ sessionId: string; messageId: string; snippet: string }>,
+    searchQuery: '',
+    onOpenSession: () => {}, onSearch: () => {},
+    onTogglePin: () => {},
+    groupChoices: [{ groupId: 'g-1', title: '项目' }, { groupId: 'g-2', title: '档案' }],
+    onSetGroup: () => {},
+    onCreateGroup: () => {},
+    onRenameGroup: () => {},
+    onDeleteGroup: () => {},
+  }
+
+  test('pin 钮：data-session-action=pin + aria-pressed=当前态（pinned 区成员 true / 其余 false）', () => {
+    const html = renderToString(<NavigationColumnView {...base} />)
+    expect(html).toContain('data-session-action="pin"')
+    // renderToString 属性双引号形（React SSR）；aria-pressed 当前态判定：
+    expect(html).toMatch(/data-session-id="s1"[^]*?aria-pressed="true"/)
+    expect(html).toMatch(/data-session-id="s3"[^]*?aria-pressed="false"/)
+  })
+
+  test('pin 钮缺席（onTogglePin undefined）→ 零 pin 钮（只读宿主零回归）', () => {
+    const html = renderToString(<NavigationColumnView {...base} onTogglePin={undefined} />)
+    expect(html).not.toContain('data-session-action="pin"')
+    expect(html).not.toContain("data-session-action='pin'")
+  })
+
+  test('分组子菜单：data-session-group-menu + 组选项 data-group-choice + 移出 + 新建', () => {
+    const html = renderToString(<NavigationColumnView {...base} />)
+    expect(html).toContain('data-session-group-menu')
+    expect(html).toContain('data-group-choice="g-1"')
+    expect(html).toContain('data-group-choice="g-2"')
+    expect(html).toContain('项目')
+    expect(html).toContain('档案')
+    expect(html).toContain('data-group-create') // 新建分组并移入
+    expect(html).toMatch(/data-group-choice=""[^]*?data-group-remove/) // 移出（null 派发）
+  })
+
+  test('分组子菜单缺席（零 handler）→ 零渲染（零回归）', () => {
+    const html = renderToString(<NavigationColumnView {...base} groupChoices={undefined} onSetGroup={undefined} onCreateGroup={undefined} />)
+    expect(html).not.toContain('data-session-group-menu')
+  })
+
+  test('组头管理钮：data-group-rename + data-group-delete；空组 data-group-empty；section aria-labelledby', () => {
+    const html = renderToString(<NavigationColumnView {...base} sections={[
+      { kind: 'pinned' as const, key: 'pinned', rows: [] },
+      { kind: 'group' as const, key: 'g-1', title: '项目', rows: [] },
+      { kind: 'rest' as const, key: 'rest', rows },
+    ]} />)
+    expect(html).toContain('data-group-rename')
+    expect(html).toContain('data-group-delete')
+    expect(html).toContain('data-group-empty') // 空组空态（管理面可见）
+    expect(html).toContain('aria-labelledby')
+  })
+})

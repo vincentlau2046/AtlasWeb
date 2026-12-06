@@ -112,6 +112,12 @@ export interface ConversationService {
   openTarget(target: OpenTarget): Promise<void>
   /** A4 手动重试（connectionLost 后经 openSession 同一机制重开当前会话）。 */
   retry(): Promise<void>
+  /** W-SIDE-1 T4：pin/group 动作面（T1-T2 路由族——connection 派发 + 刷新收敛）。 */
+  setPinned(sessionId: string, pinned: boolean): Promise<void>
+  createGroup(title: string): Promise<{ groupId: string }>
+  renameGroup(groupId: string, title: string): Promise<void>
+  deleteGroup(groupId: string): Promise<void>
+  setSessionGroup(sessionId: string, groupId: string | null): Promise<void>
   dispose(): Promise<void>
 }
 
@@ -375,6 +381,26 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
             void controller.renameSession(sessionId, title).catch(() => {})
           }}
           onRenameCancel={() => { setRenamingId(null) }}
+          // W-SIDE-1 T4：pin/分组菜单面（受控派发；错误吞进 .catch 零 toast，
+          // 与 delete/rename 同族）。groupChoices = 组数组序（= 子菜单展示序）。
+          onTogglePin={(sessionId, pinned) => { void controller.setPinned(sessionId, pinned).catch(() => {}) }}
+          groupChoices={sidebar.groups.map(group => ({ groupId: group.groupId, title: group.title }))}
+          onSetGroup={(sessionId, groupId) => { void controller.setSessionGroup(sessionId, groupId).catch(() => {}) }}
+          onCreateGroup={sessionId => {
+            // 「新建分组并移入」两步链：题面 = window.prompt（浏览器面；SSR
+            // typeof 守卫零效；pw S3 对话框路径在案）。取消/空题 = no-op。
+            if (typeof window === 'undefined') return
+            const title = window.prompt('New group name')
+            if (title === null) return
+            const trimmed = title.trim()
+            if (trimmed.length === 0) return
+            void (async () => {
+              const { groupId } = await controller.createGroup(trimmed)
+              await controller.setSessionGroup(sessionId, groupId)
+            })().catch(() => {})
+          }}
+          onRenameGroup={(groupId, title) => { void controller.renameGroup(groupId, title).catch(() => {}) }}
+          onDeleteGroup={groupId => { void controller.deleteGroup(groupId).catch(() => {}) }}
         />
       </SidebarColumnView>
     )
@@ -519,6 +545,11 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
     openSession: (sessionId: string) => controller.openSession(sessionId),
     openTarget: (target: OpenTarget) => controller.openTarget(target),
     retry: () => controller.retry(),
+    setPinned: (sessionId: string, pinned: boolean) => controller.setPinned(sessionId, pinned),
+    createGroup: (title: string) => controller.createGroup(title),
+    renameGroup: (groupId: string, title: string) => controller.renameGroup(groupId, title),
+    deleteGroup: (groupId: string) => controller.deleteGroup(groupId),
+    setSessionGroup: (sessionId: string, groupId: string | null) => controller.setSessionGroup(sessionId, groupId),
     dispose: () => {
       disposeNav()
       disposeMain()

@@ -16,6 +16,19 @@ export interface NavigationColumnViewProps {
    * 现状扁平——零回归判据）。组头折叠 ephemeral v0（视图本地态，不持久化）。
    */
   sections?: NavSection[]
+  // —— W-SIDE-1 T4（S7-S12）受控面（全可选：缺省零菜单零回归）——
+  /** 菜单「置顶」钮（aria-pressed = 当前态；pinned 判定 = sections 置顶区成员）。 */
+  onTogglePin?(sessionId: string, pinned: boolean): void
+  /** 「移至分组…」子菜单源（组数组序 = 展示序）。 */
+  groupChoices?: Array<{ groupId: string; title: string }>
+  /** 子菜单「移至/移出」派发（null = 移出）。 */
+  onSetGroup?(sessionId: string, groupId: string | null): void
+  /** 子菜单「新建分组并移入」流（题面归装配）。 */
+  onCreateGroup?(sessionId: string): void
+  /** 组头重命名（行内表单提交后带新题——renameSession 先例）。 */
+  onRenameGroup?(groupId: string, title: string): void
+  /** 组头删除（成员回落 rest 区）。 */
+  onDeleteGroup?(groupId: string): void
   listStatus: SessionListModel['status']
   listError?: { code: string; message: string }
   searchResults: SearchResultVM[]
@@ -49,9 +62,16 @@ export function NavigationColumnView(props: NavigationColumnViewProps) {
   const [draft, setDraft] = useState(props.searchQuery)
   const showSearch = props.searchQuery.length > 0
   const hasSessionActions = props.onRequestDelete !== undefined || props.onRequestRename !== undefined
+  // W-SIDE-1 T4：行菜单延展（pin / 分组子菜单）+ pinned 判定（置顶区成员）。
+  const hasGroupMenu = props.onSetGroup !== undefined || props.onCreateGroup !== undefined
+    || (props.groupChoices !== undefined && props.groupChoices.length > 0)
+  const hasRowMenu = hasSessionActions || props.onTogglePin !== undefined || hasGroupMenu
+  const pinnedIds = new Set(props.sections?.find(section => section.kind === 'pinned')?.rows.map(row => row.id) ?? [])
   const deleteDialogRef = useRef<HTMLDivElement | null>(null)
   // W-SIDE-1 T3：组头折叠态（ephemeral v0——不持久化；键盘可达 = 原生 button）。
   const [collapsedGroups, setCollapsedGroups] = useState<ReadonlySet<string>>(() => new Set<string>())
+  // W-SIDE-1 T4：组头行内重命名（renameSession 行内表单先例——视图本地态）。
+  const [renamingGroup, setRenamingGroup] = useState<string | null>(null)
   const toggleGroup = (groupId: string): void => {
     setCollapsedGroups(current => {
       const next = new Set(current)
@@ -93,8 +113,20 @@ export function NavigationColumnView(props: NavigationColumnViewProps) {
           {session.updatedAt.length > 0 ? ` · ${session.updatedAt.slice(0, 10)}` : ''}
         </span>
       </button>
-      {hasSessionActions && (
+      {hasRowMenu && (
         <span className='web-code-session-menu' data-session-menu>
+          {props.onTogglePin !== undefined && (
+            <button
+              type='button'
+              className='web-code-session-action'
+              data-session-action='pin'
+              aria-pressed={pinnedIds.has(session.id)}
+              aria-label={pinnedIds.has(session.id) ? 'Unpin session' : 'Pin session'}
+              onClick={() => { props.onTogglePin?.(session.id, !pinnedIds.has(session.id)) }}
+            >
+              ★
+            </button>
+          )}
           {props.onRequestRename !== undefined && (
             <button
               type='button'
@@ -115,6 +147,45 @@ export function NavigationColumnView(props: NavigationColumnViewProps) {
               onClick={() => { props.onRequestDelete?.(session.id) }}
             >
               ✕
+            </button>
+          )}
+        </span>
+      )}
+      {hasGroupMenu && (
+        <span className='web-code-group-menu' data-session-group-menu>
+          {(props.groupChoices ?? []).map(choice => (
+            <button
+              key={choice.groupId}
+              type='button'
+              className='web-code-group-choice'
+              data-group-choice={choice.groupId}
+              aria-label={`Move to group ${choice.title}`}
+              onClick={() => { props.onSetGroup?.(session.id, choice.groupId) }}
+            >
+              {choice.title}
+            </button>
+          ))}
+          {props.onSetGroup !== undefined && (
+            <button
+              type='button'
+              className='web-code-group-choice'
+              data-group-choice=''
+              data-group-remove
+              aria-label='Move out of group'
+              onClick={() => { props.onSetGroup?.(session.id, null) }}
+            >
+              ↩
+            </button>
+          )}
+          {props.onCreateGroup !== undefined && (
+            <button
+              type='button'
+              className='web-code-group-choice'
+              data-group-create
+              aria-label='New group and move in'
+              onClick={() => { props.onCreateGroup?.(session.id) }}
+            >
+              +
             </button>
           )}
         </span>
@@ -197,22 +268,73 @@ export function NavigationColumnView(props: NavigationColumnViewProps) {
           ? props.sessions.map(renderRow)
           : props.sections.map(section =>
               section.kind === 'group' ? (
-                <div key={section.key} className='web-code-nav-section' data-section='group'>
-                  <button
-                    type='button'
-                    className='web-code-group-header'
-                    data-group-header={section.key}
-                    data-group-toggle
-                    aria-expanded={!collapsedGroups.has(section.key)}
-                    onClick={() => { toggleGroup(section.key) }}
-                  >
-                    {section.title}
-                  </button>
+                <div key={section.key} className='web-code-nav-section' data-section='group' aria-labelledby={`web-code-group-title-${section.key}`}>
+                  <div className='web-code-group-header-row'>
+                    <button
+                      type='button'
+                      className='web-code-group-header'
+                      id={`web-code-group-title-${section.key}`}
+                      data-group-header={section.key}
+                      data-group-toggle
+                      aria-expanded={!collapsedGroups.has(section.key)}
+                      onClick={() => { toggleGroup(section.key) }}
+                    >
+                      {section.title}
+                    </button>
+                    {props.onRenameGroup !== undefined && (
+                      <button
+                        type='button'
+                        className='web-code-session-action'
+                        data-group-rename
+                        aria-label='Rename group'
+                        onClick={() => { setRenamingGroup(section.key) }}
+                      >
+                        ✎
+                      </button>
+                    )}
+                    {props.onDeleteGroup !== undefined && (
+                      <button
+                        type='button'
+                        className='web-code-session-action'
+                        data-group-delete
+                        aria-label='Delete group'
+                        onClick={() => { props.onDeleteGroup?.(section.key) }}
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </div>
+                  {renamingGroup === section.key && (
+                    <form
+                      className='web-code-rename-form'
+                      onSubmit={event => {
+                        event.preventDefault()
+                        const value = new FormData(event.currentTarget).get('title')
+                        if (typeof value === 'string' && value.trim().length > 0) {
+                          props.onRenameGroup?.(section.key, value.trim())
+                          setRenamingGroup(null)
+                        }
+                      }}
+                    >
+                      <input
+                        name='title'
+                        className='web-code-rename-input'
+                        data-group-rename-input
+                        defaultValue={section.title ?? ''}
+                        aria-label='Group title'
+                        onKeyDown={event => { if (event.nativeEvent.isComposing) event.preventDefault() }}
+                      />
+                      <button type='submit' className='web-code-session-action' data-group-rename-submit aria-label='Save group title'>✓</button>
+                      <button type='button' className='web-code-session-action' data-group-rename-cancel aria-label='Cancel group rename' onClick={() => { setRenamingGroup(null) }}>✕</button>
+                    </form>
+                  )}
                   {collapsedGroups.has(section.key) ? null : section.rows.map(renderRow)}
+                  {section.rows.length === 0 && <div className='web-code-group-empty' data-group-empty>No sessions in this group yet.</div>}
                 </div>
               )
               : (
-                <div key={section.key} className='web-code-nav-section' data-section={section.kind}>
+                <div key={section.key} className='web-code-nav-section' data-section={section.kind} aria-labelledby={`web-code-section-${section.kind}`}>
+                  <span className='web-code-visually-hidden' id={`web-code-section-${section.kind}`}>{section.kind === 'pinned' ? 'Pinned sessions' : 'Sessions'}</span>
                   {section.rows.map(renderRow)}
                 </div>
               ),

@@ -246,6 +246,41 @@ export class WebCodeController {
     return out
   }
 
+  // —— W-SIDE-1 T4：pin/group 动作面（connection 派发 + 刷新——refreshSessions
+  // 同链重拉列表与侧栏，投影即收敛；错误面 = 调用方 .catch 收口，零 toast）。
+
+  /** 置顶/取消（host pins.json；重 pin 刷新 pinnedAt = 最近置顶在上）。 */
+  async setPinned(sessionId: string, pinned: boolean): Promise<void> {
+    await this.connection.setPinned(sessionId, pinned)
+    await this.refreshSessions()
+  }
+
+  /** 新建分组（groups.json 尾部追加；创建序 = 展示序）。返回 groupId 供
+   * 「新建分组并移入」两步链（装配面 onCreateGroup 消费）。 */
+  async createGroup(title: string): Promise<{ groupId: string }> {
+    const created = await this.connection.createGroup(title)
+    await this.refreshSessions()
+    return created
+  }
+
+  /** 组重命名（缺组 → error 面）。 */
+  async renameGroup(groupId: string, title: string): Promise<void> {
+    await this.connection.renameGroup(groupId, title)
+    await this.refreshSessions()
+  }
+
+  /** 删组（缺组幂等零错；成员回落 rest 区）。 */
+  async deleteGroup(groupId: string): Promise<void> {
+    await this.connection.deleteGroup(groupId)
+    await this.refreshSessions()
+  }
+
+  /** 会话归属（单归属强执；null = 移出）。 */
+  async setSessionGroup(sessionId: string, groupId: string | null): Promise<void> {
+    await this.connection.setSessionGroup(sessionId, groupId)
+    await this.refreshSessions()
+  }
+
   /** Run a search; the latest call wins (generation guard). */
   async search(query: string): Promise<void> {
     const generation = ++this.searchGeneration

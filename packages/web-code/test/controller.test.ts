@@ -701,3 +701,35 @@ describe('WebCodeController.sections (W-SIDE-1 T3)', () => {
     expect(sections[0]!.rows.map(row => row.id)).toEqual(['b-2', 'b-1'])
   })
 })
+
+// —— W-SIDE-1 T4：pin/group 动作面（connection 派发 + 刷新——列表与侧栏
+// 同拉，投影即收敛）。
+describe('WebCodeController pin/group actions (W-SIDE-1 T4)', () => {
+  test('setPinned/createGroup/renameGroup/deleteGroup/setSessionGroup 各派发 connection 并触发 refresh', async () => {
+    const { WebCodeController } = await import('../src/controller.ts')
+    const calls: string[] = []
+    let listCalls = 0
+    const connection = {
+      listSessions: async () => {
+        listCalls += 1
+        return { sessions: [{ sessionId: 's1', title: null, messageCount: 1, updatedAt: '2026-12-06T00:00:00.000Z' }] }
+      },
+      getSidebarState: async () => ({ pins: [], groups: [] }),
+      setPinned: async () => { calls.push('setPinned') },
+      createGroup: async () => { calls.push('createGroup') },
+      renameGroup: async () => { calls.push('renameGroup') },
+      deleteGroup: async () => { calls.push('deleteGroup') },
+      setSessionGroup: async () => { calls.push('setSessionGroup') },
+    } as unknown as AtlasConnection
+    const controller = new WebCodeController(connection)
+    await controller.refreshSessions()
+    const base = listCalls
+    await controller.setPinned('s1', true)
+    await controller.createGroup('组')
+    await controller.renameGroup('g-1', '新')
+    await controller.deleteGroup('g-1')
+    await controller.setSessionGroup('s1', null)
+    expect(calls).toEqual(['setPinned', 'createGroup', 'renameGroup', 'deleteGroup', 'setSessionGroup'])
+    expect(listCalls).toBe(base + 5) // 每动作后刷新（pullSidebar 同链重拉）
+  })
+})

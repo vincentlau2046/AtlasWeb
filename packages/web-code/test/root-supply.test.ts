@@ -179,3 +179,37 @@ describe('web-code entry wiring — W-SIDE-1 T3 装配', () => {
     expect(sidebar!.getSnapshot().pins.get('s1')).toBe('2026-12-06T00:00:01.000Z')
   })
 })
+
+describe('web-code entry wiring — W-SIDE-1 T4 装配', () => {
+  test('conversation service 增 pin/group 动作面（connection 派发 + 刷新全链）', async () => {
+    const calls: string[] = []
+    const fetchFn = (async (input: unknown, init?: RequestInit) => {
+      const url = String(input instanceof Request ? input.url : input)
+      const method = init?.method ?? 'GET'
+      if (url.includes('/sessions?scopeId=') && method === 'GET') return envelope({ sessions: [summary('s1', 'Session one')] })
+      if (url.includes('/ui/sidebar?')) return envelope({ pins: [], groups: [] })
+      if (url.includes('/sessions/search?')) return envelope({ results: [] })
+      if (url.endsWith('/pin?scopeId=main') && method === 'PUT') { calls.push('setPinned'); return envelope({ sessionId: 's1', pinned: true }) }
+      if (url.endsWith('/ui/groups?scopeId=main') && method === 'POST') { calls.push('createGroup'); return envelope({ groupId: 'g-1', title: 'x' }) }
+      if (url.includes('/sessions/s1/group') && method === 'PUT') { calls.push('setSessionGroup'); return envelope({ sessionId: 's1', groupId: 'g-1' }) }
+      if (url.endsWith('/ui/groups/g-1?scopeId=main') && method === 'PATCH') { calls.push('renameGroup'); return envelope({ groupId: 'g-1', title: 'y' }) }
+      if (url.endsWith('/ui/groups/g-1?scopeId=main') && method === 'DELETE') { calls.push('deleteGroup'); return envelope({ groupId: 'g-1', deleted: true }) }
+      throw new Error(`unexpected fetch: ${method} ${url}`)
+    }) as typeof fetch
+    const { ctx, services } = stubCtx()
+    await apply(ctx as never, { connection: { baseUrl: 'http://stub', credential: 'pre-shared' }, fetch: fetchFn })
+    const service = services.get('conversation') as {
+      setPinned(sessionId: string, pinned: boolean): Promise<void>
+      createGroup(title: string): Promise<void>
+      renameGroup(groupId: string, title: string): Promise<void>
+      deleteGroup(groupId: string): Promise<void>
+      setSessionGroup(sessionId: string, groupId: string | null): Promise<void>
+    }
+    await service.setPinned('s1', true)
+    await service.createGroup('x')
+    await service.setSessionGroup('s1', 'g-1')
+    await service.renameGroup('g-1', 'y')
+    await service.deleteGroup('g-1')
+    expect(calls).toEqual(['setPinned', 'createGroup', 'setSessionGroup', 'renameGroup', 'deleteGroup'])
+  })
+})

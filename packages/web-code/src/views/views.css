@@ -1209,3 +1209,62 @@ body[data-ds-dark-theme] {
   cursor: pointer;
 }
 .web-code-group-header:hover { background: var(--surface-raised); }
+
+/* W-SIDE-1 T4：行内 pin/分组子菜单 + 组头管理面——子菜单复用行菜单
+ * opacity/pointer-events 揭示机制（:hover/:focus-within，键盘 Tab 可达）。 */
+.web-code-group-header-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  width: 100%;
+}
+.web-code-group-header-row .web-code-group-header {
+  width: auto;
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 6px 0 2px;
+}
+.web-code-group-menu {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: 0 0 auto;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+.web-code-nav-row:hover .web-code-group-menu,
+.web-code-nav-row:focus-within .web-code-group-menu {
+  opacity: 1;
+  pointer-events: auto;
+}
+.web-code-group-choice {
+  height: 22px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary, var(--text-primary));
+  font: inherit;
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+}
+.web-code-group-choice:hover { background: var(--surface-raised); color: var(--text-primary); }
+.web-code-group-empty {
+  margin: 0 0 4px;
+  padding: 2px 8px 2px 26px;
+  color: var(--text-tertiary, var(--text-secondary, var(--text-primary)));
+  font-size: 12px;
+}
+.web-code-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
