@@ -42,6 +42,7 @@
 import { createSessionHost, type SessionHost } from './sessionHost'
 import { createLaunchAuth } from './auth'
 import { createHttpHost } from './httpHost'
+import { removeControlFile, writeControlFile } from './controlSidecar'
 import { createExecutionUpstream } from './execution/upstream'
 import { createWorkspaceAuthorizer } from './execution/workspaceAuth'
 import { randomBytes } from 'node:crypto'
@@ -230,9 +231,15 @@ export async function main(argv: string[]): Promise<void> {
       },
     }
   }
+  // W-WEB-1 AW-T1：controlToken（/webui 复用链钥匙，工单 §1/§2）——实例寿命
+  // 即弃（randomBytes 32B base64url，重启轮换）；never log、never 走 ready 线
+  // （ready 行单次 launch token 已是敏感面，controlToken 再入 = 双凭据同行）。
+  // 分发面 = control.json 0600 落盘（写面见 controlSidecar；AC 侧按 §2 直读）。
+  const controlToken = randomBytes(32).toString('base64url')
   const server = createHttpHost({
     sessionHost,
     auth,
+    controlToken,
     ...(args.followSlowConsumerMs !== undefined ? { followSlowConsumerMs: args.followSlowConsumerMs } : {}),
     ...(args.staticDir !== undefined ? { staticDir: args.staticDir } : {}),
     ...(args.host !== undefined ? { allowedExtraHost: args.host } : {}),
@@ -242,6 +249,23 @@ export async function main(argv: string[]): Promise<void> {
   await new Promise<void>(resolve => server.listen(args.port, args.host ?? '127.0.0.1', resolve))
   const addr = server.address()
   const port = typeof addr === 'object' && addr !== null ? addr.port : args.port
+  // W-WEB-1 AW-T1 启动写：每 scope 一份 control.json（同 token），写毕先于
+  // ready 行——父进程读 ready 即可消费文件（§2 带序钉，零额外等待）。fail-open：
+  // 写败不拖垮主面（host 照常服出；/webui 复用降级 spawn 分支，工单既设哲学）。
+  const startedAt = new Date().toISOString()
+  for (const scope of args.scopes) {
+    try {
+      writeControlFile(scope.storageDir, {
+        port,
+        host: args.host ?? '127.0.0.1',
+        controlToken,
+        pid: process.pid,
+        startedAt,
+      })
+    } catch (error) {
+      process.stderr.write(`controlSidecar: control.json write failed for scope ${scope.scopeId}: ${(error as Error).message}\n`)
+    }
+  }
   const token = auth.issueLaunchToken()
   // 就绪协议：恰一行 JSON（其余诊断走 stderr）；host 字段 additive（格 4）
   process.stdout.write(`${JSON.stringify({ ready: true, port, token, host: args.host ?? '127.0.0.1' })}\n`)
@@ -266,6 +290,16 @@ export async function main(argv: string[]): Promise<void> {
       await closeWithTimeout(sessionHost.close(), 2000)
       server.closeAllConnections?.()
       await closeWithTimeout(new Promise<void>(resolve => server.close(() => resolve())), 2000)
+      // W-WEB-1 AW-T1 关停删：pid 自证（异 pid 文件原路归还——多实例互删防，
+      // v1.1 建议 6）；删败不拖关停（孤儿文件 fail-open：AC 消费方 pid 存活
+      // 探测分支兜）。
+      for (const scope of args.scopes) {
+        try {
+          removeControlFile(scope.storageDir, process.pid)
+        } catch {
+          // no-op——fail-open（消费方 spawn 分支判据为文件缺席/坏形/pid 异）。
+        }
+      }
       process.exit(0)
     })()
   }

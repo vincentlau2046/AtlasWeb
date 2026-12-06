@@ -13,7 +13,7 @@
  * terminal); client disconnect releases the subscription (slot freed).
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
-import { randomUUID } from 'node:crypto'
+import { randomUUID, timingSafeEqual } from 'node:crypto'
 import { lstatSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { extname, join } from 'node:path'
 import { isLoopbackRequest } from './fence'
@@ -59,6 +59,14 @@ export interface HttpHostOptions {
    * Origin ↔ Host authority 全形精确（既有形）。
    */
   allowedExtraHost?: string
+  /**
+   * W-WEB-1 AW-T1：control token（/webui 复用链钥匙，工单 §1/§2）。在场
+   * 即挂载 POST /auth/launch-token（fence 后、auth 前——/auth/redeem 同
+   * 带，v1.1 必改 2）：持 token 者铸一次性登录 token。缺省 = 端点 401
+   * （缺 control 面，三义合一）。寿命 = host 实例（重启轮换）；never
+   * log、never 走 ready 线（launchCli 装配面落盘 0600 control.json）。
+   */
+  controlToken?: string
 }
 
 // 静态面单文件上限（resourceLimit 形；dist 资产量级 ≤1MiB，64MiB 为粗界）。
@@ -240,6 +248,8 @@ export function createHttpHost(options: HttpHostOptions): Server {
   const executionRoutes = options.execution !== undefined
     ? createExecutionRoutes(options.execution)
     : null
+  // W-WEB-1 mint 面 key（未配置 = null → 端点恒 401 缺 control 面）。
+  const controlToken = typeof options.controlToken === 'string' ? options.controlToken : null
   return createServer((req, res) => {
     void (async () => {
       try {
@@ -272,6 +282,29 @@ export function createHttpHost(options: HttpHostOptions): Server {
         // → 同源服出（UI 首载 boot 路径无 cookie 可达）；未命中 → 穿透
         // 原链（auth → 路由 → 404，既有行为零漂移）。
         if ((req.method === 'GET' || req.method === 'HEAD') && staticRoot !== null && tryServeStatic(res, path, staticRoot, req.method === 'HEAD')) {
+          return
+        }
+        // 2a-ter. W-WEB-1 mint 路由（fence 后、auth 前——/auth/redeem 同带，
+        // v1.1 必改 2：落 auth 后恒 401 = /webui 复用链整链死）。持
+        // controlToken 者铸一次性登录 token（redeem-exactly-once 由 LaunchAuth
+        // 承载）。等长前置收口在 byte 域（v1.1 建议 1：串长判定外，多字节同
+        // 串长头 byte 长可异——Buffer 长度不等先拒，timingSafeEqual 零
+        // RangeError→500 面）；三义合一（缺头/错值/缺 control 面）401 同形
+        // 无差分。controlToken 寿命 = 实例，never log、never ready 线。
+        if (req.method === 'POST' && path === '/auth/launch-token') {
+          const presented = req.headers['x-atlasweb-control']
+          const mintOk = controlToken !== null
+            && typeof presented === 'string'
+            && (() => {
+              const a = Buffer.from(presented, 'utf8')
+              const b = Buffer.from(controlToken, 'utf8')
+              return a.length === b.length && timingSafeEqual(a, b)
+            })()
+          if (!mintOk) {
+            sendJson(res, 401, { error: 'unauthorized' })
+            return
+          }
+          sendJson(res, 200, { token: auth.issueLaunchToken() })
           return
         }
         // 2b. auth（ambient cookie 或非环境型 Bearer 凭据等价验证）
