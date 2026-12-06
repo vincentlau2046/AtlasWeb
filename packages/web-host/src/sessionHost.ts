@@ -25,7 +25,19 @@ import {
   type ReadonlySessionRuntime,
   type ReadonlySessionScopes,
 } from '@atlaswork/atlascode/web-session-runtime'
-import { readDeletedSessionIds, readPins, readTitleOverrides, writeDeletedSessionIds, writePin, writeTitleOverride } from './sessionSidecar.ts'
+import {
+  createGroup,
+  deleteGroup,
+  readDeletedSessionIds,
+  readGroups,
+  readPins,
+  readTitleOverrides,
+  renameGroup,
+  setSessionGroup,
+  writeDeletedSessionIds,
+  writePin,
+  writeTitleOverride,
+} from './sessionSidecar.ts'
 
 /** W-USE-2 T2：sidecar 错误面（host 预验 fail-closed；路由按 code 分态）。 */
 function sidecarError(code: 'scopeDenied' | 'invalidRequest', message: string): Error {
@@ -68,6 +80,13 @@ export interface SessionHost {
     groups: Array<{ groupId: string; title: string; members: string[] }>
   }>
   pinSession(request: { scopeId: string; sessionId: string; pinned: boolean }): Promise<void>
+  // W-SIDE-1 T2：分组面（groups.json sidecar，工单 §2 钉）。单归属强执；
+  // deleteGroup 缺组幂等零错（v1.1 必改 1）；帽 fail-closed（groups ≤ 50 /
+  // 每组 members ≤ 200 / 标题 1-40 码点 → invalidRequest，路由映射 400）。
+  createSessionGroup(request: { scopeId: string; title: string }): Promise<{ groupId: string }>
+  renameSessionGroup(request: { scopeId: string; groupId: string; title: string }): Promise<void>
+  deleteSessionGroup(request: { scopeId: string; groupId: string }): Promise<void>
+  setSessionGroup(request: { scopeId: string; sessionId: string; groupId: string | null }): Promise<void>
   close(): Promise<void>
 }
 
@@ -213,6 +232,9 @@ export function createSessionHost(options: SessionHostOptions): SessionHost {
       // W-SIDE-1 T1：写时级联清 pin（幂等——未 pin id no-op；读时剥除为
       // 第二道保险，见 sidebarState）。
       writePin(dir, request.sessionId, false)
+      // W-SIDE-1 T2：写时级联清 group membership（单归属 → 至多一组；
+      // null 移出幂等——重复 delete 重放零错；读时剥除为第二道双保险）。
+      setSessionGroup(dir, request.sessionId, null)
     },
     async renameSession(request) {
       if (closed) throw new Error('closed')
@@ -240,7 +262,14 @@ export function createSessionHost(options: SessionHostOptions): SessionHost {
       const pins = [...readPins(dir).entries()]
         .filter(([sessionId]) => visible.has(sessionId))
         .map(([sessionId, pinnedAt]) => ({ sessionId, pinnedAt }))
-      return { pins, groups: [] as Array<{ groupId: string; title: string; members: string[] }> }
+      // W-SIDE-1 T2：groups 投影——members 外域/陈旧 id 读时剥除（零泄漏零
+      // 渲染）；空组保留（管理面可见——删空组是用户显式动作，非投影职责）；
+      // 数组序 = 创建序 = 展示序（sidecar 读面原样）。
+      const groups = readGroups(dir).map(group => ({
+        ...group,
+        members: group.members.filter(member => visible.has(member)),
+      }))
+      return { pins, groups }
     },
     async pinSession(request) {
       if (closed) throw new Error('closed')
@@ -250,6 +279,37 @@ export function createSessionHost(options: SessionHostOptions): SessionHost {
       if (request.sessionId.length === 0) throw sidecarError('invalidRequest', 'sessionId must be non-empty')
       // pin 写面（帽 500 fail-closed 由 sidecar 抛 invalidRequest，路由映射 400）。
       writePin(dir, request.sessionId, request.pinned)
+    },
+    async createSessionGroup(request) {
+      if (closed) throw new Error('closed')
+      if (!started) throw new Error('not started')
+      const dir = scopeDirs.get(request.scopeId)
+      if (dir === undefined) throw sidecarError('scopeDenied', 'scope denied')
+      // trim 归 host（renameSession 先例）；码点界/帽 fail-closed 由 sidecar
+      // 抛 invalidRequest（路由映射 400）。
+      return createGroup(dir, request.title.trim())
+    },
+    async renameSessionGroup(request) {
+      if (closed) throw new Error('closed')
+      if (!started) throw new Error('not started')
+      const dir = scopeDirs.get(request.scopeId)
+      if (dir === undefined) throw sidecarError('scopeDenied', 'scope denied')
+      renameGroup(dir, request.groupId, request.title.trim()) // 缺组 → invalidRequest
+    },
+    async deleteSessionGroup(request) {
+      if (closed) throw new Error('closed')
+      if (!started) throw new Error('not started')
+      const dir = scopeDirs.get(request.scopeId)
+      if (dir === undefined) throw sidecarError('scopeDenied', 'scope denied')
+      deleteGroup(dir, request.groupId) // 缺组幂等零错（v1.1 必改 1）
+    },
+    async setSessionGroup(request) {
+      if (closed) throw new Error('closed')
+      if (!started) throw new Error('not started')
+      const dir = scopeDirs.get(request.scopeId)
+      if (dir === undefined) throw sidecarError('scopeDenied', 'scope denied')
+      if (request.sessionId.length === 0) throw sidecarError('invalidRequest', 'sessionId must be non-empty')
+      setSessionGroup(dir, request.sessionId, request.groupId)
     },
     async close(): Promise<void> {
       if (closed) return

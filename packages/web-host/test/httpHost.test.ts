@@ -235,3 +235,92 @@ describe('httpHost sidebar routes (W-SIDE-1 T1)', () => {
     }
   })
 })
+
+// —— W-SIDE-1 T2：分组路由族（POST/PATCH/DELETE /ui/groups + PUT
+// /sessions/:id/group）。envelope op 名逐条钉；DELETE 缺组恒 200 幂等（v1.1
+// 必改 1）；PATCH 缺组 400；body 类型守卫原语 → 400。
+describe('httpHost group routes (W-SIDE-1 T2)', () => {
+  test('POST /ui/groups：{title} → 200 of=createSessionGroup {groupId,title}；原语/缺体 → 400', async () => {
+    const ctx = await startServer()
+    try {
+      const headers = { host: `${HOST}:${PORT}`, cookie: `atlas_session=${ctx.cookie}`, 'content-type': 'application/json' }
+      const post = await fetch(`${ctx.base}/ui/groups`, { method: 'POST', headers, body: JSON.stringify({ title: '项目' }) })
+      expect(post.status).toBe(200)
+      const body = await post.json() as { of: string; groupId: string; title: string }
+      expect(body.of).toBe('createSessionGroup')
+      expect(body.groupId).toMatch(/^g-\d+-[a-z0-9]{6}$/)
+      expect(body.title).toBe('项目')
+      for (const bad of ['"项目"', '123', '', '{}', JSON.stringify({ title: 42 })]) {
+        const res = await fetch(`${ctx.base}/ui/groups`, { method: 'POST', headers, body: bad })
+        expect(res.status, `原语/缺体/非串 → 400（body=${bad || '<empty>'}）`).toBe(400)
+      }
+    } finally {
+      await ctx.stop()
+    }
+  })
+
+  test('PATCH /ui/groups/:gid：rename → 200 of=renameSessionGroup；缺组 400；DELETE 缺组恒 200 幂等（v1.1 必改 1）', async () => {
+    const ctx = await startServer()
+    try {
+      const headers = { host: `${HOST}:${PORT}`, cookie: `atlas_session=${ctx.cookie}`, 'content-type': 'application/json' }
+      const post = await fetch(`${ctx.base}/ui/groups`, { method: 'POST', headers, body: JSON.stringify({ title: '组' }) })
+      const { groupId } = await post.json() as { groupId: string }
+      const patch = await fetch(`${ctx.base}/ui/groups/${groupId}`, { method: 'PATCH', headers, body: JSON.stringify({ title: '新组' }) })
+      expect(patch.status).toBe(200)
+      expect(((await patch.json()) as { of: string }).of).toBe('renameSessionGroup')
+      const patchMissing = await fetch(`${ctx.base}/ui/groups/g-missing-000001`, { method: 'PATCH', headers, body: JSON.stringify({ title: 'x' }) })
+      expect(patchMissing.status).toBe(400)
+      const del = await fetch(`${ctx.base}/ui/groups/${groupId}`, { method: 'DELETE', headers })
+      expect(del.status).toBe(200)
+      expect(((await del.json()) as { of: string }).of).toBe('deleteSessionGroup')
+      const delAgain = await fetch(`${ctx.base}/ui/groups/${groupId}`, { method: 'DELETE', headers })
+      expect(delAgain.status, '缺组 DELETE 幂等重放恒 200').toBe(200)
+      const delNever = await fetch(`${ctx.base}/ui/groups/g-missing-000001`, { method: 'DELETE', headers })
+      expect(delNever.status).toBe(200)
+    } finally {
+      await ctx.stop()
+    }
+  })
+
+  test('PUT /sessions/:id/group：{groupId} → 200 of=setSessionGroup → /ui/sidebar 在列；null 移出；缺键/类型错 → 400', async () => {
+    const ctx = await startServer()
+    try {
+      const headers = { host: `${HOST}:${PORT}`, cookie: `atlas_session=${ctx.cookie}`, 'content-type': 'application/json' }
+      const post = await fetch(`${ctx.base}/ui/groups`, { method: 'POST', headers, body: JSON.stringify({ title: '组' }) })
+      const { groupId } = await post.json() as { groupId: string }
+      const put = await fetch(`${ctx.base}/sessions/sess-1/group`, { method: 'PUT', headers, body: JSON.stringify({ groupId }) })
+      expect(put.status).toBe(200)
+      expect(((await put.json()) as { of: string }).of).toBe('setSessionGroup')
+      const state = await fetch(`${ctx.base}/ui/sidebar`, { headers: { host: `${HOST}:${PORT}`, cookie: `atlas_session=${ctx.cookie}` } })
+      const stateBody = await state.json() as { groups: Array<{ members: string[] }> }
+      expect(stateBody.groups[0]!.members).toEqual(['sess-1'])
+      const out = await fetch(`${ctx.base}/sessions/sess-1/group`, { method: 'PUT', headers, body: JSON.stringify({ groupId: null }) })
+      expect(out.status).toBe(200)
+      for (const bad of ['{}', JSON.stringify({ groupId: 42 }), JSON.stringify({ nope: 1 }), '123', '']) {
+        const res = await fetch(`${ctx.base}/sessions/sess-1/group`, { method: 'PUT', headers, body: bad })
+        expect(res.status, `缺键/类型错/原语 → 400（body=${bad || '<empty>'}）`).toBe(400)
+      }
+      const putMissing = await fetch(`${ctx.base}/sessions/sess-1/group`, { method: 'PUT', headers, body: JSON.stringify({ groupId: 'g-missing-000001' }) })
+      expect(putMissing.status).toBe(400)
+    } finally {
+      await ctx.stop()
+    }
+  })
+
+  test('未知 scope → 403（POST/PATCH/DELETE/PUT 四面抽查）；未授 → 401', async () => {
+    const ctx = await startServer()
+    try {
+      const headers = { host: `${HOST}:${PORT}`, cookie: `atlas_session=${ctx.cookie}`, 'content-type': 'application/json' }
+      const noAuth = await fetch(`${ctx.base}/ui/groups`, { method: 'POST', headers: { host: `${HOST}:${PORT}`, 'content-type': 'application/json' }, body: JSON.stringify({ title: 'x' }) })
+      expect(noAuth.status).toBe(401)
+      const denied = await fetch(`${ctx.base}/ui/groups?scopeId=nope`, { method: 'POST', headers, body: JSON.stringify({ title: 'x' }) })
+      expect(denied.status).toBe(403)
+      const deniedPut = await fetch(`${ctx.base}/sessions/sess-1/group?scopeId=nope`, { method: 'PUT', headers, body: JSON.stringify({ groupId: null }) })
+      expect(deniedPut.status).toBe(403)
+      const deniedDel = await fetch(`${ctx.base}/ui/groups/g-x?scopeId=nope`, { method: 'DELETE', headers })
+      expect(deniedDel.status).toBe(403)
+    } finally {
+      await ctx.stop()
+    }
+  })
+})

@@ -394,3 +394,131 @@ describe('createSessionHost · sidebar pin（W-SIDE-1 T1）', () => {
     }
   })
 })
+
+// —— W-SIDE-1 T2：分组 host 面（5 方法 + sidebarState groups 投影）。空组
+// 保留（管理面可见）；members 外域/陈旧 id 读时剥除；级联 deleteSession 清
+// membership（写时）+ 读时剥双保险。
+describe('createSessionHost · session groups（W-SIDE-1 T2）', () => {
+  const seedSession = (dir: string, id: string): void => {
+    writeFileSync(`${dir}/${id}.jsonl`, [
+      JSON.stringify({ type: 'user', uuid: 'u1', parentUuid: null, timestamp: '2026-11-16T08:00:00.000Z', message: { role: 'user', content: 'hi' } }),
+      JSON.stringify({ type: 'assistant', uuid: 'a1', parentUuid: 'u1', timestamp: '2026-11-16T08:00:01.000Z', message: { role: 'assistant', content: [{ type: 'text', text: 'hello' }] } }),
+    ].join('\n') + '\n')
+  }
+
+  test('create→rename→set→sidebarState groups 投影：members 外域剥除 + 空组保留 + 删组回落', async () => {
+    const { createSessionHost } = await import('../src/sessionHost')
+    const dir = mkdtempSync(join(tmpdir(), 'atlasweb-grp1-'))
+    try {
+      seedSession(dir, 'live-1')
+      const host = createSessionHost({ productId: 'atlascode', scopes: [{ scopeId: 'main', storageDir: dir }] })
+      await host.start()
+      try {
+        const { groupId } = await host.createSessionGroup({ scopeId: 'main', title: '项目' })
+        await host.setSessionGroup({ scopeId: 'main', sessionId: 'live-1', groupId })
+        // 手写外域 member + 空组直写（fail-open 读面允许）。
+        const { mkdirSync, writeFileSync: wf } = await import('node:fs')
+        mkdirSync(join(dir, '.atlasweb'), { recursive: true })
+        const empty = await host.createSessionGroup({ scopeId: 'main', title: '空组' })
+        wf(join(dir, '.atlasweb', 'groups.json'), JSON.stringify({ v: 0, groups: [
+          { groupId, title: '项目', members: ['live-1', 'ghost'] },
+          { groupId: empty.groupId, title: '空组', members: [] },
+        ] }), 'utf8')
+        const state = await host.sidebarState({ scopeId: 'main' })
+        expect(state.groups).toHaveLength(2)
+        const proj = state.groups.find(g => g.groupId === groupId)!
+        expect(proj.members).toEqual(['live-1']) // ghost 外域剥除
+        expect(state.groups.find(g => g.groupId === empty.groupId)!.members).toEqual([]) // 空组保留
+        await host.renameSessionGroup({ scopeId: 'main', groupId, title: '新项目' })
+        expect((await host.sidebarState({ scopeId: 'main' })).groups.find(g => g.groupId === groupId)!.title).toBe('新项目')
+        await host.deleteSessionGroup({ scopeId: 'main', groupId })
+        expect((await host.sidebarState({ scopeId: 'main' })).groups.map(g => g.title)).toEqual(['空组'])
+      } finally {
+        await host.close()
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('缺组：rename/set（串）→ invalidRequest；deleteGroup 幂等 200 形（host 层零抛）', async () => {
+    const { createSessionHost } = await import('../src/sessionHost')
+    const dir = mkdtempSync(join(tmpdir(), 'atlasweb-grp2-'))
+    try {
+      const host = createSessionHost({ productId: 'atlascode', scopes: [{ scopeId: 'main', storageDir: dir }] })
+      await host.start()
+      try {
+        for (const call of [
+          () => host.renameSessionGroup({ scopeId: 'main', groupId: 'g-missing-000001', title: 'x' }),
+          () => host.setSessionGroup({ scopeId: 'main', sessionId: 's', groupId: 'g-missing-000001' }),
+        ]) {
+          let threw = false
+          try {
+            await call()
+          } catch (error) {
+            threw = true
+            expect((error as { code?: string }).code).toBe('invalidRequest')
+          }
+          expect(threw).toBe(true)
+        }
+        await host.deleteSessionGroup({ scopeId: 'main', groupId: 'g-missing-000001' }) // 幂等零抛
+      } finally {
+        await host.close()
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('级联：pin + group 双在 → deleteSession 三面同清（pin/group membership/tombstone）幂等重放', async () => {
+    const { createSessionHost } = await import('../src/sessionHost')
+    const dir = mkdtempSync(join(tmpdir(), 'atlasweb-grp3-'))
+    try {
+      seedSession(dir, 'doomed-1')
+      const host = createSessionHost({ productId: 'atlascode', scopes: [{ scopeId: 'main', storageDir: dir }] })
+      await host.start()
+      try {
+        const { groupId } = await host.createSessionGroup({ scopeId: 'main', title: '组' })
+        await host.setSessionGroup({ scopeId: 'main', sessionId: 'doomed-1', groupId })
+        await host.pinSession({ scopeId: 'main', sessionId: 'doomed-1', pinned: true })
+        await host.deleteSession({ scopeId: 'main', sessionId: 'doomed-1' })
+        await host.deleteSession({ scopeId: 'main', sessionId: 'doomed-1' })
+        const state = await host.sidebarState({ scopeId: 'main' })
+        expect(state.pins).toEqual([])
+        expect(state.groups[0]!.members).toEqual([])
+      } finally {
+        await host.close()
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('未知 scope → scopeDenied（groups 5 法双面抽查）', async () => {
+    const { createSessionHost } = await import('../src/sessionHost')
+    const dir = mkdtempSync(join(tmpdir(), 'atlasweb-grp4-'))
+    try {
+      const host = createSessionHost({ productId: 'atlascode', scopes: [{ scopeId: 'main', storageDir: dir }] })
+      await host.start()
+      try {
+        for (const call of [
+          () => host.createSessionGroup({ scopeId: 'nope', title: 'x' }),
+          () => host.setSessionGroup({ scopeId: 'nope', sessionId: 's', groupId: null }),
+        ]) {
+          let threw = false
+          try {
+            await call()
+          } catch (error) {
+            threw = true
+            expect((error as { code?: string }).code).toBe('scopeDenied')
+          }
+          expect(threw).toBe(true)
+        }
+      } finally {
+        await host.close()
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})

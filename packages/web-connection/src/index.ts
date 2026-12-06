@@ -109,6 +109,16 @@ export interface AtlasConnection {
   getSidebarState(opts?: { scopeId?: string }): Promise<SidebarState>
   setPinned(sessionId: string, pinned: boolean, opts?: { scopeId?: string }): Promise<void>
   /**
+   * W-SIDE-1 T2：分组面（groups.json sidecar 族）。URL 同形携 scopeId
+   * （v1.1 建议 1：`ui/groups?scopeId=` / `ui/groups/<gid>?scopeId=` /
+   * `sessions/<id>/group?scopeId=`）。信封响应族；错误面 = AtlasConnectionError
+   * （code 原样）。单归属强执 + DELETE 缺组幂等是 host/sidecar 域语义。
+   */
+  createGroup(title: string, opts?: { scopeId?: string }): Promise<{ groupId: string }>
+  renameGroup(groupId: string, title: string, opts?: { scopeId?: string }): Promise<void>
+  deleteGroup(groupId: string, opts?: { scopeId?: string }): Promise<void>
+  setSessionGroup(sessionId: string, groupId: string | null, opts?: { scopeId?: string }): Promise<void>
+  /**
    * B3 收尾波工单增量①：只读 workspace 发现列表（GET /execution/workspaces）。
    * /execution 路由族 = 裸 JSON（非 envelope）；响应仅 workspaceId 字符串——
    * 表外形状（越界字段/缺字段/非串/非数组）fail-closed → invalidRequest。
@@ -414,6 +424,17 @@ export async function connect(config: AtlasConnectionConfig): Promise<AtlasConne
     getSidebarState: opts => request(`ui/sidebar?scopeId=${encodeURIComponent(scope(opts))}`),
     setPinned: async (sessionId, pinned, opts) => {
       await request(`sessions/${encodeURIComponent(sessionId)}/pin?scopeId=${encodeURIComponent(scope(opts))}`, { method: 'PUT', body: { pinned } })
+    },
+    createGroup: (title, opts) =>
+      request<{ groupId: string }>(`ui/groups?scopeId=${encodeURIComponent(scope(opts))}`, { method: 'POST', body: { title } }),
+    renameGroup: async (groupId, title, opts) => {
+      await request(`ui/groups/${encodeURIComponent(groupId)}?scopeId=${encodeURIComponent(scope(opts))}`, { method: 'PATCH', body: { title } })
+    },
+    deleteGroup: async (groupId, opts) => {
+      await request(`ui/groups/${encodeURIComponent(groupId)}?scopeId=${encodeURIComponent(scope(opts))}`, { method: 'DELETE' })
+    },
+    setSessionGroup: async (sessionId, groupId, opts) => {
+      await request(`sessions/${encodeURIComponent(sessionId)}/group?scopeId=${encodeURIComponent(scope(opts))}`, { method: 'PUT', body: { groupId } })
     },
     follow,
     async listWorkspaces() {

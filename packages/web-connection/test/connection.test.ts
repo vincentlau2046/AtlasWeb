@@ -531,3 +531,33 @@ describe('connection sidebar face (W-SIDE-1 T1)', () => {
     }
   })
 })
+
+// —— W-SIDE-1 T2：createGroup/renameGroup/deleteGroup/setSessionGroup
+// （connection 加性 4 法；URL 携 scopeId 同形——v1.1 建议 1）。
+describe('connection group face (W-SIDE-1 T2)', () => {
+  test('create→set→sidebar groups 在列→rename→set null 移出→delete（round-trip）', async () => {
+    const fixture = await startFixture()
+    try {
+      const { connect } = await loadAdapter()
+      const conn = (await connect({ baseUrl: fixture.base, credential: fixture.credential })) as AtlasConnectionStub & {
+        getSidebarState(opts?: Record<string, unknown>): Promise<{ pins: unknown[]; groups: Array<{ groupId: string; title: string; members: string[] }> }>
+        createGroup(title: string, opts?: Record<string, unknown>): Promise<{ groupId: string }>
+        renameGroup(groupId: string, title: string, opts?: Record<string, unknown>): Promise<void>
+        deleteGroup(groupId: string, opts?: Record<string, unknown>): Promise<void>
+        setSessionGroup(sessionId: string, groupId: string | null, opts?: Record<string, unknown>): Promise<void>
+      }
+      const { groupId } = await conn.createGroup('项目')
+      expect(groupId).toMatch(/^g-\d+-[a-z0-9]{6}$/)
+      await conn.setSessionGroup('sess-1', groupId)
+      expect((await conn.getSidebarState()).groups[0]!.members).toEqual(['sess-1'])
+      await conn.renameGroup(groupId, '新项目')
+      expect((await conn.getSidebarState()).groups[0]!.title).toBe('新项目')
+      await conn.setSessionGroup('sess-1', null)
+      expect((await conn.getSidebarState()).groups[0]!.members).toEqual([])
+      await conn.deleteGroup(groupId)
+      expect((await conn.getSidebarState()).groups).toEqual([])
+    } finally {
+      await fixture.stop()
+    }
+  })
+})

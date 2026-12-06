@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { readDeletedSessionIds, readPins, readTitleOverrides, writeDeletedSessionIds, writePin, writeTitleOverride } from '../src/sessionSidecar.ts'
+import { createGroup, deleteGroup, readDeletedSessionIds, readGroups, readPins, readTitleOverrides, renameGroup, setSessionGroup, writeDeletedSessionIds, writePin, writeTitleOverride } from '../src/sessionSidecar.ts'
 
 // W-USE-2 T2（S2/S3，工单 v1.1 必改 1 + 建议 1）：host 自有 sidecar 命名
 // 空间 `.atlasweb/`——tombstone deleted.json + titles override titles.json。
@@ -203,6 +203,155 @@ describe('sessionSidecar pins（W-SIDE-1 T1）', () => {
     try {
       writePin(dir, 's1', true)
       writePin(dir, 's1', false)
+      const leftovers = readdirSync(sidecarDir(dir)).filter(name => name.includes('.tmp'))
+      expect(leftovers).toEqual([])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
+
+// —— W-SIDE-1 T2：分组面（groups.json）。§2 钉：{v:0, groups:[{groupId, title,
+// members:[…]}]}（数组序 = 展示序 = 创建序；members 序 = 并入序——并入尾部）；
+// groupId = `g-${Date.now()}-${rand6}`；单归属强执（并入前自其它组移除）；
+// deleteGroup 缺组幂等零错（v1.1 必改 1）；帽 groups ≤ 50 / members ≤ 200 /
+// 标题 1-40 码点 fail-closed；损坏 fail-open 同族。
+describe('sessionSidecar groups（W-SIDE-1 T2）', () => {
+  const makeDir = (): string => mkdtempSync(join(tmpdir(), 'atlasweb-groups-'))
+  const sidecarDir = (root: string): string => join(root, '.atlasweb')
+
+  test('create→read→rename→delete round-trip：创建序 = 数组序；groupId 形 g-<ts>-<rand6>', () => {
+    const dir = makeDir()
+    try {
+      const a = createGroup(dir, '项目')
+      const b = createGroup(dir, '档案')
+      expect(a.groupId).toMatch(/^g-\d+-[a-z0-9]{6}$/)
+      expect(b.groupId).toMatch(/^g-\d+-[a-z0-9]{6}$/)
+      expect(a.groupId).not.toBe(b.groupId)
+      expect(readGroups(dir).map(g => g.title)).toEqual(['项目', '档案'])
+      renameGroup(dir, a.groupId, '新项目')
+      expect(readGroups(dir).map(g => g.title)).toEqual(['新项目', '档案'])
+      deleteGroup(dir, b.groupId)
+      expect(readGroups(dir).map(g => g.title)).toEqual(['新项目'])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('members 单归属强执：并入 B 组 → A 组自动移除；并入尾部序；同组重并 = 幂等保位', () => {
+    const dir = makeDir()
+    try {
+      const a = createGroup(dir, 'A')
+      const b = createGroup(dir, 'B')
+      setSessionGroup(dir, 's1', a.groupId)
+      setSessionGroup(dir, 's2', a.groupId)
+      expect(readGroups(dir)[0]!.members).toEqual(['s1', 's2'])
+      setSessionGroup(dir, 's1', b.groupId)
+      const groups = readGroups(dir)
+      expect(groups.find(g => g.groupId === a.groupId)!.members).toEqual(['s2'])
+      expect(groups.find(g => g.groupId === b.groupId)!.members).toEqual(['s1'])
+      setSessionGroup(dir, 's1', b.groupId) // 同组重并
+      expect(groups.find(g => g.groupId === b.groupId)!.members).toEqual(['s1'])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('null 移出：全组移除；未归属 id = no-op 幂等', () => {
+    const dir = makeDir()
+    try {
+      const a = createGroup(dir, 'A')
+      setSessionGroup(dir, 's1', a.groupId)
+      setSessionGroup(dir, 's1', null)
+      expect(readGroups(dir)[0]!.members).toEqual([])
+      setSessionGroup(dir, 'ghost', null)
+      expect(readGroups(dir)[0]!.members).toEqual([])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('缺组：renameGroup/setSessionGroup（串 groupId）→ invalidRequest；deleteGroup 缺组幂等零错（v1.1 必改 1）', () => {
+    const dir = makeDir()
+    try {
+      for (const call of [
+        () => renameGroup(dir, 'g-missing-000001', 'x'),
+        () => setSessionGroup(dir, 's1', 'g-missing-000001'),
+      ]) {
+        let threw = false
+        try {
+          call()
+        } catch (error) {
+          threw = true
+          expect((error as { code?: string }).code).toBe('invalidRequest')
+        }
+        expect(threw).toBe(true)
+      }
+      deleteGroup(dir, 'g-missing-000001') // 幂等零错不抛
+      expect(readGroups(dir)).toEqual([])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('帽 fail-closed：groups ≤ 50 / 每组 members ≤ 200 / 标题 1-40 码点 → invalidRequest', () => {
+    const dir = makeDir()
+    try {
+      let last = { groupId: '' }
+      for (let i = 0; i < 50; i++) last = createGroup(dir, `组${i}`)
+      expect(readGroups(dir)).toHaveLength(50)
+      let threw = false
+      try {
+        createGroup(dir, '第 51 组')
+      } catch (error) {
+        threw = true
+        expect((error as { code?: string }).code).toBe('invalidRequest')
+      }
+      expect(threw).toBe(true)
+      for (let i = 0; i < 200; i++) setSessionGroup(dir, `m${i}`, last.groupId)
+      threw = false
+      try {
+        setSessionGroup(dir, 'm200', last.groupId)
+      } catch (error) {
+        threw = true
+        expect((error as { code?: string }).code).toBe('invalidRequest')
+      }
+      expect(threw).toBe(true)
+      const ok = createGroup(dir + 'x', 'x'.repeat(40))
+      expect(ok.groupId).toBeTruthy()
+      for (const badTitle of ['', 'x'.repeat(41)]) {
+        threw = false
+        try {
+          createGroup(dir + 'x', badTitle)
+        } catch (error) {
+          threw = true
+          expect((error as { code?: string }).code).toBe('invalidRequest')
+        }
+        expect(threw).toBe(true)
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+      rmSync(dir + 'x', { recursive: true, force: true })
+    }
+  })
+
+  test('损坏 fail-open：坏 JSON → 空数组；原子写零 tmp 残留；转录零写断言（jsonl sha 恒等）', () => {
+    const dir = makeDir()
+    try {
+      mkdirSync(sidecarDir(dir), { recursive: true })
+      writeFileSync(join(sidecarDir(dir), 'groups.json'), '[[[', 'utf8')
+      expect(readGroups(dir)).toEqual([])
+      const transcript = join(dir, 'sess-1.jsonl')
+      writeFileSync(transcript, '{"type":"user"}\n', 'utf8')
+      const sha = (data: string): string => new Bun.CryptoHasher('sha256').update(data).digest('hex')
+      const before = sha(readFileSync(transcript, 'utf8'))
+      const g = createGroup(dir, '组')
+      setSessionGroup(dir, 'sess-1', g.groupId)
+      renameGroup(dir, g.groupId, '组二')
+      setSessionGroup(dir, 'sess-1', null)
+      deleteGroup(dir, g.groupId)
+      const after = sha(readFileSync(transcript, 'utf8'))
+      expect(after).toBe(before)
       const leftovers = readdirSync(sidecarDir(dir)).filter(name => name.includes('.tmp'))
       expect(leftovers).toEqual([])
     } finally {

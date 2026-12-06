@@ -661,6 +661,84 @@ export function createHttpHost(options: HttpHostOptions): Server {
           }
           return
         }
+        // W-SIDE-1 T2：分组路由族（POST /ui/groups + PATCH/DELETE
+        // /ui/groups/:gid + PUT /sessions/:id/group）。envelope op 名逐条钉；
+        // DELETE 缺组恒 200 幂等（v1.1 必改 1）；PATCH 缺组 400；body 类型
+        // 守卫原语/缺体 → 400（v1.3 判例）。
+        if (req.method === 'POST' && path === '/ui/groups') {
+          const scopeId = url.searchParams.get('scopeId') ?? 'main'
+          const body = await readJsonBody(req)
+          const title = (body as { title?: unknown } | null)?.title
+          if (typeof title !== 'string') {
+            sendContractError(res, 400, 'invalidRequest', 'title must be a string', scopeId, productId)
+            return
+          }
+          try {
+            const created = await sessionHost.createSessionGroup({ scopeId, title })
+            sendEnvelope(res, 'createSessionGroup', scopeId, productId, { groupId: created.groupId, title: title.trim() })
+          } catch (error) {
+            const code = (error as { code?: string }).code
+            if (code === 'scopeDenied') sendContractError(res, 403, 'scopeDenied', 'scope denied', scopeId, productId)
+            else if (code === 'invalidRequest') sendContractError(res, 400, 'invalidRequest', 'invalid request', scopeId, productId)
+            else sendJson(res, 500, { error: 'internal', code })
+          }
+          return
+        }
+        const groupMatch = path.match(/^\/ui\/groups\/([^/]+)$/)
+        if (groupMatch && (req.method === 'PATCH' || req.method === 'DELETE')) {
+          const scopeId = url.searchParams.get('scopeId') ?? 'main'
+          const groupId = decodeURIComponent(groupMatch[1]!)
+          if (req.method === 'DELETE') {
+            // 缺组 host 层零抛 → 恒 200 幂等（v1.1 必改 1：读后删除竞态 UX）。
+            try {
+              await sessionHost.deleteSessionGroup({ scopeId, groupId })
+              sendEnvelope(res, 'deleteSessionGroup', scopeId, productId, { groupId, deleted: true })
+            } catch (error) {
+              const code = (error as { code?: string }).code
+              if (code === 'scopeDenied') sendContractError(res, 403, 'scopeDenied', 'scope denied', scopeId, productId)
+              else sendJson(res, 500, { error: 'internal', code })
+            }
+            return
+          }
+          // PATCH rename：缺组 → invalidRequest → 400（管理面显性化）。
+          const body = await readJsonBody(req)
+          const title = (body as { title?: unknown } | null)?.title
+          if (typeof title !== 'string') {
+            sendContractError(res, 400, 'invalidRequest', 'title must be a string', scopeId, productId)
+            return
+          }
+          try {
+            await sessionHost.renameSessionGroup({ scopeId, groupId, title })
+            sendEnvelope(res, 'renameSessionGroup', scopeId, productId, { groupId, title: title.trim() })
+          } catch (error) {
+            const code = (error as { code?: string }).code
+            if (code === 'scopeDenied') sendContractError(res, 403, 'scopeDenied', 'scope denied', scopeId, productId)
+            else if (code === 'invalidRequest') sendContractError(res, 400, 'invalidRequest', 'invalid request', scopeId, productId)
+            else sendJson(res, 500, { error: 'internal', code })
+          }
+          return
+        }
+        const groupAssignMatch = path.match(/^\/sessions\/([^/]+)\/group$/)
+        if (req.method === 'PUT' && groupAssignMatch) {
+          const scopeId = url.searchParams.get('scopeId') ?? 'main'
+          const sessionId = decodeURIComponent(groupAssignMatch[1]!)
+          const body = await readJsonBody(req)
+          const groupId = (body as { groupId?: unknown } | null)?.groupId
+          if (groupId !== null && typeof groupId !== 'string') {
+            sendContractError(res, 400, 'invalidRequest', 'groupId must be a string or null', scopeId, productId)
+            return
+          }
+          try {
+            await sessionHost.setSessionGroup({ scopeId, sessionId, groupId })
+            sendEnvelope(res, 'setSessionGroup', scopeId, productId, { sessionId, groupId })
+          } catch (error) {
+            const code = (error as { code?: string }).code
+            if (code === 'scopeDenied') sendContractError(res, 403, 'scopeDenied', 'scope denied', scopeId, productId)
+            else if (code === 'invalidRequest') sendContractError(res, 400, 'invalidRequest', 'invalid request', scopeId, productId)
+            else sendJson(res, 500, { error: 'internal', code })
+          }
+          return
+        }
         const replayMatch = path.match(/^\/sessions\/([^/]+)\/replay$/)
         if (req.method === 'GET' && replayMatch) {
           const scopeId = url.searchParams.get('scopeId') ?? 'main'

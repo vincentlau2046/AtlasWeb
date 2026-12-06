@@ -20,6 +20,10 @@ const DELETED_FILE = 'deleted.json'
 const TITLES_FILE = 'titles.json'
 const PINS_FILE = 'pins.json'
 const PINS_CAP = 500
+const GROUPS_FILE = 'groups.json'
+const GROUPS_CAP = 50
+const GROUP_MEMBERS_CAP = 200
+const GROUP_TITLE_MAX_CODEPOINTS = 40
 
 function sidecarPath(scopeDir: string, file: string): string {
   return join(scopeDir, SIDECAR_DIR, file)
@@ -148,4 +152,110 @@ export function writePin(scopeDir: string, sessionId: string, pinned: boolean): 
   }
   pins.set(sessionId, new Date().toISOString())
   writeSidecarJson(scopeDir, PINS_FILE, { v: 0, pins: serializePins(pins) })
+}
+
+// —— W-SIDE-1 T2：分组面（groups.json，工单 §2 钉）。数组序 = 展示序（创建
+// 序）；members 序 = 并入序（并入尾部）；单归属强执；deleteGroup 缺组幂等
+// 零错（v1.1 必改 1——HTTP DELETE 幂等惯例 + 读后删除竞态 UX）；帽 fail-closed。
+
+export interface GroupEntry {
+  groupId: string
+  title: string
+  members: string[]
+}
+
+/** 分组读面：`{v:0, groups:[{groupId,title,members}]}`；非形项忽略（fail-open 同族）。 */
+export function readGroups(scopeDir: string): GroupEntry[] {
+  const raw = readSidecarJson(scopeDir, GROUPS_FILE)
+  const groups = (raw as { groups?: unknown } | null)?.groups
+  if (!Array.isArray(groups)) return []
+  const out: GroupEntry[] = []
+  for (const entry of groups) {
+    const groupId = (entry as { groupId?: unknown } | null)?.groupId
+    const title = (entry as { title?: unknown } | null)?.title
+    const members = (entry as { members?: unknown } | null)?.members
+    if (
+      typeof groupId === 'string' && groupId.length > 0
+      && typeof title === 'string'
+      && Array.isArray(members) && members.every(member => typeof member === 'string' && member.length > 0)
+    ) {
+      out.push({ groupId, title, members })
+    }
+  }
+  return out
+}
+
+/** 组标题码点界（1-40，fail-closed）。trim 归 host（renameSession 先例）。 */
+function validateGroupTitle(title: string): void {
+  const codePoints = [...title].length
+  if (codePoints < 1 || codePoints > GROUP_TITLE_MAX_CODEPOINTS) {
+    throw sidecarInvalidRequest(`group title must be 1-${GROUP_TITLE_MAX_CODEPOINTS} code points`)
+  }
+}
+
+/** 建组：groupId = `g-<ts>-<rand6>`；创建序 = 数组序（展示序）。 */
+export function createGroup(scopeDir: string, title: string): { groupId: string } {
+  validateGroupTitle(title)
+  const groups = readGroups(scopeDir)
+  if (groups.length >= GROUPS_CAP) {
+    throw sidecarInvalidRequest(`groups cap exceeded (${GROUPS_CAP})`)
+  }
+  const groupId = `g-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  groups.push({ groupId, title, members: [] })
+  writeSidecarJson(scopeDir, GROUPS_FILE, { v: 0, groups })
+  return { groupId }
+}
+
+/** 组重命名：缺组 → invalidRequest。 */
+export function renameGroup(scopeDir: string, groupId: string, title: string): void {
+  validateGroupTitle(title)
+  const groups = readGroups(scopeDir)
+  const group = groups.find(entry => entry.groupId === groupId)
+  if (group === undefined) throw sidecarInvalidRequest('group not found')
+  group.title = title
+  writeSidecarJson(scopeDir, GROUPS_FILE, { v: 0, groups })
+}
+
+/** 删组：缺组幂等零错；成员随组移除（回落 rest 区 = 渲染面自然结果）。 */
+export function deleteGroup(scopeDir: string, groupId: string): void {
+  const groups = readGroups(scopeDir)
+  const next = groups.filter(entry => entry.groupId !== groupId)
+  if (next.length === groups.length) return // 缺组 no-op 零写
+  writeSidecarJson(scopeDir, GROUPS_FILE, { v: 0, groups: next })
+}
+
+/**
+ * 会话归属：单归属强执（并入前自其它组 members 移除）；并入尾部（组内展示
+ * 序）；同组重并 = 幂等保位；null = 移出（未归属 id no-op）；缺组 →
+ * invalidRequest；帽每组 members ≤ 200 fail-closed。
+ */
+export function setSessionGroup(scopeDir: string, sessionId: string, groupId: string | null): void {
+  const groups = readGroups(scopeDir)
+  if (groupId === null) {
+    let changed = false
+    for (const group of groups) {
+      const filtered = group.members.filter(member => member !== sessionId)
+      if (filtered.length !== group.members.length) {
+        group.members = filtered
+        changed = true
+      }
+    }
+    if (changed) writeSidecarJson(scopeDir, GROUPS_FILE, { v: 0, groups })
+    return
+  }
+  const target = groups.find(entry => entry.groupId === groupId)
+  if (target === undefined) throw sidecarInvalidRequest('group not found')
+  for (const group of groups) {
+    if (group.groupId !== groupId) {
+      const idx = group.members.indexOf(sessionId)
+      if (idx >= 0) group.members.splice(idx, 1)
+    }
+  }
+  if (!target.members.includes(sessionId)) {
+    if (target.members.length >= GROUP_MEMBERS_CAP) {
+      throw sidecarInvalidRequest(`group members cap exceeded (${GROUP_MEMBERS_CAP})`)
+    }
+    target.members.push(sessionId)
+  }
+  writeSidecarJson(scopeDir, GROUPS_FILE, { v: 0, groups })
 }
