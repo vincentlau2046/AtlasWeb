@@ -18,7 +18,7 @@ import { MarkdownDelegateProvider } from '@atlasweb/web-primitives'
 import { connect, type AtlasConnection, type AtlasConnectionConfig } from '@atlasweb/web-connection'
 import { WebCodeController,
   type OpenTarget, type SearchModel, type SessionListModel,
-  type SessionTitleState, type TargetMessageState } from './controller.ts'
+  type SessionTitleState, type SidebarModel, type TargetMessageState } from './controller.ts'
 import type { ConversationModel } from './projection.ts'
 import { createSessionScopeAdapter } from './sessionScope.ts'
 import { readAnchor } from './readingAnchor.ts'
@@ -36,8 +36,8 @@ import { SettingsPanel } from './settings/settingsPanel.tsx'
 
 export { WebCodeController } from './controller.ts'
 export type {
-  OpenTarget, SessionListModel, SessionRowVM, SearchModel, SearchResultVM,
-  SessionTitleEntry, SessionTitleState, TargetMessageState,
+  NavSection, OpenTarget, SessionListModel, SessionRowVM, SearchModel, SearchResultVM,
+  SessionTitleEntry, SessionTitleState, SidebarModel, TargetMessageState,
 } from './controller.ts'
 export { ExecutionController, createHttpExecutionTransport } from './execution/executionController.ts'
 export type {
@@ -142,6 +142,8 @@ interface NavStandardProps {
   useSessionList: <S>(sel: (snapshot: SessionListModel) => S) => S
   useSearch: <S>(sel: (snapshot: SearchModel) => S) => S
   useSelectedSession: <S>(sel: (snapshot: string | null) => S) => S
+  /** W-SIDE-1 T3：侧栏 pin/group 状态（sections 派生源；refreshSessions 并行拉）。 */
+  useSidebar: <S>(sel: (snapshot: SidebarModel) => S) => S
   /** 格 5（④ 新建会话）：执行面状态（gate 源；config.execution 注入时才有）。 */
   useExecution?: <S>(sel: (snapshot: ExecutionStatusModel) => S) => S
   /** 格 5：workspace 选择（解析/绑定源；config.execution.workspaces 在场时才有）。 */
@@ -287,11 +289,13 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
     name: 'sidebar',
     id: 'web-code.nav',
     label: 'Sessions',
-    inject: (): { hooks: { sessionList: ObservableSnapshot<SessionListModel>; search: ObservableSnapshot<SearchModel>; selectedSession: ObservableSnapshot<string | null>; execution?: ObservableSnapshot<ExecutionStatusModel>; workspaceSelection?: { getSnapshot(): string | null; subscribe(fn: () => void): () => void; select(workspaceId: string): void } } } => ({
+    inject: (): { hooks: { sessionList: ObservableSnapshot<SessionListModel>; search: ObservableSnapshot<SearchModel>; selectedSession: ObservableSnapshot<string | null>; sidebar: ObservableSnapshot<SidebarModel>; execution?: ObservableSnapshot<ExecutionStatusModel>; workspaceSelection?: { getSnapshot(): string | null; subscribe(fn: () => void): () => void; select(workspaceId: string): void } } } => ({
       hooks: {
         sessionList: controller.sessionList,
         search: controller.searchState,
         selectedSession: controller.sessionId,
+        // W-SIDE-1 T3：侧栏状态源直供（sections 派生 + 订阅驱动重渲染）。
+        sidebar: controller.sidebar,
         // 格 5（④ 新建会话）观测面：gate（execution phase）+ 解析/绑定
         // （workspaceSelection）——新建会话入口挂会话列（工单字面）。
         ...(execution !== null ? { execution: execution.status } : {}),
@@ -302,8 +306,14 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
     const list = standard.useSessionList(snapshot => snapshot)
     const search = standard.useSearch(snapshot => snapshot)
     const selectedId = standard.useSelectedSession(snapshot => snapshot)
+    const sidebar = standard.useSidebar(snapshot => snapshot)
     const exec = standard.useExecution !== undefined ? standard.useExecution(snapshot => snapshot) : null
     const wsSelected = standard.useWorkspaceSelection !== undefined ? standard.useWorkspaceSelection(snapshot => snapshot) : null
+    // W-SIDE-1 T3：分节接线——pins/groups 任一在场才传 sections（缺省
+    // undefined = 扁平现状，零回归判据 S10）；sections() 纯派生随渲染重算
+    // （list + sidebar 双 hook 订阅驱动；sidebar error 态保持既有 pins/groups
+    // 派生不空抛）。
+    const hasSidebarState = sidebar.status === 'ready' && (sidebar.pins.size > 0 || sidebar.groups.length > 0)
     // W-USE-2 T2：删除确认框 / 行内重命名 = 装配面持有的交互态（视图纯展示）。
     // 先清态再派发：错误吞进 .catch（sidecar 失败面 = 列表原样，零 toast 面）。
     const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null)
@@ -341,6 +351,7 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
       >
         <NavigationColumnView
           sessions={list.rows}
+          sections={hasSidebarState ? controller.sections() : undefined}
           listStatus={list.status}
           listError={list.error}
           searchResults={search.results}

@@ -154,3 +154,28 @@ describe('web-code entry wiring', () => {
     expect(list!.headers.authorization).toBeUndefined()
   })
 })
+
+describe('web-code entry wiring — W-SIDE-1 T3 装配', () => {
+  test('sidebar hook 注入 nav inject()（sections 派生源接线——controller.sidebar 直供）', async () => {
+    const fetchFn = (async (input: unknown) => {
+      const url = String(input instanceof Request ? input.url : input)
+      if (url.includes('/sessions?scopeId=')) return envelope({ sessions: [summary('s1', 'Session one')] })
+      if (url.includes('/ui/sidebar?')) return envelope({ pins: [{ sessionId: 's1', pinnedAt: '2026-12-06T00:00:01.000Z' }], groups: [] })
+      if (url.includes('/sessions/search?')) return envelope({ results: [] })
+      throw new Error(`unexpected fetch: ${url}`)
+    }) as typeof fetch
+    const { ctx, registrations } = stubCtx()
+    await apply(ctx as never, { connection: { baseUrl: 'http://stub', credential: 'pre-shared' }, fetch: fetchFn })
+    const inject = registrations[0]!.inject as (() => { hooks: Record<string, unknown> }) | undefined
+    expect(typeof inject).toBe('function')
+    const { hooks } = inject!()
+    const sidebar = hooks.sidebar as
+      | { getSnapshot(): { status: string; pins: Map<string, string>; groups: unknown[] } }
+      | undefined
+    // pullSidebar 并行非阻断——轮询至结算（stub 面 ms 级）。
+    for (let i = 0; i < 50 && sidebar?.getSnapshot().status !== 'ready'; i++) await Bun.sleep(2)
+    expect(sidebar).toBeDefined()
+    expect(sidebar!.getSnapshot().status).toBe('ready')
+    expect(sidebar!.getSnapshot().pins.get('s1')).toBe('2026-12-06T00:00:01.000Z')
+  })
+})

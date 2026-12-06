@@ -29,6 +29,14 @@ export interface SidebarModel {
   groups: Array<{ groupId: string; title: string; members: string[] }>
 }
 
+/** W-SIDE-1 T3：侧栏分节派生形（sections() 输出；视图 NavSection 契约源）。 */
+export interface NavSection {
+  kind: 'pinned' | 'group' | 'rest'
+  key: string
+  title?: string
+  rows: SessionRowVM[]
+}
+
 /** One search hit. */
 export interface SearchResultVM {
   sessionId: string
@@ -201,6 +209,41 @@ export class WebCodeController {
       const prev = this.sidebarModel.getSnapshot()
       this.sidebarModel.set({ ...prev, status: 'error', error: errorFace(e) })
     }
+  }
+
+  /**
+   * W-SIDE-1 T3：侧栏分节纯派生（工单 §2 钉）。pinned = pinnedAt 倒序（同
+   * 毫秒 tiebreak = sessionId 字典序升，v1.1 建议 4）；groups = 组数组序 ×
+   * members 并入序（组区不排除已 pin 行——pin 与分组正交，v1.1 建议 2；空组
+   * 保留——管理面可见）；rest = 未 pin ∧ 未分组（carrier 序）。行 id 不在
+   * 当前列表行集（时序偏斜）→ 跳过（外域剥除 host 已双保险，此处防御式）。
+   * 零 pins 零 groups → 单 rest 区（装配面据此回落 undefined 扁平渲染）。
+   */
+  sections(): NavSection[] {
+    const rows = this.list.getSnapshot().rows
+    const { pins, groups } = this.sidebar.getSnapshot()
+    const byId = new Map(rows.map(row => [row.id, row]))
+    const grouped = new Set<string>()
+    for (const group of groups) {
+      for (const member of group.members) grouped.add(member)
+    }
+    const out: NavSection[] = []
+    const pinnedRows = [...pins.entries()]
+      .filter(([sessionId]) => byId.has(sessionId))
+      .sort((a, b) => (a[1] < b[1] ? 1 : a[1] > b[1] ? -1 : a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
+      .map(([sessionId]) => byId.get(sessionId)!)
+    if (pinnedRows.length > 0) out.push({ kind: 'pinned', key: 'pinned', rows: pinnedRows })
+    for (const group of groups) {
+      out.push({
+        kind: 'group',
+        key: group.groupId,
+        title: group.title,
+        rows: group.members.map(member => byId.get(member)).filter(row => row !== undefined),
+      })
+    }
+    const restRows = rows.filter(row => !pins.has(row.id) && !grouped.has(row.id))
+    if (restRows.length > 0) out.push({ kind: 'rest', key: 'rest', rows: restRows })
+    return out
   }
 
   /** Run a search; the latest call wins (generation guard). */

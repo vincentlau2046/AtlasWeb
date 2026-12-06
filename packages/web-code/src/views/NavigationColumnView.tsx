@@ -6,11 +6,16 @@
 // 受控 props（交互态归装配面 index.tsx），视图零副作用状态。
 import { useEffect, useRef, useState } from 'react'
 import { Input, Pill } from '@atlasweb/web-primitives'
-import type { OpenTarget, SessionListModel, SearchResultVM, SessionRowVM } from '../controller.ts'
+import type { NavSection, OpenTarget, SessionListModel, SearchResultVM, SessionRowVM } from '../controller.ts'
 
 /** Presentation props for the navigation column. */
 export interface NavigationColumnViewProps {
   sessions: SessionRowVM[]
+  /**
+   * W-SIDE-1 T3：分节渲染（在场 → 置顶区/组区/rest 分节；缺省 undefined →
+   * 现状扁平——零回归判据）。组头折叠 ephemeral v0（视图本地态，不持久化）。
+   */
+  sections?: NavSection[]
   listStatus: SessionListModel['status']
   listError?: { code: string; message: string }
   searchResults: SearchResultVM[]
@@ -45,6 +50,16 @@ export function NavigationColumnView(props: NavigationColumnViewProps) {
   const showSearch = props.searchQuery.length > 0
   const hasSessionActions = props.onRequestDelete !== undefined || props.onRequestRename !== undefined
   const deleteDialogRef = useRef<HTMLDivElement | null>(null)
+  // W-SIDE-1 T3：组头折叠态（ephemeral v0——不持久化；键盘可达 = 原生 button）。
+  const [collapsedGroups, setCollapsedGroups] = useState<ReadonlySet<string>>(() => new Set<string>())
+  const toggleGroup = (groupId: string): void => {
+    setCollapsedGroups(current => {
+      const next = new Set(current)
+      if (next.has(groupId)) next.delete(groupId)
+      else next.add(groupId)
+      return next
+    })
+  }
 
   // §2 a11y：确认框开启 → Esc 取消 + 焦点入框（焦点管理归浏览器面，SSR 零效）。
   useEffect(() => {
@@ -57,6 +72,77 @@ export function NavigationColumnView(props: NavigationColumnViewProps) {
     deleteDialogRef.current?.querySelector<HTMLButtonElement>('[data-cancel-delete]')?.focus()
     return () => { document.removeEventListener('keydown', onKey) }
   }, [props.pendingDeleteId, props.onCancelDelete])
+
+  // W-SIDE-1 T3：行渲染统一面（扁平/分节两支共用——分节仅重组容器，行 DOM
+  // 逐字不变 = 零回归判据）。
+  const renderRow = (session: SessionRowVM) => (
+    <div
+      key={session.id}
+      className='web-code-nav-row'
+      data-session-id={session.id}
+      data-selected={session.id === props.selectedId || undefined}
+    >
+      <button
+        type='button'
+        className='web-code-nav-main'
+        onClick={() => { props.onOpenSession({ sessionId: session.id }) }}
+      >
+        <span className='web-code-nav-title'>{session.title ?? '(untitled)'}</span>
+        <span className='web-code-nav-meta'>
+          {session.messageCount === null ? '' : `${session.messageCount} msgs`}
+          {session.updatedAt.length > 0 ? ` · ${session.updatedAt.slice(0, 10)}` : ''}
+        </span>
+      </button>
+      {hasSessionActions && (
+        <span className='web-code-session-menu' data-session-menu>
+          {props.onRequestRename !== undefined && (
+            <button
+              type='button'
+              className='web-code-session-action'
+              data-session-action='rename'
+              aria-label='Rename session'
+              onClick={() => { props.onRequestRename?.(session.id) }}
+            >
+              ✎
+            </button>
+          )}
+          {props.onRequestDelete !== undefined && (
+            <button
+              type='button'
+              className='web-code-session-action'
+              data-session-action='delete'
+              aria-label='Delete session'
+              onClick={() => { props.onRequestDelete?.(session.id) }}
+            >
+              ✕
+            </button>
+          )}
+        </span>
+      )}
+      {props.renamingId === session.id && (
+        <form
+          className='web-code-rename-form'
+          onSubmit={event => {
+            event.preventDefault()
+            const value = new FormData(event.currentTarget).get('title')
+            if (typeof value === 'string' && value.trim().length > 0) props.onRenameSubmit?.(session.id, value.trim())
+          }}
+        >
+          {/* IME 防误发：composition 期间 Enter 不提交（中文输入法主用户群）。 */}
+          <input
+            name='title'
+            className='web-code-rename-input'
+            data-rename-input
+            defaultValue={session.title ?? ''}
+            aria-label='Session title'
+            onKeyDown={event => { if (event.nativeEvent.isComposing) event.preventDefault() }}
+          />
+          <button type='submit' className='web-code-session-action' data-rename-submit aria-label='Save title'>✓</button>
+          <button type='button' className='web-code-session-action' data-rename-cancel aria-label='Cancel rename' onClick={() => { props.onRenameCancel?.() }}>✕</button>
+        </form>
+      )}
+    </div>
+  )
 
   return (
     <div className='web-code-nav' data-nav-column>
@@ -107,74 +193,30 @@ export function NavigationColumnView(props: NavigationColumnViewProps) {
         {props.listStatus !== 'error' && props.sessions.length === 0 && (
           <div data-empty-state>No sessions yet. Open Atlas to start its first conversation.</div>
         )}
-        {props.sessions.map(session => (
-          <div
-            key={session.id}
-            className='web-code-nav-row'
-            data-session-id={session.id}
-            data-selected={session.id === props.selectedId || undefined}
-          >
-            <button
-              type='button'
-              className='web-code-nav-main'
-              onClick={() => { props.onOpenSession({ sessionId: session.id }) }}
-            >
-              <span className='web-code-nav-title'>{session.title ?? '(untitled)'}</span>
-              <span className='web-code-nav-meta'>
-                {session.messageCount === null ? '' : `${session.messageCount} msgs`}
-                {session.updatedAt.length > 0 ? ` · ${session.updatedAt.slice(0, 10)}` : ''}
-              </span>
-            </button>
-            {hasSessionActions && (
-              <span className='web-code-session-menu' data-session-menu>
-                {props.onRequestRename !== undefined && (
+        {props.sections === undefined
+          ? props.sessions.map(renderRow)
+          : props.sections.map(section =>
+              section.kind === 'group' ? (
+                <div key={section.key} className='web-code-nav-section' data-section='group'>
                   <button
                     type='button'
-                    className='web-code-session-action'
-                    data-session-action='rename'
-                    aria-label='Rename session'
-                    onClick={() => { props.onRequestRename?.(session.id) }}
+                    className='web-code-group-header'
+                    data-group-header={section.key}
+                    data-group-toggle
+                    aria-expanded={!collapsedGroups.has(section.key)}
+                    onClick={() => { toggleGroup(section.key) }}
                   >
-                    ✎
+                    {section.title}
                   </button>
-                )}
-                {props.onRequestDelete !== undefined && (
-                  <button
-                    type='button'
-                    className='web-code-session-action'
-                    data-session-action='delete'
-                    aria-label='Delete session'
-                    onClick={() => { props.onRequestDelete?.(session.id) }}
-                  >
-                    ✕
-                  </button>
-                )}
-              </span>
+                  {collapsedGroups.has(section.key) ? null : section.rows.map(renderRow)}
+                </div>
+              )
+              : (
+                <div key={section.key} className='web-code-nav-section' data-section={section.kind}>
+                  {section.rows.map(renderRow)}
+                </div>
+              ),
             )}
-            {props.renamingId === session.id && (
-              <form
-                className='web-code-rename-form'
-                onSubmit={event => {
-                  event.preventDefault()
-                  const value = new FormData(event.currentTarget).get('title')
-                  if (typeof value === 'string' && value.trim().length > 0) props.onRenameSubmit?.(session.id, value.trim())
-                }}
-              >
-                {/* IME 防误发：composition 期间 Enter 不提交（中文输入法主用户群）。 */}
-                <input
-                  name='title'
-                  className='web-code-rename-input'
-                  data-rename-input
-                  defaultValue={session.title ?? ''}
-                  aria-label='Session title'
-                  onKeyDown={event => { if (event.nativeEvent.isComposing) event.preventDefault() }}
-                />
-                <button type='submit' className='web-code-session-action' data-rename-submit aria-label='Save title'>✓</button>
-                <button type='button' className='web-code-session-action' data-rename-cancel aria-label='Cancel rename' onClick={() => { props.onRenameCancel?.() }}>✕</button>
-              </form>
-            )}
-          </div>
-        ))}
       </div>
       {/* 删除确认框（破坏性动作 = 确认 + role=dialog + aria-modal；文案如实
           ——tombstone 语义：数据保留，仅从列表移除）。 */}

@@ -1186,3 +1186,26 @@ body[data-ds-dark-theme] {
   background: var(--surface-raised);
   font-weight: 600;
 }
+
+/* W-SIDE-1 T3：侧栏分节面——置顶区/组区/rest 分节容器 + 组头钮（折叠
+ * ephemeral v0，aria-expanded 由 data-group-toggle 钮承载）。 */
+.web-code-nav-section { display: block; }
+.web-code-group-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  box-sizing: border-box;
+  margin: 6px 0 2px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary, var(--text-primary));
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.web-code-group-header:hover { background: var(--surface-raised); }

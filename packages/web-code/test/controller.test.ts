@@ -625,3 +625,79 @@ describe('WebCodeController sidebar snapshot (W-SIDE-1 T1)', () => {
     expect(controller.list.getSnapshot().rows).toHaveLength(1)
   })
 })
+
+// —— W-SIDE-1 T3：sections 分节纯派生。工单 §2 钉：pinned = pinnedAt 倒序
+// （同毫秒 tiebreak = sessionId 字典序升，v1.1 建议 4）；groups = 组数组序 ×
+// members 并入序（组区不排除已 pin 行——pin 与分组正交，v1.1 建议 2；空组
+// 保留——管理面可见）；rest = 未 pin ∧ 未分组（carrier 序）。
+describe('WebCodeController.sections (W-SIDE-1 T3)', () => {
+  function connStub(
+    rows: Array<{ sessionId: string }>,
+    sidebar: { pins: Array<{ sessionId: string; pinnedAt: string }>; groups: Array<{ groupId: string; title: string; members: string[] }> },
+  ): AtlasConnection {
+    return {
+      listSessions: async () => ({
+        sessions: rows.map(row => ({ sessionId: row.sessionId, title: null, messageCount: 1, updatedAt: '2026-12-06T00:00:00.000Z' })),
+      }),
+      getSidebarState: async () => sidebar,
+    } as unknown as AtlasConnection
+  }
+
+  test('pinned 区 = pinnedAt 倒序（同毫秒 tiebreak = sessionId 字典序升）；rest = 未 pin carrier 序', async () => {
+    const { WebCodeController } = await import('../src/controller.ts')
+    const controller = new WebCodeController(connStub(
+      [{ sessionId: 's1' }, { sessionId: 's2' }, { sessionId: 's3' }, { sessionId: 's4' }],
+      {
+        pins: [
+          { sessionId: 's1', pinnedAt: '2026-12-06T00:00:01.000Z' },
+          { sessionId: 's2', pinnedAt: '2026-12-06T00:00:01.000Z' },
+          { sessionId: 's3', pinnedAt: '2026-12-06T00:00:05.000Z' },
+        ],
+        groups: [],
+      },
+    ))
+    await controller.refreshSessions()
+    const sections = controller.sections()
+    expect(sections.map(section => section.kind)).toEqual(['pinned', 'rest'])
+    expect(sections[0]!.rows.map(row => row.id)).toEqual(['s3', 's1', 's2']) // 最新在上；同毫秒 s1<s2 字典序
+    expect(sections[1]!.rows.map(row => row.id)).toEqual(['s4']) // carrier 序
+  })
+
+  test('groups：组数组序 + members 并入序；pin×group 双现正交（组区不排 pin）；rest = 未 pin ∧ 未分组；空组保留', async () => {
+    const { WebCodeController } = await import('../src/controller.ts')
+    const controller = new WebCodeController(connStub(
+      [{ sessionId: 's1' }, { sessionId: 's2' }, { sessionId: 's3' }],
+      {
+        pins: [{ sessionId: 's1', pinnedAt: '2026-12-06T00:00:01.000Z' }],
+        groups: [
+          { groupId: 'g-1', title: '项目', members: ['s2', 's1'] },
+          { groupId: 'g-2', title: '空组', members: [] },
+        ],
+      },
+    ))
+    await controller.refreshSessions()
+    const sections = controller.sections()
+    expect(sections.map(section => section.kind)).toEqual(['pinned', 'group', 'group', 'rest'])
+    expect(sections[0]!.rows.map(row => row.id)).toEqual(['s1'])
+    expect(sections[1]!.key).toBe('g-1')
+    expect(sections[1]!.title).toBe('项目')
+    expect(sections[1]!.rows.map(row => row.id)).toEqual(['s2', 's1']) // members 序；s1 已 pin 仍双现
+    expect(sections[2]!.key).toBe('g-2')
+    expect(sections[2]!.title).toBe('空组')
+    expect(sections[2]!.rows).toEqual([]) // 空组保留（管理面可见）
+    expect(sections[3]!.rows.map(row => row.id)).toEqual(['s3']) // rest 排除 pin ∧ 组内
+  })
+
+  test('零 pins 零 groups → 单 rest 区 carrier 序（扁平等价派生，装配面据此回落 undefined 扁平）', async () => {
+    const { WebCodeController } = await import('../src/controller.ts')
+    const controller = new WebCodeController(connStub(
+      [{ sessionId: 'b-2' }, { sessionId: 'b-1' }],
+      { pins: [], groups: [] },
+    ))
+    await controller.refreshSessions()
+    const sections = controller.sections()
+    expect(sections).toHaveLength(1)
+    expect(sections[0]!.kind).toBe('rest')
+    expect(sections[0]!.rows.map(row => row.id)).toEqual(['b-2', 'b-1'])
+  })
+})

@@ -631,3 +631,49 @@ describe('S5 loading transition face (0.1.8)', () => {
     expect(html).not.toContain('data-loading')
   })
 })
+
+describe('NavigationColumnView — W-SIDE-1 T3 分节面', () => {
+  const rows = [
+    { id: 's3', title: 'Pinned latest', messageCount: 1, updatedAt: '2026-12-06T00:00:00Z' },
+    { id: 's1', title: 'Pinned older', messageCount: 1, updatedAt: '2026-12-06T00:00:00Z' },
+    { id: 's2', title: 'Grouped', messageCount: 1, updatedAt: '2026-12-06T00:00:00Z' },
+    { id: 's4', title: 'Resting', messageCount: 1, updatedAt: '2026-12-06T00:00:00Z' },
+  ]
+  const sections = [
+    { kind: 'pinned' as const, key: 'pinned', rows: rows.slice(0, 2) },
+    { kind: 'group' as const, key: 'g-1', title: '项目', rows: [rows[2]!] },
+    { kind: 'rest' as const, key: 'rest', rows: [rows[3]!] },
+  ]
+  const base = {
+    listStatus: 'ready' as const,
+    searchResults: [] as Array<{ sessionId: string; messageId: string; snippet: string }>,
+    searchQuery: '',
+    onOpenSession: () => {},
+    onSearch: () => {},
+  }
+
+  test('sections 在场 → 分节渲染：data-section 钉 + 组头 data-group-header/toggle + aria-expanded + 行序照 prop', () => {
+    const html = renderToString(<NavigationColumnView {...base} sessions={rows} sections={sections} />)
+    expect(html).toContain('data-section="pinned"')
+    expect(html).toContain('data-section="group"')
+    expect(html).toContain('data-section="rest"')
+    expect(html).toContain('data-group-header="g-1"')
+    expect(html).toContain('data-group-toggle')
+    expect(html).toContain('aria-expanded="true"') // 折叠态 ephemeral v0——初始全展开
+    expect(html).toContain('项目')
+    const p3 = html.indexOf('Pinned latest')
+    const p1 = html.indexOf('Pinned older')
+    const p2 = html.indexOf('Grouped')
+    const p4 = html.indexOf('Resting')
+    expect(p3).toBeGreaterThanOrEqual(0)
+    expect(p3 < p1 && p1 < p2 && p2 < p4).toBe(true) // 区序照 prop（置顶→组→rest）
+  })
+
+  test('sections 缺省 undefined → 扁平现状（零 data-section 零组头，零回归）', () => {
+    const html = renderToString(<NavigationColumnView {...base} sessions={rows.slice(0, 2)} />)
+    expect(html).not.toContain('data-section')
+    expect(html).not.toContain('data-group-header')
+    expect(html).not.toContain('data-group-toggle')
+    expect(html).toContain('Pinned latest') // 行渲染原样
+  })
+})
