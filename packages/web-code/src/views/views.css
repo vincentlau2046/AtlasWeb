@@ -62,7 +62,7 @@ body {
   --elevation-3: 0 12px 40px rgba(15, 17, 20, 0.18);
   --shadow-dialog: var(--elevation-3);
   --shadow-panel: var(--elevation-2);
-  /* 玻璃表面（composer 专供，Ruling：表面处理非浸没形）+ 顶部 hairline。 */
+  /* 玻璃表面（对话输入面专供，Ruling：表面处理非浸没形）+ 顶部 hairline。 */
   --surface-glass: rgba(255, 255, 255, 0.78);
   --hairline-strong: rgba(15, 17, 20, 0.1);
   /* CTA 深档（accent 直用对白字 4.37 < 4.5 AA——深一档 5.5 达标）。 */
@@ -281,7 +281,7 @@ body[data-ds-dark-theme] {
 /* ── 移动端基础适配（W-UI-1 T5，工单 §2.6；≤768 = 平台抽屉断点）────
  * drawer 机制平台已在（AppFrame narrow<1024 真抽屉 + mask + inert）；
  * 本块只补 views.css 面：触摸目标 ≥44px（含 regen/edit 钮位偏移按 44px
- * 重算）、阅读列减 padding、pre 横向滚、composer 底部安全区（env 解析
+ * 重算）、阅读列减 padding、pre 横向滚、对话输入面底部安全区（env 解析
  * 平台相关，无 pw 断言面——rides T6 golden 审视）。 */
 @media (max-width: 768px) {
   body .web-code-session-action {
@@ -987,8 +987,8 @@ body[data-ds-dark-theme] {
   font-variant-numeric: tabular-nums;
 }
 
-/* ── 执行 composer（W-UI-1 T2 质感面）──────────────────────────
- * 玻璃 = 表面处理（Ruling：composer 挂 sidebar footer 列、转录异列——
+/* ── 执行输入面（W-UI-1 T2 质感面）──────────────────────────
+ * 玻璃 = 表面处理（Ruling：对话输入面挂 sidebar footer 列、转录异列——
  * scroll-under 浸没形物理不可达，不做 overlay 重排，wuse2 S6 layout-bands
  * 不变量在押）。半透明底 + backdrop blur + 顶部渐变 hairline（::before
  * 装饰层，aria 无关）+ elevation-2。焦点环 2px+2px offset 永不移除。 */
