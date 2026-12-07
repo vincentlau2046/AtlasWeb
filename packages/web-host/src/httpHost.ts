@@ -21,6 +21,7 @@ import { pumpFollowEvents, SlowConsumerError } from './followPump'
 import type { LaunchAuth } from './auth'
 import type { SessionHost } from './sessionHost'
 import { createExecutionRoutes } from './execution/executionRoutes'
+import { handleUpload } from './uploadRoute'
 import { serveWorkspaceFile } from './workspaceFile'
 
 export const SESSION_COOKIE = 'atlas_session'
@@ -382,6 +383,21 @@ export function createHttpHost(options: HttpHostOptions): Server {
             return
           }
           await serveWorkspaceFile(req, res, url, {
+            workspaceDir: (id) => options.execution!.workspaceAuth.workspaceDir(id),
+          })
+          return
+        }
+        // W-UPLOAD-1 T1：POST /api/upload——workspace 附件上传面（raw body
+        // 非 multipart，filename/ws query 携参；auth fence 之后、workspaceAuth
+        // 同实例 E1 同形）。execution 缺省 = 404 零披露（E1 同族）。校验链全
+        // 在 handleUpload（401 归上方 auth fence 既有面——函数零 auth 自证，
+        // v1.1 必改 1-a 同形）。
+        if (req.method === 'POST' && path === '/api/upload') {
+          if (options.execution === undefined) {
+            sendJson(res, 404, { error: 'not found' })
+            return
+          }
+          await handleUpload(req, res, url, {
             workspaceDir: (id) => options.execution!.workspaceAuth.workspaceDir(id),
           })
           return
