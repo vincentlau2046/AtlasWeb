@@ -135,3 +135,26 @@ test('F3: FileTextDialog Esc/close 关闭 + 焦点还原触发钮（close 钮初
     host.close()
   }
 })
+
+test('F4: 图像族锚 aria-disabled 诚实播报——文本锚无标记（W-MAINT-1 T2 attribute 面）', async ({ page }) => {
+  const host = await launchInstalledBinExecution(installed)
+  try {
+    seedNotesAndTranscript(host, 'text-0004', '图见 [图片锚](report/pic.png)；文见 [笔记](report/notes.md)。')
+    writeFileSync(join(host.workspaceDir, 'report', 'pic.png'), PNG_1X1)
+    await openExecApp(page, host, 'text-0004')
+    const imgAnchor = page.getByRole('button', { name: '图片锚' })
+    await expect(imgAnchor).toBeVisible({ timeout: 20_000 })
+    // T2（工单 v1.2 §2）：图像族 no-op 锚 aria-disabled=true 诚实播报；
+    // 语义钉 = 不移除焦点/点击（非 disabled 属性，超范围禁用）。
+    await expect(imgAnchor).toHaveAttribute('aria-disabled', 'true')
+    // 文本锚（openFile 可执行面）零标记（谓词 = classifyLinkPath image 分支）。
+    const textAnchor = page.getByRole('button', { name: '笔记' })
+    await expect(textAnchor).toBeVisible()
+    await expect(textAnchor).not.toHaveAttribute('aria-disabled', 'true')
+    // 焦点行为不变钉：图锚仍可聚焦（aria-disabled ≠ disabled）。
+    await imgAnchor.focus()
+    await expect(imgAnchor).toBeFocused()
+  } finally {
+    host.close()
+  }
+})

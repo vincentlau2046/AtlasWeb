@@ -470,6 +470,10 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
       if (fileApiWsId === null) return undefined
       return (path: string, options?: { line?: number }): void => {
         const ext = path.includes('.') ? (path.split('.').pop() ?? '').toLowerCase() : ''
+        // W-MAINT-1 T2 约定耦合（consumer 侧互引）：此 IMAGE_EXTENSIONS
+        // no-op 白名单与 renderer 标记面（web-primitives markdown/render.tsx
+        // MarkdownFileLink aria-disabled 谓词 = classifyLinkPath image 分支）
+        // 为约定耦合——本白名单变更须同步 renderer 谓词，两侧注释互引钉。
         if (IMAGE_EXTENSIONS.has(ext)) return
         setFileText({ path, line: options?.line })
       }

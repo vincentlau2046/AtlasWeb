@@ -647,6 +647,12 @@ function MarkdownFileLink({ file, glyph, children }: {
       type="button"
       className={clsx(css.fileMention, css.fileLink)}
       title={src === undefined ? file.path : undefined}
+      // W-MAINT-1 T2（工单 v1.2 §2）：图像族 openFile no-op（consumer
+      // web-code index.tsx IMAGE_EXTENSIONS 白名单）在 renderer 侧诚实播报
+      // ——aria-disabled 仅声明语义，不移除焦点/点击（no-op 本形；禁用
+      // disabled 属性 = 焦点行为变更为非目标）。约定耦合：consumer 白名单
+      // 变更须同步此谓词（consumer 侧互引注释同钉）。
+      aria-disabled={classifyLinkPath(file.path) === 'image' ? true : undefined}
       {...getTriggerProps?.({ kind: 'file', ...file })}
       onClick={() => { openFile(file.path, file.line === undefined ? undefined : { line: file.line }) }}
     >
