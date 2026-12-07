@@ -36,6 +36,10 @@ describe('freeze-list atom graph', () => {
     }
   })
 
+  test('W-FILE-1: FileTextDialog exported as function component (ImageLightbox family mirror)', () => {
+    expect(isElementType((P as Record<string, unknown>).FileTextDialog)).toBe(true)
+  })
+
   test('theme face contract: ICON_SYMBOLS table + iconSymbolId shape', () => {
     expect(P.ICON_SYMBOLS instanceof Object).toBe(true)
     expect(Object.isFrozen(P.ICON_SYMBOLS)).toBe(true)

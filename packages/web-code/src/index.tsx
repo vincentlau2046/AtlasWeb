@@ -14,7 +14,7 @@ import type { ThemeSettingsLike } from './settings/settingsPanel.tsx'
 import type { ObservableSnapshot } from '@atlasweb/web-store'
 import type { SlotScopeAdapter } from '@atlasweb/web-slots'
 import type { FileDragActions, FileDragSource, PreparedFileDrag } from '@atlasweb/web-primitives'
-import { MarkdownDelegateProvider } from '@atlasweb/web-primitives'
+import { FileTextDialog, MarkdownDelegateProvider } from '@atlasweb/web-primitives'
 import { connect, type AtlasConnection, type AtlasConnectionConfig } from '@atlasweb/web-connection'
 import { WebCodeController,
   type OpenTarget, type SearchModel, type SessionListModel,
@@ -142,6 +142,9 @@ const urlPassthroughFileDrag: FileDragActions = {
   },
   reportFailure(): void {},
 }
+
+/** W-FILE-1 T1：图片族 ext = 服务端 EXT_CONTENT_TYPES 图片 8 键（§5-5 no-op 面）。 */
+const IMAGE_EXTENSIONS: ReadonlySet<string> = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'svg', 'bmp'])
 
 /** Slot-injected standard hooks for the sidebar component. */
 interface NavStandardProps {
@@ -427,28 +430,48 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
     // W-USE-3 T4（S4）：编辑预填代际态（编辑钮 → 代际递增 → Composer 输入
     // 覆写 + 聚焦；同代际重渲染不覆写用户编辑）。
     const [editPrefill, setEditPrefill] = useState<{ text: string; generation: number } | null>(null)
-    // W-DLV-1 T2：fileImages 装配（工单 §2 verbatim）——execution 在场 ∧
-    // 工作区可解析（wsSelected 在列表 ?? 单工作区）才供给；resolve 映射
-    // workspace 相对路径 → /api/file 查询（双层 encodeURIComponent = id 与
-    // path 各自编码）。工作区不可解析/只读宿主 → undefined（缺省收口，
-    // 渲染面回落纯 img，零 lightbox 钮——fail-closed 同族）。
-    const fileImages = useMemo(() => {
-      if (execution === null || exec === null) return undefined
+    // W-FILE-1 T1：文本查看态（openFile 派发落点；null = 关闭。URL 由渲染面
+    // 以 fileApiWsId 同款构造——openFile 只存 {path, line}，零 URL 拷贝漂移）。
+    const [fileText, setFileText] = useState<{ path: string; line?: number } | null>(null)
+    // W-DLV-1 T2 + W-FILE-1 T1：/api/file 装配公共前置 memo——execution 在场 ∧
+    // 工作区可解析（wsSelected 在列表 ?? 单工作区）才解析出 wsId；null = 只读
+    // 宿主/不可解析 → fileImages 与 openFile 双双缺省（fail-closed 同族：
+    // 图片面回落纯 img、文件链接保持纯文本 = 0.1.13 前行为逐字节）。
+    const fileApiWsId = useMemo(() => {
+      if (execution === null || exec === null) return null
       const list = config.execution?.workspaces ?? []
       const wsId = wsSelected !== null && list.some(w => w.workspaceId === wsSelected)
         ? wsSelected
         : list.length === 1 ? list[0]!.workspaceId : null
-      if (wsId === null) return undefined
+      return wsId
+    }, [exec, wsSelected])
+    // W-DLV-1 T2：fileImages 装配（工单 §2 verbatim）——resolve 映射 workspace
+    // 相对路径 → /api/file 查询（双层 encodeURIComponent = id 与 path 各自编码）。
+    const fileImages = useMemo(() => {
+      if (fileApiWsId === null) return undefined
       return {
         fileDrag: urlPassthroughFileDrag,
         resolve: (path: string) =>
-          `/api/file?workspaceId=${encodeURIComponent(wsId)}&path=${encodeURIComponent(path)}`,
+          `/api/file?workspaceId=${encodeURIComponent(fileApiWsId)}&path=${encodeURIComponent(path)}`,
         labels: {
           dialog: 'Image preview', close: 'Close', open: 'Open image',
           loading: 'Loading image…', failed: 'Image unavailable',
         },
       }
-    }, [exec, wsSelected])
+    }, [fileApiWsId])
+    // W-FILE-1 T1：openFile 文本查看 v1（consumer-owned navigation——
+    // MarkdownDelegate 文档原义；渲染器零改动，render.tsx v0 钩子已预建）。
+    // 图片族 ext（服务端图片 8 键，§5-5）→ no-op——图片独立打开面已内置于
+    // markdown 图渲染（HoverCard + ImageLightbox）；文本族 → 存 {path, line}
+    // （line 行位后缀由 parseFileLink 解出经 options 透传）。
+    const openFile = useMemo(() => {
+      if (fileApiWsId === null) return undefined
+      return (path: string, options?: { line?: number }): void => {
+        const ext = path.includes('.') ? (path.split('.').pop() ?? '').toLowerCase() : ''
+        if (IMAGE_EXTENSIONS.has(ext)) return
+        setFileText({ path, line: options?.line })
+      }
+    }, [fileApiWsId])
     // 目标与会话绑定：只把属于当前会话的定位锚传给视图（不跨会话泄露）。
     const bound = target !== null && target.sessionId === conversation.sessionId
     // A3 锚缺席明示：恢复目标（绑定了消息）在已加载消息中不存在 → 提示
@@ -472,9 +495,11 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
             （只读宿主零回归）。turnInFlight = queue 准信号（首 delta 前提交
             窗禁用判据补齐，工单 §1 S3「回合运行中禁用」）。 */}
         {/* W-DLV-1 T2：MarkdownDelegateProvider 包 ConversationView——
-            fileImages 在场 → 本地路径图片渲染 lightbox 钮（图独立打开 v0）；
-            openFile 缺省 v0（settled 文件链接保持纯文本）。 */}
-        <MarkdownDelegateProvider fileImages={fileImages}>
+            fileImages 在场 → 本地路径图片渲染 lightbox 钮（图独立打开 v0）。
+            W-FILE-1 T1：openFile 文本查看 v1 在场（文本族链接 → FileTextDialog）；
+            图片族 anchor no-op（§5-5）；只读宿主/工作区不可解析 → 双缺省
+            纯文本（零回归）。 */}
+        <MarkdownDelegateProvider fileImages={fileImages} openFile={openFile}>
           <ConversationView
             conversation={conversation}
             targetMessageId={bound ? target.messageId : undefined}
@@ -493,6 +518,20 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
             turnInFlight={exec !== null && (exec.queue.runningTurnId !== null || exec.queue.queuedTurnIds.length > 0) || undefined}
           />
         </MarkdownDelegateProvider>
+        {/* W-FILE-1 T1：文本查看对话框（Provider 同层；openFile 派发 → 挂，
+            onClose → 撤。图片 no-op 不落此态；只读宿主 openFile 缺省零挂）。 */}
+        {fileText !== null && fileApiWsId !== null && (
+          <FileTextDialog
+            url={`/api/file?workspaceId=${encodeURIComponent(fileApiWsId)}&path=${encodeURIComponent(fileText.path)}`}
+            path={fileText.path}
+            line={fileText.line}
+            labels={{
+              dialog: 'File text', close: 'Close', loading: 'Loading file…',
+              failed: 'File unavailable', truncated: 'File is large — showing the first 1 MiB.',
+            }}
+            onClose={() => { setFileText(null) }}
+          />
+        )}
         {execution !== null && exec !== null && (
           <Composer
             phase={exec.phase}

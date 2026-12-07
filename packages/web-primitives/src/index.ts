@@ -116,5 +116,8 @@ export { ImageLightbox } from './ImageLightbox.tsx'
 export type { ImageLightboxLabels } from './ImageLightbox.tsx'
 export { DraggableImage } from './DraggableImage.tsx'
 export type { DraggableImageProps } from './DraggableImage.tsx'
+// W-FILE-1 T1：文本查看对话框（ImageLightbox 家族镜像——openFile 装配消费）。
+export { FileTextDialog } from './FileTextDialog.tsx'
+export type { FileTextDialogLabels } from './FileTextDialog.tsx'
 // W-DLV-1 T2：fileDrag 装配面类型（web-code fileImages 透传桩消费；type-only 加性）。
 export type { FileDragActions, FileDragSource, PreparedFileDrag } from './file-drag-actions.ts'

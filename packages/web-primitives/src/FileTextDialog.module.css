@@ -1,0 +1,121 @@
+/* W-FILE-1 T1 — text file viewer dialog (ImageLightbox family mirror). */
+/* Full-viewport layer that blocks background clicks, including on the Windows caption. */
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+}
+
+/* Painted area below the Windows caption; like ImageLightbox, the caption stays unpainted. */
+.stage {
+  position: absolute;
+  inset: var(--dsh-frame-chrome-top, 0px) 0 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 40px;
+}
+
+/* Shared dimming mask below the panel and its controls. */
+.mask {
+  position: absolute;
+  inset: 0;
+  background: var(--dsw-alias-bg-mask-1);
+  backdrop-filter: var(--dsw-mask-blur);
+}
+
+/* Viewer panel: fixed cap width, viewport-height bounded, mono text scroll body. */
+.panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(920px, 100%);
+  max-height: 100%;
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-specific-input-major);
+  border: 0.5px solid var(--dsw-alias-border-l2-darkmode-thin);
+  box-shadow: var(--dsw-elevation-prominent);
+  overflow: hidden;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l2-darkmode-thin);
+}
+
+.path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--dsw-font-family-mono, monospace);
+  font-size: 13px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.close {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border: 0.5px solid var(--dsw-alias-border-l2-darkmode-thin);
+  border-radius: 999px;
+  background: var(--dsw-specific-input-major);
+  color: var(--dsw-alias-label-primary);
+  cursor: pointer;
+}
+
+.close:focus-visible { outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 3px; }
+
+.status {
+  padding: 24px 16px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 14px;
+}
+
+.viewport {
+  overflow: auto;
+  min-height: 0;
+}
+
+.code {
+  margin: 0;
+  padding: 12px 16px;
+  font-family: var(--dsw-font-family-mono, monospace);
+  font-size: 13px;
+  line-height: 1.55;
+  white-space: pre;
+  color: var(--dsw-alias-label-primary);
+}
+
+.code > span {
+  display: block;
+  min-width: max-content;
+}
+
+.lineNo {
+  display: inline-block;
+  width: 4ch;
+  margin-right: 12px;
+  text-align: right;
+  color: var(--dsw-alias-label-disabled, var(--dsw-alias-label-secondary));
+  user-select: none;
+}
+
+/* Target-line reveal highlight (subtle wash, token-driven both palettes). */
+.lineTarget {
+  background: var(--dsw-alias-fill-highlight, color-mix(in srgb, var(--dsw-alias-state-business-primary) 14%, transparent));
+  border-radius: var(--dsw-radius-sm, 4px);
+}
+
+.truncated {
+  padding: 8px 16px;
+  border-top: 0.5px solid var(--dsw-alias-border-l2-darkmode-thin);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+}
