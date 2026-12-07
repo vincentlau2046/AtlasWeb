@@ -49,6 +49,7 @@ import {
 } from '@atlaswork/atlascode/web-session-runtime/execution'
 import type { WorkspaceAuthorizer } from './workspaceAuth'
 import { createReapRider, type ReapRider } from './reapRider'
+import { resolveSpawnTarget } from './spawnTarget'
 
 /** execution 出口事件/错误并型（合同 §2 事件流唯一形态）。 */
 export type ExecutionResult = WebExecutionEvent | WebExecutionError
@@ -107,6 +108,9 @@ export interface ExecutionUpstreamOptions {
   reapRider?: ReapRider
   /** 格 5：会话创建器覆盖注入（单测；缺省 = createSpawnCliSessionCreator 真体）。 */
   sessionCreator?: SessionCreator
+  /** W-MAINT-1 T5：PDEATHSIG rider 开关（缺省 'auto'——linux ∧ setpriv 可达
+   *  时引擎 spawn setpriv 包装；透传 runTurn/creator 双面）。 */
+  pdeathsig?: 'auto' | 'off'
 }
 
 /** 组合根恰一次守卫：同 authorizer/composition 二次注入 = 硬错。 */
@@ -122,21 +126,29 @@ export function createSpawnCliTurnRunner(options: {
   cliPath?: string
   /** W-DLV-1 T3 收尸 rider（缺省内部自建——单测注入观测面）。 */
   reapRider?: ReapRider
+  /** W-MAINT-1 T5：PDEATHSIG rider 开关（'auto' 缺省 = linux ∧ setpriv
+   *  可达时 setpriv --pdeathsig TERM -- 包装；'off' = 直 spawn 原形）。 */
+  pdeathsig?: 'auto' | 'off'
 }): ExecutionTurnRunner {
   const doSpawn = options.spawn ?? nodeSpawn
   const cliPath = options.cliPath ?? 'atlas'
   const rider = options.reapRider ?? createReapRider()
+  // W-MAINT-1 T5：单点解析（spawnTarget.ts——fail-open 判形，缺包/异平台直 spawn）。
+  const spawnTarget = resolveSpawnTarget(cliPath, { mode: options.pdeathsig ?? 'auto' })
   return async (deps): Promise<ExecutionTurnOutcome> => {
     const dir = options.workspaceDir(deps.bind.workspaceId)
     if (dir === undefined) {
       throw new Error(`workspace "${deps.bind.workspaceId}" not granted (runTurn cwd unresolvable)`)
     }
     const child = doSpawn(
-      cliPath,
+      spawnTarget.command,
       // W1-a（0.1.129 呈批书 §2，批复 @af5684e9）：追加 --approval-channel=
       // stream-json —— ask 权限决断改走结构化 stdout 事件 + stdin 决策行
       // （C1 wire 形；禁复用 SDK control_request 面）。
+      // W-MAINT-1 T5：spawnTarget 前缀（有效形 setpriv --pdeathsig TERM --
+      // ——argv[0] 后引.cli 原形，同 pid exec；直形零前缀原形）。
       [
+        ...spawnTarget.argsPrefix,
         '-p',
         deps.text,
         '--resume',
@@ -354,24 +366,31 @@ export function createSpawnCliSessionCreator(options: {
   cliPath?: string
   /** W-DLV-1 T3 收尸 rider（缺省内部自建——单测注入观测面）。 */
   reapRider?: ReapRider
+  /** W-MAINT-1 T5：PDEATHSIG rider 开关（'auto' 缺省 = linux ∧ setpriv
+   *  可达时 setpriv --pdeathsig TERM -- 包装；'off' = 直 spawn 原形）。 */
+  pdeathsig?: 'auto' | 'off'
 }): SessionCreator {
   const doSpawn = options.spawn ?? nodeSpawn
   const cliPath = options.cliPath ?? 'atlas'
   const rider = options.reapRider ?? createReapRider()
+  // W-MAINT-1 T5：单点解析（同 runTurn 面）。
+  const spawnTarget = resolveSpawnTarget(cliPath, { mode: options.pdeathsig ?? 'auto' })
   return async (input): Promise<string> => {
     const dir = options.workspaceDir(input.workspaceId)
     if (dir === undefined) {
       throw new Error(`workspace "${input.workspaceId}" not granted (session creation cwd unresolvable)`)
     }
     const child = doSpawn(
-      cliPath,
+      spawnTarget.command,
       // 无 --resume：新会话语义（格 5）。--output-format/--verbose/
       // --approval-channel 与 runTurn 形一致（结构化 stdout + 结构化审批面）。
       // W-DLV-1 T1：forkFromSessionId 在场 → 头部插 `--resume <id>
       // --fork-session`（§2 钉 args 序：fork 三元组紧跟 -p text；引擎
       // --fork-session 仅与 --resume/--continue 同 consum（parse.ts:287），
       // 语义 = 保留新 session id + 父转录入上下文 + 父转录零改写）。
+      // W-MAINT-1 T5：spawnTarget 前缀（同 runTurn 面——argv[0] 后引 cli 原形）。
       [
+        ...spawnTarget.argsPrefix,
         '-p', input.text,
         ...(input.forkFromSessionId !== undefined ? ['--resume', input.forkFromSessionId, '--fork-session'] : []),
         '--output-format', 'stream-json', '--verbose', '--approval-channel', 'stream-json',
@@ -463,6 +482,7 @@ export function createExecutionUpstream(options: ExecutionUpstreamOptions): Exec
     workspaceDir: options.workspaceDir,
     ...(options.spawn !== undefined ? { spawn: options.spawn } : {}),
     ...(options.cliPath !== undefined ? { cliPath: options.cliPath } : {}),
+    ...(options.pdeathsig !== undefined ? { pdeathsig: options.pdeathsig } : {}),
     reapRider,
   })
   // 格 5：会话创建器（缺省真体；route 层直调入口，不经 kernel 命令并型）。
@@ -470,6 +490,7 @@ export function createExecutionUpstream(options: ExecutionUpstreamOptions): Exec
     workspaceDir: options.workspaceDir,
     ...(options.spawn !== undefined ? { spawn: options.spawn } : {}),
     ...(options.cliPath !== undefined ? { cliPath: options.cliPath } : {}),
+    ...(options.pdeathsig !== undefined ? { pdeathsig: options.pdeathsig } : {}),
     reapRider,
   })
   const composition: ExecutionComposition = createExecutionComposition({

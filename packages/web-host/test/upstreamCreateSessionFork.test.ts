@@ -43,7 +43,7 @@ describe('W-DLV-1 T1: createSpawnCliSessionCreator fork 面派生', () => {
   test('fork args 逐字：-p, text, --resume, fork, --fork-session, 其余旗序不变', async () => {
     const { createSpawnCliSessionCreator } = await import('../src/execution/upstream')
     const f = fakeSpawn([line({ type: 'result', subtype: 'success', session_id: 'child-1' })], 0)
-    const creator = createSpawnCliSessionCreator({ workspaceDir: () => '/tmp/ws1', spawn: f.seam })
+    const creator = createSpawnCliSessionCreator({ workspaceDir: () => '/tmp/ws1', spawn: f.seam, pdeathsig: 'off' }) // W-MAINT-1 T5：本腿钉引擎 argv 契约原形（off 臂）；auto setpriv 包装面由 upstreamPdeathsig.test.ts 钉
     await creator({ workspaceId: 'ws1', text: '派生首发', forkFromSessionId: 'parent-abc' })
     expect(f.calls.length).toBe(1)
     expect(f.calls[0]!.args).toEqual([

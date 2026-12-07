@@ -535,7 +535,7 @@ describe('createSpawnCliSessionCreator · 格 5 no-resume 新会话首发 turn',
   test('no-resume spawn 形：args 零 --resume + -p 携首发文本 + cwd=授权工作区', async () => {
     const { createSpawnCliSessionCreator } = await import('../src/execution/upstream')
     const f = fakeSpawn([line({ type: 'result', subtype: 'success', session_id: 'new-sess-1' })], 0)
-    const creator = createSpawnCliSessionCreator({ workspaceDir: (id) => (id === 'ws1' ? '/tmp/ws1' : undefined), spawn: f.seam })
+    const creator = createSpawnCliSessionCreator({ workspaceDir: (id) => (id === 'ws1' ? '/tmp/ws1' : undefined), spawn: f.seam, pdeathsig: 'off' }) // W-MAINT-1 T5：引擎 argv 原形钉（off 臂）；auto 包装面由 upstreamPdeathsig.test.ts 钉
     await creator({ workspaceId: 'ws1', text: '首发 turn 文本' })
     expect(f.calls.length).toBe(1)
     expect(f.calls[0]!.command).toBe('atlas')
