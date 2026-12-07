@@ -45,8 +45,11 @@ import { createHttpHost } from './httpHost'
 import { controlFilePath, readControlFile, removeControlFile, writeControlFile } from './controlSidecar'
 import { createExecutionUpstream } from './execution/upstream'
 import { createWorkspaceAuthorizer } from './execution/workspaceAuth'
+import { probe as probeForkTargetInDomain, sanitizeWorkspacePath } from './execution/forkTargetProbe'
+import { readDeletedSessionIds } from './sessionSidecar'
 import { randomBytes } from 'node:crypto'
-import { existsSync, readFileSync, statSync, unlinkSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync, statSync, unlinkSync } from 'node:fs'
+import { basename, dirname } from 'node:path'
 import { isIP } from 'node:net'
 
 interface CliArgs {
@@ -251,14 +254,50 @@ export async function main(argv: string[]): Promise<void> {
     execution = {
       upstream,
       workspaceAuth,
-      // W-DLV-1 T1 L8 裁定：fork 目标 store-membership 预验——引擎
-      // `-p --resume <miss> --fork-session` 实勘容忍 miss（降级全新会话，
-      // 200 假派生），fence 收 host 侧。scope 'main' = 引擎 cwd 工程目录键
-      // 存储（部署契约，live runbook 既持）；已删会话（列表隐）同 face——
-      // UI 列表 = 派生源权威。
-      forkTargetExists: async (sessionId) => {
-        const result = await sessionHost.listSessions({ scopeId: 'main' })
-        return result.sessions.some(s => s.sessionId === sessionId)
+      // W-DLV-1 T1 L8 裁定（引擎 `-p --resume <miss> --fork-session` 实勘
+      // 容忍 miss = 200 假派生，fence 收 host 侧）+ W-MAINT-1 T3 域化
+      // （工单 v1.4 @8a8c9a2）：store-membership 判据（listSessions 平铺
+      // 扫描，§0#19——scope 叶全局可见零 ws 域界）退役，换 host 布局探针：
+      // - storageRoot = dirname(scope 'main' storageDir)（v1.3 勘正：live
+      //   scopeDir ≡ projects根/sanitize(ws) 叶，leaf 唯一可行 scope 形）；
+      //   零 env 复制（configDirName 字面不落 host）。
+      // - parity 自证钉前置：basename(scopeDir) ∈ {sanitize(realpath(ws)),
+      //   sanitize(raw ws)}（与探针体同候选集）不符 → false（部署形漂移
+      //   fail-closed 显形，非静默 miss）。
+      // - deletedIds 经 readDeletedSessionIds（tombstone 否判前置，审计
+      //   必改 1 裁定 (a)——UI 列表 = 派生源权威；读取异常 → false，空集
+      //   语义禁）。
+      // - fail-closed 全向：realpath 抛 / 任何异常 → false（= 400）。
+      //   误杀方向 = 合法 fork 拒（可见即时），非放行。
+      forkTargetInDomain: async (workspaceId, sessionId) => {
+        try {
+          const wsDir = workspaceAuth.workspaceDir(workspaceId)
+          if (wsDir === undefined) return false
+          const mainScope = args.scopes.find(s => s.scopeId === 'main')
+          if (mainScope === undefined) return false
+          let real: string
+          try {
+            real = realpathSync(wsDir)
+          } catch {
+            return false
+          }
+          const domainLeaves = new Set([real, wsDir].map(c => sanitizeWorkspacePath(c)))
+          if (!domainLeaves.has(basename(mainScope.storageDir))) return false
+          let deletedIds: Set<string>
+          try {
+            deletedIds = readDeletedSessionIds(mainScope.storageDir)
+          } catch {
+            return false
+          }
+          return probeForkTargetInDomain({
+            storageRoot: dirname(mainScope.storageDir),
+            workspaceDir: wsDir,
+            sessionId,
+            deletedIds,
+          })
+        } catch {
+          return false
+        }
       },
     }
   }

@@ -73,7 +73,7 @@ describe('executionRoutes · E1/E2 host 侧预校验', () => {
 // HTTP 面（E1 引擎零启动 + probe 连接级鉴权 + fence 生效）——真 server 腿。
 function makeHttpHost(execution: boolean, opts?: {
   sessionCreator?: (input: { workspaceId: string; text: string; forkFromSessionId?: string }) => Promise<string>
-  forkTargetExists?: (sessionId: string) => boolean | Promise<boolean>
+  forkTargetInDomain?: (workspaceId: string, sessionId: string) => boolean | Promise<boolean>
 }) {
   const sessionHost: SessionHost = createSessionHost({ productId: 'atlascode', scopes: [{ scopeId: 'main', storageDir: '/tmp/does-not-matter' }] })
   const auth = createLaunchAuth({ secret: 'test-secret-0123456789abcdef' })
@@ -90,7 +90,7 @@ function makeHttpHost(execution: boolean, opts?: {
     executionOpt = {
       upstream,
       workspaceAuth: ws,
-      ...(opts?.forkTargetExists !== undefined ? { forkTargetExists: opts.forkTargetExists } : {}),
+      ...(opts?.forkTargetInDomain !== undefined ? { forkTargetInDomain: opts.forkTargetInDomain } : {}),
     }
   }
   const server = createHttpHost({ sessionHost, auth, ...(executionOpt !== undefined ? { execution: executionOpt } : {}) })
@@ -154,7 +154,7 @@ describe('格 5 v1.3: /execution/sessions 拆包 fail-closed', () => {
     let creatorTouches = 0
     const { server, port, cookie } = await makeHttpHost(true, {
       sessionCreator: async () => { creatorTouches += 1; return 'made-1' },
-      forkTargetExists: () => true,
+      forkTargetInDomain: () => true,
     })
     hosts.push({ close: () => server.close() })
     const r = await fetch(`http://127.0.0.1:${port}/execution/sessions`, {

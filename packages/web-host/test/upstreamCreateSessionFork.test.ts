@@ -72,7 +72,7 @@ describe('W-DLV-1 T1: createSpawnCliSessionCreator fork 面派生', () => {
 })
 
 describe('W-DLV-1 T1: routes.createSession forkFromSessionId host 预验', () => {
-  const makeEnv = (overrides?: { forkTargetExists?: (sessionId: string) => boolean | Promise<boolean>; omitOracle?: boolean }) => {
+  const makeEnv = (overrides?: { forkTargetInDomain?: (workspaceId: string, sessionId: string) => boolean | Promise<boolean>; omitOracle?: boolean }) => {
     const auth0 = createWorkspaceAuthorizer()
     auth0.grantWorkspace('ws1', '/tmp/ws1')
     let creatorTouches = 0
@@ -88,7 +88,7 @@ describe('W-DLV-1 T1: routes.createSession forkFromSessionId host 预验', () =>
     const routes = createExecutionRoutes({
       upstream,
       workspaceAuth: auth0,
-      ...(overrides?.omitOracle === true ? {} : { forkTargetExists: overrides?.forkTargetExists ?? (() => true) }),
+      ...(overrides?.omitOracle === true ? {} : { forkTargetInDomain: overrides?.forkTargetInDomain ?? (() => true) }),
     })
     return { routes, touches: () => creatorTouches }
   }
@@ -123,10 +123,10 @@ describe('W-DLV-1 T1: routes.createSession forkFromSessionId host 预验', () =>
 
   // L8 裁定腿（2026-12-06 实勘）：引擎 `-p --resume <miss> --fork-session`
   // 容忍 miss → 降级全新会话（200 假派生，零继承上下文）——工单前提「引擎
-  // cwd 工程目录键天然设界」为假。fence 收 host 侧：forkTargetExists
-  // store-membership 预验（scope 'main' = 引擎 cwd 键存储部署契约）。
+  // cwd 工程目录键天然设界」为假。fence 收 host 侧：W-MAINT-1 T3 起
+  // forkTargetInDomain 域判探针（v1.4 @8a8c9a2——workspaceId 入判）。
   test('store-miss forkFrom → 400 invalidRequest 零触达（引擎 cwd 键设界的 host 侧执行）', async () => {
-    const { routes, touches } = makeEnv({ forkTargetExists: (id) => id === 'present-1' })
+    const { routes, touches } = makeEnv({ forkTargetInDomain: (_wsId, id) => id === 'present-1' })
     const r = await routes.createSession('ws1', 'hi', 'foreign-ws-session-01')
     expect(r.status).toBe(400)
     expect((r.body as { code?: string }).code).toBe('invalidRequest')
@@ -134,7 +134,7 @@ describe('W-DLV-1 T1: routes.createSession forkFromSessionId host 预验', () =>
   })
 
   test('store-hit forkFrom 透传 creator（oracle 命中形）', async () => {
-    const { routes, touches } = makeEnv({ forkTargetExists: (id) => id === 'present-1' })
+    const { routes, touches } = makeEnv({ forkTargetInDomain: (_wsId, id) => id === 'present-1' })
     const ok = await routes.createSession('ws1', 'hi', 'present-1')
     expect(ok.status).toBe(200)
     expect(ok.body).toEqual({ sessionId: 'made-fork-present-1' })
@@ -157,7 +157,7 @@ describe('W-DLV-1 T1: routes.createSession forkFromSessionId host 预验', () =>
   // （number/object/array/bool/null）→ 400 零触达——静默降 undefined =
   // 200 假新会话（用户意图派生却得全新会话，违 fail-closed）。
   test('非 string forkFrom → 400 invalidRequest 零触达（类型钉）', async () => {
-    const { routes, touches } = makeEnv({ forkTargetExists: () => true })
+    const { routes, touches } = makeEnv({ forkTargetInDomain: () => true })
     for (const bad of [42, {}, [], true, null]) {
       const r = await routes.createSession('ws1', 'hi', bad as unknown as string)
       expect(r.status, `non-string ${JSON.stringify(bad)} → 400`).toBe(400)

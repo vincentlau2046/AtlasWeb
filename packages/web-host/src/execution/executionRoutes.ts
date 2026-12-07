@@ -39,13 +39,13 @@ export interface ExecutionRoutesOptions {
   upstream: ExecutionUpstream
   workspaceAuth: WorkspaceAuthorizer
   /**
-   * W-DLV-1 T1 L8 裁定：fork 目标 store-membership 预验 oracle（组合点
-   * launchCli 从 sessionHost scope 'main' 装配——部署契约 scope 'main' =
-   * 引擎 cwd 工程目录键存储）。forkFromSessionId 在场且 oracle 判否 →
-   * 400 零 upstream 触达。缺省（undefined）= fail-closed（fork 全拒），
-   * 禁静默放宽缺省形。
+   * W-DLV-1 T1 L8 裁定 + W-MAINT-1 T3（工单 v1.4 @8a8c9a2）域化升级：
+   * fork 目标 workspace 域判 oracle（组合点 launchCli 从 host 布局探针装配
+   * ——storageRoot = dirname(scope 'main' storageDir)，v1.3 勘正 leaf 唯一
+   * 可行 scope 形）。forkFromSessionId 在场且 oracle 判否 → 400 零 upstream
+   * 触达。缺省（undefined）= fail-closed（fork 全拒），禁静默放宽缺省形。
    */
-  forkTargetExists?: (sessionId: string) => boolean | Promise<boolean>
+  forkTargetInDomain?: (workspaceId: string, sessionId: string) => boolean | Promise<boolean>
   /** 注入面（单测 / 组合根共享）；缺省 = 本域内构造。 */
   queue?: ReturnType<typeof createQueueProjection>
   evidence?: ReturnType<typeof createApprovalEvidenceStore>
@@ -185,24 +185,26 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
             body: { code: 'invalidRequest', message: 'forkFromSessionId must be a non-empty string matching /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/ (leading "-" forbidden: spawn argv injection pin)', retryable: false },
           }
         }
-        const known = options.forkTargetExists === undefined
+        // W-MAINT-1 T3（v1.4）：域判 oracle（workspaceId 入判）。
+        const known = options.forkTargetInDomain === undefined
           ? false
-          : await options.forkTargetExists(forkFromSessionId)
+          : await options.forkTargetInDomain(workspaceId, forkFromSessionId)
         if (known !== true) {
           return {
             status: 400,
-            body: { code: 'invalidRequest', message: `forkFromSessionId "${forkFromSessionId}" not found in workspace transcript store (engine cwd-key retrieval bound; foreign/deleted session id fail-closed)`, retryable: false },
+            body: { code: 'invalidRequest', message: `forkFromSessionId "${forkFromSessionId}" not found in workspace-domain transcript store (engine projects-leaf layout probe; foreign/deleted/tombstoned session id fail-closed)`, retryable: false },
           }
         }
       }
       // W-DLV-1 T1 L8 裁定（2026-12-06 实勘）：引擎 `-p --resume <miss>
       // --fork-session` 容忍 miss → 降级全新会话（200 假派生，零继承上下文
       // ——工单前提「引擎检索按 cwd 工程目录键天然设界」实勘为假）。fence 收
-      // host 侧：forkTargetExists store-membership 预验（组合点 launchCli 从
-      // sessionHost scope 'main' 装配；部署契约 scope 'main' = 引擎 cwd 工程
-      // 目录键存储，live runbook 既持）。store-miss（他 ws id / 已删会话
-      // ——列表隐 = 派生源权威缺席）→ 400 零 upstream 触达（零引擎 spawn、
-      // 零降级会话污染）。oracle 缺省 = fail-closed（禁静默放宽缺省形）。
+      // host 侧：W-MAINT-1 T3（v1.4）起 forkTargetInDomain workspace 域判
+      // （组合点 launchCli 从 host 布局探针装配——v1.3 勘正 storageRoot =
+      // dirname(scope 'main' storageDir)，leaf 唯一可行 scope 形）。外域 id /
+      // 已删（tombstone）会话 / 布局漂移（parity 钉拒）→ 400 零 upstream
+      // 触达（零引擎 spawn、零降级会话污染）。oracle 缺省 = fail-closed
+      // （禁静默放宽缺省形）。
       // （membership 检查并入上方 forkFrom 预验块。）
       try {
         const { sessionId } = await options.upstream.createSession(

@@ -48,9 +48,9 @@ export interface HttpHostOptions {
   execution?: {
     upstream: import('./execution/upstream').ExecutionUpstream
     workspaceAuth: import('./execution/workspaceAuth').WorkspaceAuthorizer
-    /** W-DLV-1 T1 L8 裁定：fork 目标 store-membership 预验（见
-     *  ExecutionRoutesOptions.forkTargetExists）。 */
-    forkTargetExists?: (sessionId: string) => boolean | Promise<boolean>
+    /** W-DLV-1 T1 L8 裁定 + W-MAINT-1 T3 域化：fork 目标 workspace 域判
+     *  （见 ExecutionRoutesOptions.forkTargetInDomain）。 */
+    forkTargetInDomain?: (workspaceId: string, sessionId: string) => boolean | Promise<boolean>
   }
   /**
    * 可选 fence 扩展（W-USE-1 格 4）：--host 显式配置时传入（裸 IP/localhost
