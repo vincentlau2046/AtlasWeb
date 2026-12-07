@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createGroup, deleteGroup, readDeletedSessionIds, readGroups, readPins, readTitleOverrides, renameGroup, setSessionGroup, writeDeletedSessionIds, writePin, writeTitleOverride } from '../src/sessionSidecar.ts'
@@ -354,6 +354,43 @@ describe('sessionSidecar groups（W-SIDE-1 T2）', () => {
       expect(after).toBe(before)
       const leftovers = readdirSync(sidecarDir(dir)).filter(name => name.includes('.tmp'))
       expect(leftovers).toEqual([])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
+
+// —— W-FILE-1 T2（R2）：sidecar 0600 化——writeFileSync 显式 mode 0o600（tmp
+// 恒新建必生效；rename 保持 → 终件 0600）；存量 0644 件随下次重写归化，
+// 不扫陈件（工单 §2 钉 8 / §5-6）。control.json 0600 面（W-WEB-1 T1）同族。
+describe('sessionSidecar 0600（W-FILE-1 T2 / R2）', () => {
+  const makeDir = (): string => mkdtempSync(join(tmpdir(), 'atlasweb-sidecar-0600-'))
+  const sidecarDir = (root: string): string => join(root, '.atlasweb')
+
+  test('R2-1 pin 写后终件 mode 0600（umask 无关）', () => {
+    const dir = makeDir()
+    try {
+      writePin(dir, 'sess-1', true)
+      const mode = statSync(join(sidecarDir(dir), 'pins.json')).mode & 0o777
+      expect(mode).toBe(0o600)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('R2-2 存量 0644 件重写归化 0600（不扫陈件，写即归化）', () => {
+    const dir = makeDir()
+    try {
+      // 造存量 0644 件（前波形——0.1.13 及此前默认 umask 产物）。
+      mkdirSync(sidecarDir(dir), { recursive: true })
+      writeFileSync(join(sidecarDir(dir), 'pins.json'), JSON.stringify({ v: 0, pins: [{ sessionId: 'old', pinnedAt: '2026-12-06T00:00:00.000Z' }] }), { mode: 0o644 })
+      expect(statSync(join(sidecarDir(dir), 'pins.json')).mode & 0o777).toBe(0o644)
+      writePin(dir, 'sess-2', true) // 重写（并入 sess-2）
+      const mode = statSync(join(sidecarDir(dir), 'pins.json')).mode & 0o777
+      expect(mode).toBe(0o600)
+      const pins = readPins(dir)
+      expect(pins.has('old')).toBe(true)
+      expect(pins.has('sess-2')).toBe(true)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
