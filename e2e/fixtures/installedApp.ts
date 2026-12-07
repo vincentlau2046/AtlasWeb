@@ -416,6 +416,9 @@ export interface ExecutionHostHandle extends InstalledBinHandle {
 export async function launchInstalledBinExecution(app: InstalledApp, opts?: {
   workspaceId?: string
   actorId?: string
+  /** W-UPLOAD-1：引擎 shim 注入（--cli-path 绝对路径 = W-WEB-1 T3 放行形）
+   *  ——seeded gateway 录 prompt request 侧判据（audit 建 3）。 */
+  cliPath?: string
 }): Promise<ExecutionHostHandle> {
   const workspaceId = opts?.workspaceId ?? 'ws-exec'
   const actorId = opts?.actorId ?? 'atlasweb-e2e'
@@ -471,6 +474,7 @@ export async function launchInstalledBinExecution(app: InstalledApp, opts?: {
     '--execution',
     '--workspace', `${workspaceId}=${workspaceDir}`,
     '--actor-id', actorId,
+    ...(opts?.cliPath === undefined ? [] : ['--cli-path', opts.cliPath]),
   ], {
     cwd: app.installDir,
     env: { ...process.env, PATH: execPath, ATLAS_CONFIG_DIR: cfgDir },
