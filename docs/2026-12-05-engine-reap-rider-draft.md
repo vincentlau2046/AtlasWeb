@@ -1,7 +1,13 @@
 # 收尸 rider 设计草案（engine 孙进程收割）— DRAFT v1
 
 - 成文：2026-12-05（0.1.10 判定单回票 F4 复核等待窗口；本 lane 设计起草，F4 派单）
-- 状态：**草案——未实施**；实施走后续工单红绿循环（本文只钉设计形与验证面）
+- 状态：**已实施终态（2026-12-07 勘正——原「草案——未实施」状态行陈旧）**：
+  A 主形 = W-DLV-1 T3 @0.1.11 全链落码（reapRider.ts killGroup/reapAll + upstream
+  `detached: true` + abort 组杀 + launchCli shutdown 首步 reapAll :385 + SIGTERM/
+  SIGINT 钩子）；C 先验 = 2026-12-06 实勘（引擎零自收口契约，W-DLV-1 判定单既记）；
+  B 形 = W-MAINT-1 T5 @0.1.15（setpriv PDEATHSIG，SIGKILL 宿主面内核级）；
+  e2e 孤儿事件防形 2026-12-06 生效（harness 组杀 + bracketed pgrep 零残留断言
+  + 制品 floor ≥0.1.11）。本文保留为设计沿革档；活码以源码为准。
 
 ## 1. 现状勘察（packages/web-host/src/execution/upstream.ts）
 
