@@ -461,6 +461,39 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
         },
       }
     }, [fileApiWsId])
+    // W-UPLOAD-1 T3：上传注入装配（fileApiWsId 同族前置——execution 在场 ∧
+    // workspace 可解析；null = 只读宿主 → Composer 附件面零渲染 fail-closed）。
+    // POST /api/upload?filename&ws（raw body = File 本体；cookie 同源自带）；
+    // 错误映射 zh 短文案（413/415/422 语义面 + 网络兜底），chip 内联明示。
+    const uploadAttachment = useMemo(() => {
+      if (fileApiWsId === null) return undefined
+      return async (file: File) => {
+        let res: Response
+        try {
+          res = await fetch(
+            `/api/upload?filename=${encodeURIComponent(file.name)}&ws=${encodeURIComponent(fileApiWsId)}`,
+            { method: 'POST', body: file },
+          )
+        } catch {
+          throw new Error('网络错误，上传失败')
+        }
+        const body = await res.json().catch(() => null) as { path?: unknown; name?: unknown; size?: unknown; error?: unknown } | null
+        if (res.status !== 200 || body === null || typeof body.path !== 'string' || body.path.length === 0) {
+          const fallback = typeof body?.error === 'string' && body.error.length > 0 ? body.error : `HTTP ${res.status}`
+          const detail = res.status === 413 ? '文件超过 8MB 上限'
+            : res.status === 415 ? '不支持的文件类型'
+            : res.status === 422 ? '空文件'
+            : `上传失败（${fallback}）`
+          throw new Error(detail)
+        }
+        return {
+          rel: body.path,
+          name: typeof body.name === 'string' && body.name.length > 0 ? body.name : file.name,
+          size: typeof body.size === 'number' ? body.size : file.size,
+          kind: body.kind === 'text' || body.kind === 'pdf' ? body.kind : 'image',
+        }
+      }
+    }, [fileApiWsId])
     // W-FILE-1 T1：openFile 文本查看 v1（consumer-owned navigation——
     // MarkdownDelegate 文档原义；渲染器零改动，render.tsx v0 钩子已预建）。
     // 图片族 ext（服务端图片 8 键，§5-5）→ no-op——图片独立打开面已内置于
@@ -550,10 +583,12 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
             // 其余命令错误面由 status.error 承载，此处防 unhandled rejection。
             // W-FC-5 注记：submit 实返 Promise<{submitId}>，Composer 契约面
             // Promise<void>——await 语义恒等（resolve 时点不变），零运行时变更。
-            onSubmit={(text): Promise<void> => execution!.submit(text) as unknown as Promise<void>}
+            onSubmit={(text, attachments): Promise<void> =>
+              execution!.submit(text, attachments !== undefined ? { attachments } : undefined) as unknown as Promise<void>}
             onCancel={turnId => { void execution!.cancel(turnId).catch(() => {}) }}
             onRemove={turnId => { void execution!.remove(turnId).catch(() => {}) }}
             onDecide={(approvalId, decision) => { void execution!.decide(approvalId, decision).catch(() => {}) }}
+            upload={uploadAttachment}
           />
         )}
         <DeliverablesCard conversation={conversation} />

@@ -203,15 +203,18 @@ export class ExecutionController {
     if (this.model.getSnapshot().error !== undefined) this.patch({ error: undefined })
   }
 
-  /** 提交回合：submitId 客户端产一次（UUID）；reuse=true 复用上一次（E3 幂等重试）。 */
-  async submit(text: string, opts?: { reuseLastSubmitId?: boolean }): Promise<{ submitId: string }> {
+  /** 提交回合：submitId 客户端产一次（UUID）；reuse=true 复用上一次（E3 幂等重试）。
+   *  W-UPLOAD-1 T3：attachments 透传（host 组 prompt 面；空数组 = 键不落
+   *  wire 与零附件同形——wire 协议零新增回归守）。 */
+  async submit(text: string, opts?: { reuseLastSubmitId?: boolean; attachments?: string[] }): Promise<{ submitId: string }> {
     const binding = this.requireReady()
     const reuse = opts?.reuseLastSubmitId === true && this.lastSubmit !== undefined
     const submitId = reuse ? this.lastSubmit!.submitId : crypto.randomUUID()
     this.lastSubmit = { submitId, text }
+    const attachments = opts?.attachments
     await this.postCommand('turn.submit', '/execution/turn.submit',
       { workspaceId: binding.workspaceId, sessionId: binding.sessionId },
-      { submitId, text })
+      { submitId, text, ...(attachments !== undefined && attachments.length > 0 ? { attachments } : {}) })
     return { submitId }
   }
 

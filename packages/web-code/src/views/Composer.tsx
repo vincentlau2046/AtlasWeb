@@ -1,11 +1,39 @@
-// B 附表 §3 —— 执行面 Composer：输入 + 排队区（QueueList）+ 待批卡
+// B 附表 §3 —— 执行面对话输入区：输入 + 排队区（QueueList）+ 待批卡
 // （ApprovalCard）+ settled 展示（actorId 取自 approval.settled 事件）。
 // gate：probe ≠ ready 时零渲染（合同 §10：能力关闭 = 纯只读，不是
 // disabled 占位）。
+// W-UPLOAD-1 T3：附件面——attach 钮（28×28 复制钮家族对齐 + aria-label
+// 「附加文件」+ keyboard 可达）→ file picker；paste-image 腿（image blob
+// → 上传注入，文本粘贴零截获 §5-10）；chips（图像缩略图 objectURL /
+// ext 徽标 + name + size；移除钮 28px 视觉 + padding ≥44px 触点等效
+// §5-9）；上传中 spinner + 发送 disabled；错误 chip 内联文案 + 可移除
+// 重传。提交 = text + ready rels 随 body，成功 chips 清空（盘面文件保留
+// §5-6）。upload 注入缺省 = 附件面零渲染（只读宿主 fail-closed 同族）。
 import { useEffect, useRef, useState } from 'react'
 import { QueueList } from './QueueList.tsx'
 import { ApprovalCard, type ApprovalCardDecision } from './ApprovalCard.tsx'
 import type { ExecutionPhase, ExecutionStatusModel } from '../execution/executionController.ts'
+
+/** 上传注入契约：index.tsx 装配 /api/upload 面（workspace 解析 + cookie 同源）。 */
+export interface UploadedAttachment {
+  rel: string
+  name: string
+  size: number
+  kind: 'image' | 'text' | 'pdf'
+}
+export type AttachmentUploader = (file: File) => Promise<UploadedAttachment>
+
+/** chip 状态机：uploading → ready（rel 在手）/ error（内联文案 + 重传）。 */
+interface Chip {
+  key: string
+  name: string
+  size: number
+  objectUrl?: string
+  status: 'uploading' | 'ready' | 'error'
+  rel?: string
+  errorText?: string
+  file?: File
+}
 
 export interface ComposerProps {
   phase: ExecutionPhase
@@ -19,13 +47,16 @@ export interface ComposerProps {
    * 同代际重渲染不覆写用户编辑）。缺省 = 无预填形。
    */
   prefill?: { text: string; generation: number }
-  onSubmit: (text: string) => void | Promise<void>
+  /** W-UPLOAD-1 T3：附件随回合提交（ready rels；无附件 = 二参不传，wire 原形）。 */
+  onSubmit: (text: string, attachments?: string[]) => void | Promise<void>
   onCancel: (turnId: string) => void
   onRemove: (turnId: string) => void
   onDecide: (approvalId: string, decision: ApprovalCardDecision) => void
+  /** W-UPLOAD-1 T3：上传注入；缺省 = 附件面零渲染（只读宿主）。 */
+  upload?: AttachmentUploader
 }
 
-export function Composer({ phase, queue, pendingApprovals, settledApprovals, commandError, prefill, onSubmit, onCancel, onRemove, onDecide }: ComposerProps) {
+export function Composer({ phase, queue, pendingApprovals, settledApprovals, commandError, prefill, onSubmit, onCancel, onRemove, onDecide, upload }: ComposerProps) {
   // probe=off / disabled / error / probing → 零渲染（执行面不存在，非禁用态）。
   if (phase !== 'ready') return null
   return (
@@ -42,16 +73,34 @@ export function Composer({ phase, queue, pendingApprovals, settledApprovals, com
       {commandError !== undefined && (
         <div className='webcode-exec-command-error' data-exec-error role='alert'>{commandError.message}</div>
       )}
-      <ComposerInput onSubmit={onSubmit} prefill={prefill} />
+      <ComposerInput onSubmit={onSubmit} prefill={prefill} upload={upload} />
     </div>
   )
 }
 
-function ComposerInput({ onSubmit, prefill }: { onSubmit: (text: string) => void | Promise<void>; prefill?: { text: string; generation: number } }) {
+function formatSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
+function extLabel(name: string): string {
+  const dot = name.lastIndexOf('.')
+  const ext = dot > -1 ? name.slice(dot + 1) : ''
+  return (ext.length > 0 ? ext : 'file').toUpperCase().slice(0, 4)
+}
+
+function ComposerInput({ onSubmit, prefill, upload }: {
+  onSubmit: (text: string, attachments?: string[]) => void | Promise<void>
+  prefill?: { text: string; generation: number }
+  upload?: AttachmentUploader
+}) {
   // 挂载初值 = prefill 本体（SSR renderToString 无 effect 路径——初值形让
   // 预填在首渲染即真）；后续代际由 effect 续写。
   const [text, setText] = useState(prefill?.text ?? '')
+  const [chips, setChips] = useState<Chip[]>([])
   const inputRef = useRef<HTMLInputElement | null>(null)
+  const fileRef = useRef<HTMLInputElement | null>(null)
   // W-USE-3 T4（S4）：代际键控——仅新 prefill 代际覆写输入 + 聚焦；同代际
   // 重渲染不进本 effect（用户编辑不被无关重渲染抹除）。
   const prefillGeneration = prefill?.generation
@@ -60,30 +109,158 @@ function ComposerInput({ onSubmit, prefill }: { onSubmit: (text: string) => void
     setText(prefill.text)
     inputRef.current?.focus()
   }, [prefillGeneration]) // prefill 本体故意不入 deps——覆写只认代际
+
+  const revokeOf = (chip: Chip) => {
+    if (chip.objectUrl !== undefined) URL.revokeObjectURL(chip.objectUrl)
+  }
+
+  /** 上传单件：chip 入列 uploading → ready/error（错误文案内联，file 留重传）。 */
+  const runUpload = (file: File) => {
+    if (upload === undefined) return
+    const key = crypto.randomUUID()
+    const isImage = file.type.startsWith('image/')
+    const objectUrl = isImage ? URL.createObjectURL(file) : undefined
+    setChips(cs => [...cs, { key, name: file.name.length > 0 ? file.name : 'paste.png', size: file.size, objectUrl, status: 'uploading', file }])
+    void upload(file)
+      .then(up => {
+        setChips(cs => cs.map(c => (c.key === key ? { ...c, status: 'ready', rel: up.rel, size: up.size } : c)))
+      })
+      .catch(error => {
+        setChips(cs => cs.map(c => (c.key === key ? { ...c, status: 'error', errorText: error instanceof Error ? error.message : String(error) } : c)))
+      })
+  }
+
+  const retryChip = (key: string) => {
+    const target = chips.find(c => c.key === key)
+    if (target === undefined || target.file === undefined || upload === undefined) return
+    setChips(cs => cs.map(c => (c.key === key ? { ...c, status: 'uploading', errorText: undefined } : c)))
+    void upload(target.file)
+      .then(up => {
+        setChips(cs => cs.map(c => (c.key === key ? { ...c, status: 'ready', rel: up.rel, size: up.size } : c)))
+      })
+      .catch(error => {
+        setChips(cs => cs.map(c => (c.key === key ? { ...c, status: 'error', errorText: error instanceof Error ? error.message : String(error) } : c)))
+      })
+  }
+
+  const removeChip = (key: string) => {
+    setChips(cs => {
+      const target = cs.find(c => c.key === key)
+      if (target !== undefined) revokeOf(target)
+      return cs.filter(c => c.key !== key)
+    })
+  }
+
+  const clearChips = () => {
+    setChips(cs => {
+      for (const c of cs) revokeOf(c)
+      return []
+    })
+  }
+
+  // 粘贴面（§5-10）：仅 image blob 截获走上传；文本粘贴零 preventDefault
+  // （textarea/输入框原义保真）。
+  const onPaste = (event: React.ClipboardEvent<HTMLInputElement>) => {
+    if (upload === undefined) return
+    const items = event.clipboardData?.items
+    if (items === undefined) return
+    for (const item of Array.from(items)) {
+      if (!item.type.startsWith('image/')) continue
+      const blob = item.getAsFile()
+      if (blob === null) continue
+      event.preventDefault()
+      runUpload(new File([blob], blob.name.length > 0 ? blob.name : 'paste.png', { type: blob.type }))
+    }
+  }
+
+  const uploading = chips.some(c => c.status === 'uploading')
+  const readyRels = chips.filter(c => c.status === 'ready' && c.rel !== undefined).map(c => c.rel!)
+
   return (
     <form
       className='webcode-exec-composer-input'
       onSubmit={event => {
         event.preventDefault()
         const trimmed = text.trim()
-        if (trimmed.length === 0) return
-        // 成功清空（仅当提交后未再输入）；失败保留输入——错误面由
-        // status.error（data-exec-error）承载，不静默吞文本。
+        if (uploading) return
+        if (trimmed.length === 0 && readyRels.length === 0) return
+        // 成功清空（仅当提交后未再输入）+ chips 清空（§5-6 盘面文件保留）；
+        // 失败保留输入与 chips——错误面由 status.error（data-exec-error）
+        // 承载，不静默吞文本。
         const submitted = trimmed
-        void Promise.resolve(onSubmit(submitted))
-          .then(() => { setText(current => (current === submitted ? '' : current)) })
+        const attachments = readyRels.length > 0 ? readyRels : undefined
+        void Promise.resolve(onSubmit(submitted, attachments))
+          .then(() => {
+            setText(current => (current === submitted ? '' : current))
+            clearChips()
+          })
           .catch(() => { /* 拒绝明示面在 status.error；输入保留供修正重发 */ })
       }}
     >
+      {chips.length > 0 && (
+        <div className='webcode-exec-chips' data-exec-chips>
+          {chips.map(chip => (
+            <div key={chip.key} className={`webcode-exec-chip webcode-exec-chip-${chip.status}`} data-exec-chip={chip.name}>
+              {chip.status === 'uploading'
+                ? <span className='webcode-exec-chip-spinner' aria-hidden='true' />
+                : chip.objectUrl !== undefined
+                  ? <img className='webcode-exec-chip-thumb' src={chip.objectUrl} alt='' />
+                  : <span className='webcode-exec-chip-ext' aria-hidden='true'>{extLabel(chip.name)}</span>}
+              <span className='webcode-exec-chip-name'>{chip.name}</span>
+              <span className='webcode-exec-chip-size'>{formatSize(chip.size)}</span>
+              {chip.status === 'error' && (
+                <span className='webcode-exec-chip-error' data-exec-chip-error role='alert'>{chip.errorText ?? '上传失败'}</span>
+              )}
+              {chip.status === 'error' && (
+                <button type='button' className='webcode-exec-chip-retry' data-exec-chip-retry onClick={() => retryChip(chip.key)}>重传</button>
+              )}
+              <button
+                type='button'
+                className='webcode-exec-chip-remove'
+                data-exec-chip-remove
+                aria-label={`移除 ${chip.name}`}
+                onClick={() => removeChip(chip.key)}
+              >
+                ×
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+      {upload !== undefined && (
+        <>
+          <button
+            type='button'
+            className='webcode-exec-attach'
+            data-exec-attach
+            aria-label='附加文件'
+            onClick={() => fileRef.current?.click()}
+          >
+            ＋
+          </button>
+          <input
+            ref={fileRef}
+            className='webcode-exec-file-input'
+            data-exec-file-input
+            type='file'
+            multiple
+            onChange={event => {
+              for (const file of Array.from(event.target.files ?? [])) runUpload(file)
+              event.target.value = ''
+            }}
+          />
+        </>
+      )}
       <input
         ref={inputRef}
         type='text'
         value={text}
         data-exec-input
         onChange={event => { setText(event.target.value) }}
+        onPaste={onPaste}
         placeholder='向工作区发送回合…'
       />
-      <button type='submit' data-exec-submit>发送</button>
+      <button type='submit' data-exec-submit disabled={uploading}>发送</button>
     </form>
   )
 }
