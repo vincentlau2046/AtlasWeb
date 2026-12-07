@@ -96,7 +96,11 @@ test('F2: 图片族 anchor 点击 no-op——零对话框挂起（同 session �
     // 仍是 fileMention 钮）。openFile memo IMAGE_EXTENSIONS → no-op。
     const imgAnchor = page.getByRole('button', { name: '图片锚' })
     await expect(imgAnchor).toBeVisible({ timeout: 20_000 })
-    await imgAnchor.click()
+    // W-MAINT-1 T2 后图锚 aria-disabled=true——Playwright actionability 把
+    // aria-disabled 视作 not enabled，普通 click 会挂到超时。T2 语义钉 =
+    // aria-disabled 仅声明语义、不移除点击（no-op 本形，真浏览器可点），
+    // 故 force 绕 enabled 闸、仍走真实指针事件路径验证 no-op 面。
+    await imgAnchor.click({ force: true })
     await expect(page.locator('[role="dialog"]')).toHaveCount(0)
     // 对照组：同 session 文本链接照常开框——no-op 判定非「点击失效」假阳。
     await page.getByRole('button', { name: '笔记' }).click()
