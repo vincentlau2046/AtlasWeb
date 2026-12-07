@@ -188,14 +188,16 @@ test('L3: workspace image renders via /api/file and opens the lightbox (chart st
   }
 })
 
-test('L4: /api/file wire fence — 401 no-cookie / 403 traversal / 415 non-image', async ({ page }) => {
+test('L4: /api/file wire fence — 401 no-cookie / 403 traversal / 415 outside image∪text whitelist', async ({ page }) => {
   const host = await launchInstalledBinExecution(installed)
   try {
     // 种子：图 + 非图 + 根外逃逸靶（realpath 围栏 403 需真实存在的逃逸目标——
-    // 不存在目标在 realpathSync 即 ENOENT → 404，非 403 判定面）。
+    // 不存在目标在 realpathSync 即 ENOENT → 404，非 403 判定面）。负例扩展
+    // 0.1.14 W-FILE-1 修形：.txt 已入 EXT_TEXT 文本白名单（200 text/plain，
+    // 特性本体）——415 判定面移到图/文双白名单外的 .bin。
     mkdirSync(join(host.workspaceDir, 'report'), { recursive: true })
     writeFileSync(join(host.workspaceDir, 'report', 'chart.png'), PNG_1X1)
-    writeFileSync(join(host.workspaceDir, 'notes.txt'), 'not an image\n')
+    writeFileSync(join(host.workspaceDir, 'notes.bin'), 'not an image or whitelisted text\n')
     writeFileSync(join(host.workspaceDir, '..', 'wsfile-outside.png'), PNG_1X1)
     // cookie 面：redeem 入 app（浏览器 context 持会话 cookie；page.request
     // 与 context 同 jar）。
@@ -208,9 +210,9 @@ test('L4: /api/file wire fence — 401 no-cookie / 403 traversal / 415 non-image
     // ② 路径逃逸：../ 越根（真实存在的外部文件）→ 403（realpath 围栏）。
     const escape = await page.request.get(fileUrl('../wsfile-outside.png'))
     expect(escape.status(), 'realpath escape → 403').toBe(403)
-    // ③ 非图扩展：白名单外 → 415。
-    const notImage = await page.request.get(fileUrl('notes.txt'))
-    expect(notImage.status(), 'ext outside image whitelist → 415').toBe(415)
+    // ③ 双白名单外扩展：415（image ∪ EXT_TEXT 皆外）。
+    const notImage = await page.request.get(fileUrl('notes.bin'))
+    expect(notImage.status(), 'ext outside image∪text whitelist → 415').toBe(415)
   } finally {
     host.close()
   }
