@@ -42,11 +42,11 @@
 import { createSessionHost, type SessionHost } from './sessionHost'
 import { createLaunchAuth } from './auth'
 import { createHttpHost } from './httpHost'
-import { removeControlFile, writeControlFile } from './controlSidecar'
+import { controlFilePath, readControlFile, removeControlFile, writeControlFile } from './controlSidecar'
 import { createExecutionUpstream } from './execution/upstream'
 import { createWorkspaceAuthorizer } from './execution/workspaceAuth'
 import { randomBytes } from 'node:crypto'
-import { existsSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, statSync, unlinkSync } from 'node:fs'
 import { isIP } from 'node:net'
 
 interface CliArgs {
@@ -280,6 +280,33 @@ export async function main(argv: string[]): Promise<void> {
   await new Promise<void>(resolve => server.listen(args.port, args.host ?? '127.0.0.1', resolve))
   const addr = server.address()
   const port = typeof addr === 'object' && addr !== null ? addr.port : args.port
+  // W-MAINT-1 T4（工单 v1.2 §2 T4）：写环前置启动清障——前实例崩溃/强杀
+  // 滞留的 control.json（观察① (c) 收账形）在写环前单扫一次：解析成功 ∧
+  // pid 数值 ∧ pid ≠ self ∧ 进程已死（process.kill(pid,0) ESRCH 判形）→
+  // unlink best-effort + stderr 单行。EPERM = kill 可达但无权（活他权），
+  // 与 live 同判形不删；其余异常入外层 fail-open。零 timer——仅启动一次
+  // 扫；任何异常保文件继续启动（写环随后 steal/discard 自愈，消费方
+  // dead-pid fail-open 分支兜底不变）。
+  for (const scope of args.scopes) {
+    try {
+      const existing = readControlFile(scope.storageDir)
+      const pid = existing?.pid
+      if (existing === null || !Number.isInteger(pid) || pid === process.pid) continue
+      let alive = true
+      try {
+        process.kill(pid, 0)
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code
+        if (code === 'ESRCH') alive = false
+        else if (code !== 'EPERM') throw error
+      }
+      if (alive) continue
+      unlinkSync(controlFilePath(scope.storageDir))
+      process.stderr.write(`controlSidecar: stale control.json removed (scope ${scope.scopeId}, pid ${pid})\n`)
+    } catch {
+      // fail-open：清障任何异常 = 保文件继续启动（非死证不删语义的同侧）。
+    }
+  }
   // W-WEB-1 AW-T1 启动写：每 scope 一份 control.json（同 token），写毕先于
   // ready 行——父进程读 ready 即可消费文件（§2 带序钉，零额外等待）。fail-open：
   // 写败不拖垮主面（host 照常服出；/webui 复用降级 spawn 分支，工单既设哲学）。
@@ -334,18 +361,17 @@ export async function main(argv: string[]): Promise<void> {
       process.exit(0)
     })()
   }
-  // W-WEB-1 观察① rider（F4 裁定 2026-12-06，文档化即止——0.1.13 判定单
-  // §7 挂账折入；0.1.14 W-FILE-1 T4 注记放宽 comments-only 零行为变更）。
-  // control.json 滞留 ⇔ 关停删除步未达（真命题；充分条件叙述放宽——KILL
-  // 早达为一因，正控 TERM→50ms→KILL 切断优雅路径即复现；裸 TERM idle 形
-  // 0.3s 优雅退即净，e2e 清理纪律已修形 TERM 先行 ≥1s）。触发形 (c) 候选
-  // 在案（单例观察，SRI v0.1.13 观察账）：优雅 TERM 退出后滞留单例 pid
-  // 自证匹配——候选 = 关停链 error/early-exit 绕过删除步，窄窗不归零。
-  // 删除居末步为设计而非缺陷：优雅排水窗正是消费方复用活 host 的窗口
-  // （J1 reusedrunningatlaswebhost 直证），首步删 = 造重复实例窗反劣；
-  // 滞留件良性不变——陈 token 对新实例恒败，消费方 dead-pid fail-open 分支
-  // + 写面 steal/discard 自愈（J4 已证）。不以行为变更换取（(a) shutdown
-  // 首步删方案已裁不取）。
+  // W-WEB-1 观察① rider（F4 裁定 2026-12-06；0.1.13 判定单 §7 挂账；0.1.14
+  // W-FILE-1 T4 注记放宽 comments-only）。control.json 滞留 ⇔ 关停删除步
+  // 未达（真命题；充分条件叙述放宽——KILL 早达为一因，正控 TERM→50ms→KILL
+  // 切断优雅路径即复现；裸 TERM idle 形 0.3s 优雅退即净）。触发形账留存：
+  // (a) shutdown 首步删方案已裁不取（优雅排水窗正是消费方复用活 host 的
+  // 窗口，J1 reusedrunningatlaswebhost 直证；首步删 = 造重复实例窗反劣）；
+  // (b) 关停链 error/early-exit 绕过删除步窄窗不归零（单例观察，SRI v0.1.13
+  // 观察账）。触发形 (c) 收账——W-MAINT-1 T4 已落形：启动写环前置单扫
+  // （ESRCH 死证删 + EPERM 活他权不删边界 + fail-open），滞留件自愈于
+  // 下一次启动，消费方 dead-pid fail-open 分支 + 写面 steal/discard 兜底
+  // 不变。零 timer：仅启动一次扫，无周期面。
   process.on('SIGTERM', () => shutdown('SIGTERM'))
   process.on('SIGINT', () => shutdown('SIGINT'))
 }

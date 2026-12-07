@@ -51,6 +51,11 @@ function controlPath(scopeDir: string): string {
   return join(scopeDir, SIDECAR_DIR, CONTROL_FILE)
 }
 
+/** launchCli T4 启动清障面：scope 的 control.json 路径（unlink 用，路径形单一出处）。 */
+export function controlFilePath(scopeDir: string): string {
+  return controlPath(scopeDir)
+}
+
 /** 解析既有内容：坏 JSON / 非对象 → null（corrupt 语义）。 */
 function parsePayload(raw: string): Record<string, unknown> | null {
   try {
