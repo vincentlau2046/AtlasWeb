@@ -130,7 +130,7 @@ export function FileTextDialog({ url, path, line, labels, onClose }: {
                     data-line={index + 1}
                   >
                     <span className={css.lineNo} aria-hidden="true">{index + 1}</span>
-                    <span className={css.lineText}>{row.length > 0 ? row : ' '}</span>
+                    <span>{row.length > 0 ? row : ' '}</span>
                   </span>
                 ))}</pre>
               </div>
