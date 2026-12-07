@@ -19,7 +19,7 @@
 // - 200 体 = {path: 'uploads/<name>', name, size, kind: 'image'|'text'|'pdf'}。
 // - 上传件 mode 0644（非凭据内容件——0600 先例系 token/sidecar 凭据面；
 //   引擎同 uid 读，工作内容件随 workspace 常规权限面）。
-import { closeSync, constants, mkdirSync, openSync, realpathSync, writeSync } from 'node:fs'
+import { closeSync, constants, lstatSync, mkdirSync, openSync, realpathSync, statSync, writeSync, type Stats } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { basename, join, sep } from 'node:path'
 
@@ -49,7 +49,7 @@ export function handleUpload(
   req: IncomingMessage,
   res: ServerResponse,
   url: URL,
-  opts: { workspaceDir(workspaceId: string): string | undefined },
+  opts: { workspaceDir(workspaceId: string): string | undefined; maxCollisionRing?: number },
 ): Promise<void> {
   const done = new Promise<void>(resolve => {
     res.once('finish', () => resolve())
@@ -73,7 +73,7 @@ async function uploadInner(
   req: IncomingMessage,
   res: ServerResponse,
   url: URL,
-  opts: { workspaceDir(workspaceId: string): string | undefined },
+  opts: { workspaceDir(workspaceId: string): string | undefined; maxCollisionRing?: number },
 ): Promise<void> {
   const rawName = url.searchParams.get('filename')
   // ① 400 filename 缺失/空。
@@ -129,7 +129,8 @@ async function uploadInner(
     return
   }
   // ⑧ fence：workspace realpath 先立（ vanished ws 不复创——mkdirp 只在
-  //    真实 ws 内）；uploads 目录 mkdirp 后 realpath ∈ ws realpath 内
+  //    真实 ws 内）；uploads 目录 mkdirp（0700——复核⑤：附件存储面最小
+  //    权限，engine 同 uid 读不受影响）后 realpath ∈ ws realpath 内
   //    （uploads 本身 symlink 指外 403——判例 #4 镜像）。
   let wsReal: string
   try {
@@ -139,7 +140,7 @@ async function uploadInner(
     return
   }
   const uploadsDir = join(wsDir, 'uploads')
-  mkdirSync(uploadsDir, { recursive: true })
+  mkdirSync(uploadsDir, { recursive: true, mode: 0o700 })
   let uploadsReal: string
   try {
     uploadsReal = realpathSync(uploadsDir)
@@ -151,23 +152,65 @@ async function uploadInner(
     rejectJson(res, 403, { error: 'path escapes workspace root' })
     return
   }
+  // 复核①折入：目录身份钉——落盘前 stat 目录 dev/ino，open 后 fstat fd 对表
+  // （同步序列内 JS 零交错；残窗 = 非 JS 原生进程在两 syscall 间换置目录，
+  // 信任域 = engine/operator 自身，误置件落其自辖域 + 本请求 fail-closed
+  // 403 零成功响应——native openat2/RESOLVE_BENEATH 不可达面下的务实收口）。
+  let pin: { dev: number; ino: number }
+  try {
+    const st = statSync(uploadsReal)
+    pin = { dev: st.dev, ino: st.ino }
+  } catch {
+    rejectJson(res, 403, { error: 'path escapes workspace root' })
+    return
+  }
   // ⑨ 落盘 O_EXCL 'wx' 递增环（audit 注记 1：stat-then-write TOCTOU 硬化
-  //    ——碰撞探测与占位同原子步；终组件 symlink 命中 O_EXCL EEXIST 同环
-  //    递增，永不写穿）。file mode 0644（非凭据内容件）。
+  //    ——碰撞探测与占位同原子步；永不写穿）。**环有界**（复核④：缺省
+  //    1024，耗尽 500——零未界同步循环）；EEXIST = 真碰撞入环递增；ELOOP =
+  //    目标位 symlink = 容纳异常面 → **即 403 fail-closed**（复核④：非
+  //    「占用换名」语义——上传面永不产 symlink，在场即带外植入）。
+  //    file mode 0600（复核⑤：同 uid engine 读不受影响，组/他位零授权）。
   const dot = name.lastIndexOf('.')
   const stem = dot > 0 ? name.slice(0, dot) : name
   const extRaw = dot > 0 ? name.slice(dot) : ''
-  for (let n = 1; ; n++) {
+  const ringCap = opts.maxCollisionRing ?? 1024
+  for (let n = 1; n <= ringCap; n++) {
     const finalName = n === 1 ? name : `${stem}-${String(n)}${extRaw}`
     let fd: number
     try {
-      fd = openSync(join(uploadsReal, finalName), constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | constants.O_NOFOLLOW, 0o644)
+      fd = openSync(join(uploadsReal, finalName), constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | constants.O_NOFOLLOW, 0o600)
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code
-      if (code === 'EEXIST' || code === 'ELOOP') continue // 碰撞/symlink → 环递增
+      if (code === 'EEXIST') {
+        // Linux 语义（bun 1.4.4 探针实证）：O_CREAT|O_EXCL 对已存在 symlink
+        // 亦报 EEXIST（非 ELOOP）——lstat 分型：symlink/异形 = 带外植入 →
+        // 403 fail-closed（复核④：上传面永不产 symlink，非「占用换名」）；
+        // 正则文件 = 真碰撞 → 环递增。
+        let st: Stats
+        try {
+          st = lstatSync(join(uploadsReal, finalName))
+        } catch {
+          throw error
+        }
+        if (!st.isFile()) {
+          rejectJson(res, 403, { error: 'path escapes workspace root' })
+          return
+        }
+        continue
+      }
+      if (code === 'ELOOP') {
+        rejectJson(res, 403, { error: 'path escapes workspace root' })
+        return
+      }
       throw error
     }
     try {
+      const now = statSync(uploadsReal)
+      if (now.dev !== pin.dev || now.ino !== pin.ino) {
+        // 目录身份漂移（校验与落盘间目录被换置）——fail-closed 零成功响应。
+        rejectJson(res, 403, { error: 'path escapes workspace root' })
+        return
+      }
       writeSync(fd, body)
     } finally {
       closeSync(fd)
@@ -175,4 +218,5 @@ async function uploadInner(
     rejectJson(res, 200, { path: `uploads/${finalName}`, name: finalName, size: body.length, kind })
     return
   }
+  rejectJson(res, 500, { error: 'upload failed' })
 }

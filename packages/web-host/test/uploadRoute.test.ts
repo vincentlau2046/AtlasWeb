@@ -67,6 +67,7 @@ async function upload(args: {
   ws?: string
   body?: Buffer
   map?: Record<string, string>
+  ringCap?: number
 }): Promise<{ status: () => number; json: () => Record<string, unknown> }> {
   const { handleUpload } = await import('../src/uploadRoute')
   const url = new URL('http://127.0.0.1/api/upload')
@@ -75,7 +76,7 @@ async function upload(args: {
   const map = args.map ?? { ws1: WS1, ws2: WS2, main: MAIN_WS }
   const { res, status, body } = fakeRes()
   const req = Readable.from(args.body ?? PNG_1X1) as unknown as IncomingMessage
-  await handleUpload(req, res, url, { workspaceDir: (id) => map[id] })
+  await handleUpload(req, res, url, { workspaceDir: (id) => map[id], maxCollisionRing: args.ringCap })
   const out = body()
   let parsed: Record<string, unknown> = {}
   try { parsed = JSON.parse(out.toString('utf8')) as Record<string, unknown> } catch { /* 非 JSON 体原样 */ }
@@ -220,6 +221,44 @@ describe('W-UPLOAD-1 T1: uploadRoute 腿（工单 §3 + v1.1 审计折入）', (
       }
     } finally {
       rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  // ── 安全复核折入腿（2026-12-07 commit e2dbe4d 后台复核 ①④⑤ 采）──
+
+  test('⑮ 403 ELOOP = 容纳失败非碰撞（目标位 symlink → 即拒，不入环递增；复核④）', async () => {
+    symlinkSync(join(OUTSIDE, 'planted.txt'), join(WS2, 'uploads', 'loop.txt'))
+    try {
+      const r = await upload({ filename: 'loop.txt', ws: 'ws2', body: TXT_BODY })
+      expect(r.status()).toBe(403)
+      // 越权落点零写入 + 零环递增副产物（O_NOFOLLOW 命中 = 异常 planted 面
+      // fail-closed，非「占用换名」语义——碰撞（EEXIST）才入环）。
+      expect(() => readFileSync(join(OUTSIDE, 'loop.txt'))).toThrow()
+      expect(() => readFileSync(join(WS2, 'uploads', 'loop-2.txt'))).toThrow()
+    } finally {
+      rmSync(join(WS2, 'uploads', 'loop.txt'))
+    }
+  })
+
+  test('⑯ 碰撞环有界（ringCap 耗尽 → 500 零未界循环；复核④）', async () => {
+    writeFileSync(join(MAIN_WS, 'uploads', 'cap.txt'), 'one')
+    writeFileSync(join(MAIN_WS, 'uploads', 'cap-2.txt'), 'two')
+    const r = await upload({ filename: 'cap.txt', ws: 'main', body: TXT_BODY, ringCap: 2 })
+    expect(r.status()).toBe(500)
+    // 耗尽后零第三次尝试副产物。
+    expect(() => readFileSync(join(MAIN_WS, 'uploads', 'cap-3.txt'))).toThrow()
+  })
+
+  test('⑰ 权限面 0600/0700（复核⑤：附件件 0600 + uploads 目录 0700）', async () => {
+    const { statSync } = await import('node:fs')
+    const fresh = mkdtempSync(join(tmpdir(), 'upload-fresh-'))
+    try {
+      const r = await upload({ filename: 'perm.png', ws: 'fresh', body: PNG_1X1, map: { fresh } })
+      expect(r.status()).toBe(200)
+      expect(statSync(join(fresh, 'uploads', 'perm.png')).mode & 0o777).toBe(0o600)
+      expect(statSync(join(fresh, 'uploads')).mode & 0o777).toBe(0o700)
+    } finally {
+      rmSync(fresh, { recursive: true, force: true })
     }
   })
 })
