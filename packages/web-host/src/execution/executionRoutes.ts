@@ -30,6 +30,7 @@ import type { ExecutionUpstream } from './upstream'
 import type { WorkspaceAuthorizer } from './workspaceAuth'
 import { createQueueProjection, type ExecutionQueueSnapshot } from './queue'
 import { createApprovalEvidenceStore, type ApprovalDecision, type ApprovalEvidence } from './approvals'
+import { composeAttachmentsPrompt } from '../attachmentPrompt'
 
 /** 五写命令（capability.probe 由 probe() 承载，不经 kernel）。 */
 const WRITE_COMMAND_TYPES = ['turn.submit', 'turn.cancel', 'queue.remove', 'approval.decide', 'follow.resume'] as const
@@ -69,7 +70,7 @@ export interface ExecutionRoutes {
    * 注入钉，§5-3）→ 违 400 {code:'invalidRequest'} 且 engine 零触达。
    * v1.2/v1.3 类型钉：签名 unknown（拆包裸值透传）——键在场非 string
    * 静默降 undefined = 200 假新会话缺口，预验在此 fail-closed。 */
-  createSession(workspaceId: string, text: string, forkFromSessionId?: unknown): Promise<ExecutionDispatchResult>
+  createSession(workspaceId: string, text: string, forkFromSessionId?: unknown, attachments?: unknown): Promise<ExecutionDispatchResult>
   /** B2 队列读投影（纯投影，零执法）。 */
   queueSnapshot: (workspaceId: string, sessionId: string) => ExecutionQueueSnapshot
   /** B2 审批证据查询（服务端面；workspace 强制限定）。 */
@@ -149,21 +150,63 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
       if (pre !== null) {
         return { status: pre.code === 'workspaceNotGranted' ? 403 : 400, body: { code: pre.code, message: pre.message, retryable: false } }
       }
-      const result = await options.upstream.handleCommand(command)
+      // W-UPLOAD-1 T2：turn.submit 携 attachments → host 组 prompt（§5-8）。
+      // 违例 → 400 invalidAttachment 零 upstream 触达；合法 → payload.text
+      // 换组后形，attachments 键剥除（wire 协议零新增 §0#8——upstream 收到
+      // 纯净 payload）；原 command 对象零变异（调用方复用面安全）。
+      // 非 turn.submit 命令 attachments 零语义（仅首发/续回合携件）。
+      let forwarded = command
+      if (command.type === 'turn.submit') {
+        const payload = command.payload as { text?: unknown; attachments?: unknown } | undefined
+        if (payload !== null && typeof payload === 'object' && payload.attachments !== undefined) {
+          const wsDir = options.workspaceAuth.workspaceDir(command.bind.workspaceId)
+          if (wsDir === undefined) {
+            return { status: 403, body: { code: 'workspaceNotGranted', message: `workspace "${command.bind.workspaceId}" is not granted for execution`, retryable: false } }
+          }
+          const composed = composeAttachmentsPrompt({
+            workspaceDir: wsDir,
+            text: typeof payload.text === 'string' ? payload.text : '',
+            attachments: payload.attachments,
+          })
+          if (!composed.ok) {
+            return { status: 400, body: { code: 'invalidAttachment', message: composed.error, retryable: false } }
+          }
+          const { attachments: _stripped, ...rest } = payload as Record<string, unknown>
+          forwarded = { ...command, payload: { ...rest, text: composed.prompt } } as typeof command
+        }
+      }
+      const result = await options.upstream.handleCommand(forwarded)
       if ('type' in result) return { status: 200, body: result } // WebExecutionEvent
       return { status: errorStatus(result.code), body: result } // WebExecutionError
     },
     // 格 5（④ 新建会话）：host 侧预校验同族（E1 授权对表 + 首发 turn 必携
     // 文本），拒且 upstream 零触达；引擎失败 → 502（上游面，非客户端错形
     // 4xx）——message 透传（诊断面），code=engineSessionCreateFailed。
-    createSession: async (workspaceId, text, forkFromSessionId) => {
+    createSession: async (workspaceId, text, forkFromSessionId, attachments) => {
       if (typeof workspaceId !== 'string' || workspaceId.length === 0 || !options.workspaceAuth.isGranted(workspaceId)) {
         return {
           status: 403,
           body: { code: 'workspaceNotGranted', message: `workspace "${String(workspaceId)}" is not granted for execution`, retryable: false },
         }
       }
-      if (typeof text !== 'string' || text.trim().length === 0) {
+      // W-UPLOAD-1 T2：首发回合同组（turn.submit/createSession 共组——否则
+      // composer 首附件静默丢）。attachments 组 prompt 先于非空校验（空文本
+      // + 附件 = 附件块单独首发，图像首发回合可达；双空仍 invalidPayload）。
+      // 违例 → 400 invalidAttachment 零 upstream 触达。
+      let effectiveText = text
+      if (attachments !== undefined) {
+        const wsDir = options.workspaceAuth.workspaceDir(workspaceId)
+        const composed = composeAttachmentsPrompt({
+          workspaceDir: wsDir ?? '',
+          text: typeof text === 'string' ? text : '',
+          attachments,
+        })
+        if (!composed.ok) {
+          return { status: 400, body: { code: 'invalidAttachment', message: composed.error, retryable: false } }
+        }
+        effectiveText = composed.prompt
+      }
+      if (typeof effectiveText !== 'string' || effectiveText.trim().length === 0) {
         return {
           status: 400,
           body: { code: 'invalidPayload', message: 'text must be a non-empty string (session creation carries the first turn)', retryable: false },
@@ -208,7 +251,7 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
       // （membership 检查并入上方 forkFrom 预验块。）
       try {
         const { sessionId } = await options.upstream.createSession(
-          forkFromSessionId === undefined ? { workspaceId, text } : { workspaceId, text, forkFromSessionId },
+          forkFromSessionId === undefined ? { workspaceId, text: effectiveText } : { workspaceId, text: effectiveText, forkFromSessionId },
         )
         return { status: 200, body: { sessionId } }
       } catch (error) {

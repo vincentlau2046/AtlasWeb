@@ -33,6 +33,11 @@ const TEXT_EXTS: ReadonlySet<string> = new Set([
   'txt', 'md', 'markdown', 'csv', 'json', 'log', 'ts', 'tsx', 'js', 'py', 'sh', 'html', 'css',
 ])
 
+/** 扩展名 → kind 分类（上传白名单第三集；T2 attachmentPrompt 共源复用面）。 */
+export function kindForExt(ext: string): 'image' | 'text' | 'pdf' | undefined {
+  return IMAGE_EXTS.has(ext) ? 'image' : TEXT_EXTS.has(ext) ? 'text' : ext === 'pdf' ? 'pdf' : undefined
+}
+
 function rejectJson(res: ServerResponse, status: number, body: Record<string, string>): void {
   res.writeHead(status, {
     'content-type': 'application/json; charset=utf-8',
@@ -99,7 +104,7 @@ async function uploadInner(
   // ⑤ 415 ext 白名单（词法大小写不敏感——真件名由 fs 权威；workspaceFile
   //    :124 同形词法面）。上传白名单 = 第三集（读面双集互不推导）。
   const ext = name.includes('.') ? (name.split('.').pop() ?? '').toLowerCase() : ''
-  const kind = IMAGE_EXTS.has(ext) ? 'image' : TEXT_EXTS.has(ext) ? 'text' : ext === 'pdf' ? 'pdf' : undefined
+  const kind = kindForExt(ext)
   if (kind === undefined) {
     rejectJson(res, 415, { error: `unsupported media type: .${ext || '(none)'}` })
     return

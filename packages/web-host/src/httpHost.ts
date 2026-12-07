@@ -353,6 +353,9 @@ export function createHttpHost(options: HttpHostOptions): Server {
               rec.workspaceId as string,
               rec.text as string,
               'forkFromSessionId' in rec ? rec.forkFromSessionId : undefined,
+              // W-UPLOAD-1 T2：首发回合同组——attachments 裸值透传（校验/
+              // 组装单点在 routes 层 composeAttachmentsPrompt，违者 400）。
+              rec.attachments,
             )
             sendJson(res, result.status, result.body)
             return
