@@ -335,14 +335,17 @@ export async function main(argv: string[]): Promise<void> {
     })()
   }
   // W-WEB-1 观察① rider（F4 裁定 2026-12-06，文档化即止——0.1.13 判定单
-  // §7 挂账折入；comments-only 零行为变更）。control.json 滞留 ⇔ KILL 先于
-  // 本 handler 关停末步的删除动作（正控 TERM→50ms→KILL 切断优雅路径即复现；
-  // 裸 TERM idle 形 0.3s 优雅退即净，e2e 清理纪律已修形 TERM 先行 ≥1s）。
+  // §7 挂账折入；0.1.14 W-FILE-1 T4 注记放宽 comments-only 零行为变更）。
+  // control.json 滞留 ⇔ 关停删除步未达（真命题；充分条件叙述放宽——KILL
+  // 早达为一因，正控 TERM→50ms→KILL 切断优雅路径即复现；裸 TERM idle 形
+  // 0.3s 优雅退即净，e2e 清理纪律已修形 TERM 先行 ≥1s）。触发形 (c) 候选
+  // 在案（单例观察，SRI v0.1.13 观察账）：优雅 TERM 退出后滞留单例 pid
+  // 自证匹配——候选 = 关停链 error/early-exit 绕过删除步，窄窗不归零。
   // 删除居末步为设计而非缺陷：优雅排水窗正是消费方复用活 host 的窗口
   // （J1 reusedrunningatlaswebhost 直证），首步删 = 造重复实例窗反劣；
-  // 滞留件良性——陈 token 对新实例恒败，消费方 dead-pid fail-open 分支 +
-  // 写面 steal/discard 自愈（J4 已证）。KILL 早达之滞留窄窗不归零，不以
-  // 行为变更换取（(a) shutdown 首步删方案已裁不取）。
+  // 滞留件良性不变——陈 token 对新实例恒败，消费方 dead-pid fail-open 分支
+  // + 写面 steal/discard 自愈（J4 已证）。不以行为变更换取（(a) shutdown
+  // 首步删方案已裁不取）。
   process.on('SIGTERM', () => shutdown('SIGTERM'))
   process.on('SIGINT', () => shutdown('SIGINT'))
 }
