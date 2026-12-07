@@ -557,6 +557,11 @@ test('tabular numerals: meta + code faces use tabular-nums', async ({ page }) =>
     await page.goto(host.redeemUrl)
     await page.goto(`${host.baseUrl}/?session=long-0360`)
     await expect(page.locator('[data-settings-toggle]')).toBeVisible({ timeout: 20_000 })
+    // 判据就绪等待（0.1.16 gate r1 定谳：replay 异步未落 → querySelector null
+    // TypeError 竞态假红；settings-toggle 先于转录到达。断言本体 = 计算样式，
+    // 本等待只收口渲染时序，零语义变更）。
+    await page.locator('.web-code-message-meta').first().waitFor({ state: 'visible', timeout: 20_000 })
+    await page.locator('.web-code-text pre code').first().waitFor({ state: 'attached', timeout: 20_000 })
     const face = await page.evaluate(() => ({
       meta: getComputedStyle(document.querySelector('.web-code-message-meta')!).fontVariantNumeric,
       code: getComputedStyle(document.querySelector('.web-code-text pre code')!).fontVariantNumeric,
