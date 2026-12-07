@@ -4,8 +4,9 @@
  * exec 宿主一条 S11）。
  *
  * S1 置顶持久化 / S2 置顶序（pinnedAt 倒序；同毫秒 tiebreak = unit 腿
- * sessionSidecar.test.ts 已证，UI 序由本腿承载）/ S3 分组（prompt 对话框
- * 两步链）/ S4 单归属 / S5 移出 / S6 删组 / S7 删会话级联三面同清（DOM +
+ * sessionSidecar.test.ts 已证，UI 序由本腿承载）/ S3 分组（行内表单
+ * fill+Enter 两步链——0.1.14 W-FILE-1 T3 改形，prompt 面拆除）/ S4 单归属 /
+ * S5 移出 / S6 删组 / S7 删会话级联三面同清（DOM +
  * 磁盘双证）/ S8 搜索零变 / S9 a11y（aria-pressed/aria-expanded 翻面 +
  * 键盘 Tab/Enter 可达）/ S10 pins/groups sidecar 缺席零回归（零分节扁平
  * DOM；control.json 自 0.1.12 起为控制面常态落盘，不在断言面）/
@@ -78,19 +79,19 @@ async function revealMenuButton(page: import('@playwright/test').Page, sessionId
 }
 
 /**
- * 「新建分组并移入」两步链：data-group-create → window.prompt 题面 accept。
- * accept 须走预挂 page.on handler——prompt 打开即冻结 renderer，click 协议
- * 回执在对话框关闭前不返回；「await click 后再 accept」序 = 互等死锁
- * （run2 八腿「performing click action」挂满 120s 的根因）。
+ * 「新建分组并移入」两步链（0.1.14 W-FILE-1 T3 改形）：data-group-create →
+ * 行内表单（[data-group-create-input] autoFocus 画入）→ fill + Enter 提交，
+ * 表单随提交即撤（onGroupCreateSubmit 先清 creatingGroupId 再走两步链）。
+ * window.prompt 面已拆除——旧 dialog-accept 形（预挂 page.on handler 防
+ * renderer 冻结互等死锁）随之失效，不再需要。
  */
 async function createGroupAndMoveIn(page: import('@playwright/test').Page, sessionId: string, title: string): Promise<void> {
-  const onDialog = (dialog: import('@playwright/test').Dialog): void => { void dialog.accept(title) }
-  page.on('dialog', onDialog)
-  try {
-    await (await revealMenuButton(page, sessionId, '[data-group-create]')).click()
-  } finally {
-    page.off('dialog', onDialog)
-  }
+  await (await revealMenuButton(page, sessionId, '[data-group-create]')).click()
+  const input = page.locator('[data-group-create-input]')
+  await expect(input).toBeVisible()
+  await input.fill(title)
+  await input.press('Enter')
+  await expect(page.locator('[data-group-create-form]')).toHaveCount(0)
 }
 
 test('S1: 置顶持久化——pin → reload → 置顶区在（行同 id）', async ({ page }) => {
@@ -325,6 +326,52 @@ test('S12: pin×group 双现正交——同 id 置顶 + 归组 → 两区各现�
     await expect(page.locator('[data-section="pinned"] [data-session-id="short-0001"]')).toHaveCount(1)
     await expect(page.locator('[data-section="group"] [data-session-id="short-0001"]')).toHaveCount(1)
     await expect(page.locator('[data-section="rest"] [data-session-id="short-0001"]')).toHaveCount(0)
+  } finally {
+    host.close()
+    host.cleanup()
+  }
+})
+
+test('S13: 分组行内表单——Esc 取消 + 焦点还原触发钮 + aria-label（W-FILE-1 T3 钉 9 焦点环）', async ({ page }) => {
+  const host = await launchWithSessions()
+  try {
+    await openApp(page, host.baseUrl, host.redeemUrl)
+    await (await revealMenuButton(page, 'short-0001', '[data-group-create]')).click()
+    const input = page.locator('[data-group-create-input]')
+    await expect(input).toBeVisible()
+    await expect(input).toHaveAttribute('aria-label', 'New group name')
+    await expect(input).toBeFocused() // autoFocus 画入
+    await input.press('Escape')
+    await expect(page.locator('[data-group-create-form]')).toHaveCount(0)
+    // 焦点还原（restoreRef 同族）：关闭后触发钮（+）复焦。
+    await expect(row(page, 'short-0001').locator('[data-group-create]')).toBeFocused()
+    await expect(page.locator('[data-section="group"]')).toHaveCount(0)
+  } finally {
+    host.close()
+    host.cleanup()
+  }
+})
+
+test('S14: 分组行内表单——空值 Enter 关闭零组 + 失焦取消（W-FILE-1 T3 钉 9）', async ({ page }) => {
+  const host = await launchWithSessions()
+  try {
+    await openApp(page, host.baseUrl, host.redeemUrl)
+    await (await revealMenuButton(page, 'short-0001', '[data-group-create]')).click()
+    const input = page.locator('[data-group-create-input]')
+    await expect(input).toBeVisible()
+    // 空值 Enter：trim 空 → 关闭 no-op（零组零提交）。
+    await input.fill('   ')
+    await input.press('Enter')
+    await expect(page.locator('[data-group-create-form]')).toHaveCount(0)
+    await expect(page.locator('[data-section="group"]')).toHaveCount(0)
+    // 失焦取消：重开（他行）→ fill → 点搜索框（输入失焦）→ 表单关闭零组。
+    await (await revealMenuButton(page, 'long-0360', '[data-group-create]')).click()
+    const input2 = page.locator('[data-group-create-input]')
+    await expect(input2).toBeVisible()
+    await input2.fill('弃组')
+    await page.getByLabel('Search sessions').click()
+    await expect(page.locator('[data-group-create-form]')).toHaveCount(0)
+    await expect(page.locator('[data-section="group"]')).toHaveCount(0)
   } finally {
     host.close()
     host.cleanup()
