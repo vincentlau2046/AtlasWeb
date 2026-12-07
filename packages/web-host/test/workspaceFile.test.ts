@@ -33,14 +33,37 @@ beforeAll(() => {
   // 越界件：root 外真件（③ 穿越与 ⑤ symlink 逃逸的落点）。
   writeFileSync(join(ROOT, '..', 'wsfile-fixture-outside.png'), PNG_1X1)
   symlinkSync(join(ROOT, '..', 'wsfile-fixture-outside.png'), join(ROOT, 'escape.png'))
+  // W-FILE-1 R1：文本族 fixture（正腿 .md/.ts/.txt/.html + dotfile 词法腿 + 大小写）。
+  writeFileSync(join(ROOT, 'notes.md'), '# notes\n\nbody line\n')
+  writeFileSync(join(ROOT, 'script.ts'), 'export const x = 1\n')
+  writeFileSync(join(ROOT, 'page.html'), '<html><body>hi</body></html>\n')
+  writeFileSync(join(ROOT, '.gitignore'), 'node_modules/\n')
+  writeFileSync(join(ROOT, '.dockerfile'), 'FROM scratch\n')
+  writeFileSync(join(ROOT, '.env'), 'K=V\n')
+  writeFileSync(join(ROOT, 'pkg.lock'), '[]\n')
+  writeFileSync(join(ROOT, 'upper.MD'), '# upper\n')
+  // W-FILE-1 R1 负样：白名单外 ext（存在件）+ 真无 ext。
+  writeFileSync(join(ROOT, 'blob.bin'), Buffer.from([0, 1, 2, 255]))
+  writeFileSync(join(ROOT, 'blob.exe'), 'MZ')
+  writeFileSync(join(ROOT, 'README'), 'no extension')
   // ⑩ 超帽：稀疏文件 25MiB+1（fstat size 面，零读出）。
   writeFileSync(join(ROOT, 'big.png'), '')
   truncateSync(join(ROOT, 'big.png'), 25 * 1024 * 1024 + 1)
+  // W-FILE-1 R1 围栏负腿继承（文本 ext 隔离面）。
+  writeFileSync(join(ROOT, '..', 'wsfile-fixture-outside.md'), 'outside md')
+  symlinkSync(join(ROOT, '..', 'wsfile-fixture-outside.md'), join(ROOT, 'escape.md'))
+  writeFileSync(join(ROOT, 'dir.md'), 'placeholder')
+  rmSync(join(ROOT, 'dir.md'), { recursive: true, force: true })
+  mkdirSync(join(ROOT, 'dir.md'), { recursive: true })
+  // W-FILE-1 R1 ⑩ 继承：文本 ext 超帽（稀疏件 25MiB+1，fstat size 面）。
+  writeFileSync(join(ROOT, 'big.txt'), '')
+  truncateSync(join(ROOT, 'big.txt'), 25 * 1024 * 1024 + 1)
 })
 
 afterAll(() => {
   rmSync(ROOT, { recursive: true, force: true })
   rmSync(join(ROOT, '..', 'wsfile-fixture-outside.png'), { force: true })
+  rmSync(join(ROOT, '..', 'wsfile-fixture-outside.md'), { force: true })
 })
 
 /** 假 req/res：writeHead 捕获 + Writable 收体（pipe 流式真形）。 */
@@ -119,8 +142,12 @@ describe('W-DLV-1 T2: workspaceFile 13 腿', () => {
     expect((await serve('ws1', 'no-such-chart.png')).status()).toBe(404)
   })
 
-  test('⑨ 415 ext 白名单外（存在件 .txt）', async () => {
-    expect((await serve('ws1', 'notes.txt')).status()).toBe(415)
+  test('⑨ 415 ext 白名单外（存在件 .bin/.exe + 真无 ext README → .(none)）——W-FILE-1 后 .txt 迁入文本族，负样换 .bin', async () => {
+    expect((await serve('ws1', 'blob.bin')).status()).toBe(415)
+    expect((await serve('ws1', 'blob.exe')).status()).toBe(415)
+    const none = await serve('ws1', 'README')
+    expect(none.status()).toBe(415)
+    expect(JSON.parse(none.body().toString('utf8'))).toEqual({ error: 'unsupported media type: .(none)' })
   })
 
   test('⑩ 413 超帽（fstat size 25MiB+1 稀疏件）', async () => {
@@ -156,5 +183,60 @@ describe('W-DLV-1 T2: workspaceFile 13 腿', () => {
     expect(h['x-content-type-options']).toBe('nosniff')
     expect(h['cache-control']).toBe('private, max-age=60')
     expect(Number(h['content-length'])).toBe(PNG_1X1.length)
+  })
+})
+
+describe('W-FILE-1 R1: 文本白名单族（工单 §2 钉 1-4，v1.1 dotfile 词法腿折入）', () => {
+  test('R1-1 .md/.ts/.txt 200：content-type 恒 text/plain; charset=utf-8 + 字节≡ + 四头恒', async () => {
+    for (const [name, body] of [['notes.md', '# notes\n\nbody line\n'], ['script.ts', 'export const x = 1\n'], ['notes.txt', 'not an image']] as const) {
+      const p = await serve('ws1', name)
+      expect(p.status()).toBe(200)
+      expect(p.body().toString('utf8')).toBe(body)
+      const h = p.headers() as Record<string, string>
+      expect(h['content-type']).toBe('text/plain; charset=utf-8')
+      expect(h['x-content-type-options']).toBe('nosniff')
+      expect(h['cache-control']).toBe('private, max-age=60')
+      expect(Number(h['content-length'])).toBe(Buffer.byteLength(body))
+    }
+  })
+
+  test('R1-2 html 以源码文本形态呈现：text/plain 绝非 text/html（nosniff 恒在）', async () => {
+    const p = await serve('ws1', 'page.html')
+    expect(p.status()).toBe(200)
+    const h = p.headers() as Record<string, string>
+    expect(h['content-type']).toBe('text/plain; charset=utf-8')
+    expect(h['content-type'].startsWith('text/html')).toBe(false)
+    expect(h['x-content-type-options']).toBe('nosniff')
+  })
+
+  test('R1-3 dotfile 词法腿：.gitignore/.dockerfile/.env/.lock → split(\'.\').pop() 命中 → 200', async () => {
+    for (const name of ['.gitignore', '.dockerfile', '.env', 'pkg.lock']) {
+      const p = await serve('ws1', name)
+      expect(p.status(), name).toBe(200)
+      expect((p.headers() as Record<string, string>)['content-type'], name).toBe('text/plain; charset=utf-8')
+    }
+  })
+
+  test('R1-4 大小写不敏感：.MD → 200 text/plain（词法 lower 同现形）', async () => {
+    const p = await serve('ws1', 'upper.MD')
+    expect(p.status()).toBe(200)
+    expect((p.headers() as Record<string, string>)['content-type']).toBe('text/plain; charset=utf-8')
+  })
+
+  test('R1-5 围栏负腿全族继承（文本 ext 隔离面）：../ 穿越 403 / symlink 403 / 目录 404 / 超帽 413', async () => {
+    expect((await serve('ws1', '../wsfile-fixture-outside.md')).status()).toBe(403)
+    expect((await serve('ws1', 'escape.md')).status()).toBe(403)
+    expect((await serve('ws1', 'dir.md')).status()).toBe(404)
+    expect((await serve('ws1', 'big.txt')).status()).toBe(413)
+  })
+
+  test('R1-6 HEAD .md 200 零体（四头恒，文本族同面）', async () => {
+    const p = await serve('ws1', 'notes.md', 'HEAD')
+    expect(p.status()).toBe(200)
+    expect(p.body().length).toBe(0)
+    const h = p.headers() as Record<string, string>
+    expect(h['content-type']).toBe('text/plain; charset=utf-8')
+    expect(h['x-content-type-options']).toBe('nosniff')
+    expect(Number(h['content-length'])).toBe(Buffer.byteLength('# notes\n\nbody line\n'))
   })
 })

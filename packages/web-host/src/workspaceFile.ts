@@ -27,6 +27,32 @@ const EXT_CONTENT_TYPES: Readonly<Record<string, string>> = {
   bmp: 'image/bmp',
 }
 
+/**
+ * W-FILE-1 T1：文本白名单族（工单 §2 钉 1-2）——与图片族并列同构，显式列举
+ * fail-closed（未知 ext 恒 415），值恒 `text/plain; charset=utf-8`，绝不
+ * text/html/application/xhtml/任何可执行型（nosniff 已恒在 + text/plain =
+ * 注入类整族灭；html/htm 以源码文本形态呈现 = 设计意图）。svg 维持图片面
+ * （CSP 已有）不迁。25 MiB 帽共享不另设；判据序/围栏/TOCTOU/四头恒零改动。
+ * 词表：覆盖常见码/文/配面（工单 §2 钉 1 v1 集——漏项 = 后续波加行）；
+ * dotfile 词法面 = split('.').pop()（`.gitignore`/`.dockerfile`/`.lock` 等
+ * 点分形天然命中；真无 ext（README/Dockerfile 形）恒 415 '.(none)'）。
+ */
+const TEXT_PLAIN = 'text/plain; charset=utf-8'
+const EXT_TEXT: ReadonlySet<string> = new Set([
+  // 文/数据/配
+  'txt', 'md', 'markdown', 'json', 'jsonc', 'csv', 'tsv', 'log', 'xml', 'yml', 'yaml', 'toml',
+  'ini', 'cfg', 'conf', 'env', 'properties',
+  // web
+  'ts', 'tsx', 'js', 'jsx', 'mjs', 'cjs', 'css', 'scss', 'less', 'html', 'htm',
+  // 脚本
+  'py', 'rb', 'php', 'pl', 'sh', 'bash', 'zsh', 'fish', 'ps1', 'bat', 'cmd', 'sql',
+  // 系统/编译
+  'rs', 'go', 'java', 'kt', 'kts', 'swift', 'c', 'h', 'cpp', 'hpp', 'cc', 'hh', 'cs',
+  'm', 'mm', 'vue', 'svelte', 'dart', 'lua', 'r', 'jl', 'scala', 'ex', 'exs', 'erl', 'clj',
+  // 构建/工具（点分形入列：.dockerfile/.gitignore/.editorconfig/.makefile/.lock）
+  'gradle', 'cmake', 'mk', 'gitignore', 'editorconfig', 'dockerfile', 'makefile', 'lock',
+])
+
 /** 尺寸帽（§2 钉 25 MiB）。 */
 const MAX_BYTES = 25 * 1024 * 1024
 
@@ -93,9 +119,10 @@ function serveInner(
     return
   }
   // ⑨ 415 ext 白名单（大小写不敏感——URL 路径件名语义同 fs 大小写敏感
-  // 面分离：白名单按 ext 词法判，真件名由 fs 权威）。
+  // 面分离：白名单按 ext 词法判，真件名由 fs 权威）。W-FILE-1 T1：图片族
+  // 真型 + 文本族恒 text/plain 双面，并集外恒 415。
   const ext = rawPath.includes('.') ? (rawPath.split('.').pop() ?? '').toLowerCase() : ''
-  const contentType = EXT_CONTENT_TYPES[ext]
+  const contentType = EXT_CONTENT_TYPES[ext] ?? (EXT_TEXT.has(ext) ? TEXT_PLAIN : undefined)
   if (contentType === undefined) {
     rejectJson(res, 415, { error: `unsupported media type: .${ext || '(none)'}` })
     return
