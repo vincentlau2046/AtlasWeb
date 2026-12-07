@@ -25,6 +25,10 @@ export interface NavigationColumnViewProps {
   onSetGroup?(sessionId: string, groupId: string | null): void
   /** 子菜单「新建分组并移入」流（题面归装配）。 */
   onCreateGroup?(sessionId: string): void
+  /** W-FILE-1 T3：行内「新建分组」输入态（非 null = 该行渲染输入表单；交互态归装配面，setRenamingId 受控先例同族）。 */
+  creatingGroupId?: string | null
+  onGroupCreateSubmit?(sessionId: string, title: string): void
+  onGroupCreateCancel?(): void
   /** 组头重命名（行内表单提交后带新题——renameSession 先例）。 */
   onRenameGroup?(groupId: string, title: string): void
   /** 组头删除（成员回落 rest 区）。 */
@@ -72,6 +76,16 @@ export function NavigationColumnView(props: NavigationColumnViewProps) {
   const [collapsedGroups, setCollapsedGroups] = useState<ReadonlySet<string>>(() => new Set<string>())
   // W-SIDE-1 T4：组头行内重命名（renameSession 行内表单先例——视图本地态）。
   const [renamingGroup, setRenamingGroup] = useState<string | null>(null)
+  // W-FILE-1 T3：「新建分组」行内输入焦点环——开态捕获触发钮（+ 钮 click
+  // 同步捕获，先于 input autoFocus），关闭（提交/Esc/失焦/空 no-op）还原
+  // 触发钮 focus（ImageLightbox restoreRef 同族，v1.1 审计建议 2）。
+  const groupCreateRestoreRef = useRef<HTMLButtonElement | null>(null)
+  const prevCreatingGroupRef = useRef<string | null>(null)
+  useEffect(() => {
+    const wasOpen = prevCreatingGroupRef.current !== null
+    prevCreatingGroupRef.current = props.creatingGroupId ?? null
+    if (props.creatingGroupId == null && wasOpen) groupCreateRestoreRef.current?.focus()
+  }, [props.creatingGroupId])
   const toggleGroup = (groupId: string): void => {
     setCollapsedGroups(current => {
       const next = new Set(current)
@@ -183,7 +197,12 @@ export function NavigationColumnView(props: NavigationColumnViewProps) {
               className='web-code-group-choice'
               data-group-create
               aria-label='New group and move in'
-              onClick={() => { props.onCreateGroup?.(session.id) }}
+              onClick={event => {
+                // W-FILE-1 T3：触发钮同步入焦点环还原槽（activeElement 在
+                // input autoFocus 挂载前捕获——effect 时点已晚）。
+                groupCreateRestoreRef.current = event.currentTarget
+                props.onCreateGroup?.(session.id)
+              }}
             >
               +
             </button>
@@ -210,6 +229,35 @@ export function NavigationColumnView(props: NavigationColumnViewProps) {
           />
           <button type='submit' className='web-code-session-action' data-rename-submit aria-label='Save title'>✓</button>
           <button type='button' className='web-code-session-action' data-rename-cancel aria-label='Cancel rename' onClick={() => { props.onRenameCancel?.() }}>✕</button>
+        </form>
+      )}
+      {/* W-FILE-1 T3：「新建分组并移入」行内输入（window.prompt 拆除形——
+          rename 行内编辑同族；Enter 提交 trim 空 no-op 关闭 / Esc 或失焦取消；
+          焦点还原归上方焦点环 effect）。单输入无钮面：失焦取消与提交钮点击
+          互斥竞态天然消形。 */}
+      {props.creatingGroupId === session.id && (
+        <form
+          className='web-code-rename-form'
+          data-group-create-form
+          onSubmit={event => {
+            event.preventDefault()
+            const value = new FormData(event.currentTarget).get('title')
+            if (typeof value === 'string' && value.trim().length > 0) props.onGroupCreateSubmit?.(session.id, value.trim())
+            else props.onGroupCreateCancel?.()
+          }}
+        >
+          <input
+            name='title'
+            className='web-code-rename-input'
+            data-group-create-input
+            aria-label='New group name'
+            autoFocus
+            onBlur={() => { props.onGroupCreateCancel?.() }}
+            onKeyDown={event => {
+              if (event.nativeEvent.isComposing) { event.preventDefault(); return }
+              if (event.key === 'Escape') { event.preventDefault(); props.onGroupCreateCancel?.() }
+            }}
+          />
         </form>
       )}
     </div>

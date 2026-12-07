@@ -327,6 +327,9 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
     // 先清态再派发：错误吞进 .catch（sidecar 失败面 = 列表原样，零 toast 面）。
     const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null)
     const [renamingId, setRenamingId] = useState<string | null>(null)
+    // W-FILE-1 T3：「新建分组并移入」行内输入态（window.prompt 拆除——词表
+    // row 7 自毁兑现；交互态归装配面，setRenamingId 受控先例同族）。
+    const [creatingGroupFor, setCreatingGroupFor] = useState<string | null>(null)
     // W-USE-2 T4（S6 三修形）：侧栏列 = flex column（布局钉）——header 行
     // （设置钮内联，修形②：原壳 overlay 浮钮遮内容）/ 滚动主体（导航列）/
     // NewSessionPanel 常驻底（输入区全程在视口内，status strip 之上——
@@ -389,19 +392,18 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
           onTogglePin={(sessionId, pinned) => { void controller.setPinned(sessionId, pinned).catch(() => {}) }}
           groupChoices={sidebar.groups.map(group => ({ groupId: group.groupId, title: group.title }))}
           onSetGroup={(sessionId, groupId) => { void controller.setSessionGroup(sessionId, groupId).catch(() => {}) }}
-          onCreateGroup={sessionId => {
-            // 「新建分组并移入」两步链：题面 = window.prompt（浏览器面；SSR
-            // typeof 守卫零效；pw S3 对话框路径在案）。取消/空题 = no-op。
-            if (typeof window === 'undefined') return
-            const title = window.prompt('New group name')
-            if (title === null) return
-            const trimmed = title.trim()
-            if (trimmed.length === 0) return
+          onCreateGroup={sessionId => { setCreatingGroupFor(sessionId) }}
+          creatingGroupId={creatingGroupFor}
+          onGroupCreateSubmit={(sessionId, title) => {
+            // W-FILE-1 T3：原两步链不变（createGroup → setSessionGroup）；
+            // 错误吞 .catch 家规（sidecar 失败面 = 列表原样，零 toast 面）。
+            setCreatingGroupFor(null)
             void (async () => {
-              const { groupId } = await controller.createGroup(trimmed)
+              const { groupId } = await controller.createGroup(title)
               await controller.setSessionGroup(sessionId, groupId)
             })().catch(() => {})
           }}
+          onGroupCreateCancel={() => { setCreatingGroupFor(null) }}
           onRenameGroup={(groupId, title) => { void controller.renameGroup(groupId, title).catch(() => {}) }}
           onDeleteGroup={groupId => { void controller.deleteGroup(groupId).catch(() => {}) }}
         />
