@@ -103,17 +103,20 @@ function vocabularyImageUrl(url: string): string | undefined {
 
 /**
  * The displayable source for one image destination: absolute HTTP(S) as
- * authored, otherwise the context's local-path vocabulary when it vouches for
- * the destination. Either miss leaves the authored fallback (alt text) to the
- * caller.
+ * authored (when the pass allows remote images), otherwise the context's
+ * local-path vocabulary when it vouches for the destination. Either miss
+ * leaves the authored fallback (alt text) to the caller.
  * @param url - The authored markdown destination.
  * @param pathImages - Rewriting vocabulary, when the render pass has one.
  * @param load - The mounted image's load number for rewritten URLs.
+ * @param remoteImages - Whether the pass renders remote HTTP(S) images.
  * @returns The displayable image URL, or undefined.
  */
-function imageSource(url: string, pathImages: MarkdownPathImages | undefined, load: number): string | undefined {
-  const remote = remoteImageUrl(sanitizeUrl(normalizeUri(url)))
-  if (remote !== undefined) return remote
+function imageSource(url: string, pathImages: MarkdownPathImages | undefined, load: number, remoteImages: boolean): string | undefined {
+  if (remoteImages) {
+    const remote = remoteImageUrl(sanitizeUrl(normalizeUri(url)))
+    if (remote !== undefined) return remote
+  }
   const rewritten = pathImages?.resolve(url)
   const allowed = rewritten === undefined ? undefined : vocabularyImageUrl(rewritten)
   return allowed === undefined ? undefined : freshImageUrl(allowed, load)
@@ -236,6 +239,12 @@ export interface MarkdownRenderContext {
   readonly pathImages: MarkdownPathImages | undefined
   /** Raw HTML renders nothing instead of literal text. */
   readonly omitHtml: boolean
+  /**
+   * Absolute HTTP(S) images render as `<img>`; `false` leaves the authored
+   * alt text instead (static-export pass — the output must not fetch remote
+   * subresources). Absent = `true` (live semantics unchanged).
+   */
+  readonly remoteImages?: boolean
   /** Inside an anchor's children: interactive mentions must not nest there. */
   readonly inLink?: boolean
   /** Reference targets visible to this pass. */
@@ -685,21 +694,23 @@ function inlineCodeHttpUrl(value: string): string | undefined {
 
 function renderImage(url: string, alt: string, key: Key, context: MarkdownRenderContext): ReactNode {
   return <MarkdownImage key={`${key}:${url}`} destination={url} alt={alt}
-    pathImages={context.pathImages} streaming={context.streaming} inLink={context.inLink === true} />
+    pathImages={context.pathImages} streaming={context.streaming} inLink={context.inLink === true}
+    remoteImages={context.remoteImages !== false} />
 }
 
-function MarkdownImage({ destination, alt, pathImages, streaming, inLink }: {
+function MarkdownImage({ destination, alt, pathImages, streaming, inLink, remoteImages }: {
   destination: string
   alt: string
   pathImages: MarkdownPathImages | undefined
   streaming: boolean
   inLink: boolean
+  remoteImages: boolean
 }): ReactNode {
   const { fileImages } = useMarkdownDelegate()
   const [load] = useState(nextImageLoad)
   const file = streaming ? undefined : parseFileLink(destination)
   const resolved = file === undefined ? undefined : fileImages?.resolve(file.path)
-  const src = resolved === undefined ? imageSource(destination, pathImages, load) : freshImageUrl(resolved, load)
+  const src = resolved === undefined ? imageSource(destination, pathImages, load, remoteImages) : freshImageUrl(resolved, load)
   if (src === undefined) return <span className={css.imageAlt}>{alt}</span>
   return <LoadedMarkdownImage key={src} src={src} alt={alt} destination={destination} preview={inLink ? undefined : fileImages} />
 }

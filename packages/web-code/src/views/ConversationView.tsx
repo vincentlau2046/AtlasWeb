@@ -60,6 +60,12 @@ export interface ConversationViewProps {
    * 面补齐禁用判据（在途 = running ∥ queued）。
    */
   turnInFlight?: boolean
+  /**
+   * W-SHARE-1（F4 回票 §5-8）：markdown 远端图渲染开关，转发 MarkdownText
+   * `remoteImages`。缺省 true（live 语义零变）；静态导出传 false——导出件
+   * 不得拉取远端子资源，图剥到 alt 文本兜底。
+   */
+  remoteImages?: boolean
 }
 
 /**
@@ -175,7 +181,7 @@ function EditButton({ text, onEditPrefill }: { text: string; onEditPrefill: (tex
 }
 
 /** Meta + body content of one message row. */
-function MessageBody({ message, regenerate, edit }: { message: MessageVM; regenerate?: RegenerateAffordance; edit?: EditAffordance }) {
+function MessageBody({ message, regenerate, edit, remoteImages }: { message: MessageVM; regenerate?: RegenerateAffordance; edit?: EditAffordance; remoteImages?: boolean }) {
   const copyText = messagePlainText(message)
   return (
     <>
@@ -183,7 +189,7 @@ function MessageBody({ message, regenerate, edit }: { message: MessageVM; regene
         {message.createdAt !== null && <span>{message.createdAt.slice(0, 19).replace('T', ' ')}</span>}
       </div>
       <div className='web-code-message-body'>
-        {message.blocks.map((block, index) => <BlockRow key={index} block={block} />)}
+        {message.blocks.map((block, index) => <BlockRow key={index} block={block} remoteImages={remoteImages} />)}
       </div>
       {/* W-USE-3 T3（S3）/T4（S4）：重新生成/编辑钮（仅最后一条 user 消息行
           获此 props）。W-USE-2 T3（S4）：hover/focus-visible 显隐归 CSS；
@@ -196,7 +202,7 @@ function MessageBody({ message, regenerate, edit }: { message: MessageVM; regene
 }
 
 /** One message row (plain-list path). */
-function MessageRow({ message, searchTarget = false, regenerate, edit }: { message: MessageVM; searchTarget?: boolean; regenerate?: RegenerateAffordance; edit?: EditAffordance }) {
+function MessageRow({ message, searchTarget = false, regenerate, edit, remoteImages }: { message: MessageVM; searchTarget?: boolean; regenerate?: RegenerateAffordance; edit?: EditAffordance; remoteImages?: boolean }) {
   return (
     <div
       className='web-code-message'
@@ -204,7 +210,7 @@ function MessageRow({ message, searchTarget = false, regenerate, edit }: { messa
       data-role={message.role}
       data-search-target={searchTarget || undefined}
     >
-      <MessageBody message={message} regenerate={regenerate} edit={edit} />
+      <MessageBody message={message} regenerate={regenerate} edit={edit} remoteImages={remoteImages} />
     </div>
   )
 }
@@ -235,8 +241,8 @@ export function ThinkingPanel({ text, defaultOpen = false }: { text: string; def
 }
 
 /** One block row inside a message. */
-function BlockRow({ block }: { block: BlockVM }) {
-  if (block.kind === 'text') return <div className='web-code-text'><MarkdownText text={block.text} labels={MARKDOWN_LABELS} /></div>
+function BlockRow({ block, remoteImages }: { block: BlockVM; remoteImages?: boolean }) {
+  if (block.kind === 'text') return <div className='web-code-text'><MarkdownText text={block.text} labels={MARKDOWN_LABELS} remoteImages={remoteImages} /></div>
   if (block.kind === 'activity') {
     return (
       <div className='web-code-activity' data-activity>
@@ -511,7 +517,7 @@ export function ConversationView(props: ConversationViewProps) {
                   data-search-target={message.id === props.targetMessageId || undefined}
                   style={{ position: 'absolute', top: 0, left: 0, width: '100%', transform: `translateY(${item.start}px)` }}
                 >
-                  <MessageBody message={message} regenerate={regenerateFor(message)} edit={editFor(message)} />
+                  <MessageBody message={message} regenerate={regenerateFor(message)} edit={editFor(message)} remoteImages={props.remoteImages} />
                 </div>
               )
             })}
@@ -519,7 +525,7 @@ export function ConversationView(props: ConversationViewProps) {
         )}
         {total > 0 && !virtualized && (
           conversation.messages.slice(range.start, range.end).map(message => (
-            <MessageRow key={message.id} message={message} searchTarget={message.id === props.targetMessageId} regenerate={regenerateFor(message)} edit={editFor(message)} />
+            <MessageRow key={message.id} message={message} searchTarget={message.id === props.targetMessageId} regenerate={regenerateFor(message)} edit={editFor(message)} remoteImages={props.remoteImages} />
           ))
         )}
         {/* W-USE-2 T1（S1）：in-flight assistant 行——展示加速缓冲 + 光标。

@@ -34,6 +34,7 @@ function renderSettled(
   fileMentions: MarkdownFileMentions | undefined,
   pathImages: MarkdownPathImages | undefined,
   omitHtml: boolean,
+  remoteImages: boolean,
 ): ReactNode[] {
   const root = parseGfmWithMath(text)
   const targets = createReferenceTargets()
@@ -44,6 +45,7 @@ function renderSettled(
     fileMentions,
     pathImages,
     omitHtml,
+    remoteImages,
     targets,
     footnoteOrder: [],
     footnoteCounts: new Map(),
@@ -80,8 +82,9 @@ class StreamingRenderer {
   /**
    * @param labels - Localized Markdown chrome baked into cached elements; the owner replaces the renderer when it changes.
    * @param omitHtml - Whether raw HTML renders nothing; the owner replaces the renderer when it changes.
+   * @param remoteImages - Whether absolute HTTP(S) images render as `<img>`; the owner replaces the renderer when it changes.
    */
-  constructor(private readonly labels: MarkdownLabels, readonly omitHtml: boolean) {}
+  constructor(private readonly labels: MarkdownLabels, readonly omitHtml: boolean, readonly remoteImages: boolean) {}
 
   /**
    * Render the current accumulated text. Idempotent per text value, so React
@@ -117,6 +120,7 @@ class StreamingRenderer {
         fileMentions: undefined,
         pathImages: undefined,
         omitHtml: this.omitHtml,
+        remoteImages: this.remoteImages,
         targets: frameTargets,
         footnoteOrder: this.frozenFootnoteOrder,
         footnoteCounts: this.frozenFootnoteCounts,
@@ -137,6 +141,7 @@ class StreamingRenderer {
       fileMentions: undefined,
       pathImages: undefined,
       omitHtml: this.omitHtml,
+      remoteImages: this.remoteImages,
       targets: frameTargets,
       footnoteOrder: [...this.frozenFootnoteOrder],
       footnoteCounts: new Map(this.frozenFootnoteCounts),
@@ -181,13 +186,16 @@ class StreamingRenderer {
  * (ranges open at their first line, columns are ignored, and invalid locations
  * open only the file; see the README for URL/path classification).
  * Copying a selection inside the document writes selected formulas as
- * `$…$` / `$$…$$` TeX source.
+ * `$…$` / `$$…$$` TeX source. `remoteImages` (default `true`) turns absolute
+ * HTTP(S) images off for contexts whose output leaves the app — a static
+ * export must not fetch remote subresources — leaving the authored alt text
+ * in place; live rendering keeps the default and renders them directly.
  * @returns A GFM document with TeX math rendered through KaTeX; raw HTML never
  * renders as markup, and unsafe protocols are disabled. Local links without an opener remain text;
- * absolute HTTP(S) images render directly.
+ * absolute HTTP(S) images render directly (unless `remoteImages` is false).
  */
 export const MarkdownText = memo(function MarkdownText({
-  text, streaming = false, labels, fileMentions, pathImages, variant = 'body', omitHtml = false, textInteractionSource = false,
+  text, streaming = false, labels, fileMentions, pathImages, variant = 'body', omitHtml = false, textInteractionSource = false, remoteImages = true,
 }: {
   text: string
   streaming?: boolean
@@ -197,20 +205,22 @@ export const MarkdownText = memo(function MarkdownText({
   variant?: 'body' | 'compact'
   omitHtml?: boolean
   textInteractionSource?: boolean
+  remoteImages?: boolean
 }) {
   const streamRef = useRef<StreamingRenderer | null>(null)
   const streamLabelsRef = useRef<MarkdownLabels>(labels)
   const children = useMemo(() => {
     if (!streaming) {
       streamRef.current = null
-      return renderSettled(text, labels, fileMentions, pathImages, omitHtml)
+      return renderSettled(text, labels, fileMentions, pathImages, omitHtml, remoteImages)
     }
-    if (streamRef.current === null || streamLabelsRef.current !== labels || streamRef.current.omitHtml !== omitHtml) {
-      streamRef.current = new StreamingRenderer(labels, omitHtml)
+    if (streamRef.current === null || streamLabelsRef.current !== labels || streamRef.current.omitHtml !== omitHtml
+      || streamRef.current.remoteImages !== remoteImages) {
+      streamRef.current = new StreamingRenderer(labels, omitHtml, remoteImages)
       streamLabelsRef.current = labels
     }
     return streamRef.current.render(text)
-  }, [text, streaming, labels, fileMentions, pathImages, omitHtml])
+  }, [text, streaming, labels, fileMentions, pathImages, omitHtml, remoteImages])
   return <div className={clsx(css.markdown, variant === 'compact' && css.compact)}
     data-text-interaction-source={textInteractionSource ? '' : undefined}
     data-markdown-variant={variant === 'compact' ? variant : undefined}

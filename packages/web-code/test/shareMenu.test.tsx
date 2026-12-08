@@ -67,4 +67,17 @@ describe('W-SHARE-1 T3: header share 入口（SSR 形）', () => {
     const html = renderHeader(liveModel())
     expect(html).not.toMatch(/data-share-toggle[^>]*disabled/)
   })
+
+  // F4 回票阻发范围 ②（§5-3）：paging 失败残账（controller error spread 保留
+  // 旧 paging.complete=false）→ 部分历史禁分享；负控 complete=true 不禁用。
+  test('F4 §5-3: error 状态 + paging.complete=false 残留 → disabled + 部分内容 title', () => {
+    const html = renderHeader({ ...liveModel(), status: 'error', paging: { loaded: 2, complete: false } })
+    expect(html).toMatch(/data-share-toggle[^>]*disabled/)
+    expect(html).toContain('历史载入完成后才能分享（当前为部分内容）')
+  })
+
+  test('F4 §5-3 负控: live + paging.complete=true → 不禁用（全量史可用面）', () => {
+    const html = renderHeader({ ...liveModel(), status: 'live', paging: { loaded: 360, complete: true } })
+    expect(html).not.toMatch(/data-share-toggle[^>]*disabled/)
+  })
 })

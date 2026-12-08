@@ -111,3 +111,56 @@ describe('W-SHARE-1 T1 renderSessionSnapshotHtml', () => {
     expect(html).toContain('data-conversation')
   })
 })
+
+// F4 回票阻发范围 ③（§5-8）：模板拼串面的 sessionId 显式转义 + 文件名白名单
+// slug + 严格 CSP meta + markdown 远端图剥离（alt 兜底）。负控：普通标点/
+// 非 ASCII 原样渲染（转义只动标记显著字符，不伤显示语义）。
+describe('F4 回票 §5-8: 模板逃逸 + 文件名卫生 + 严格 CSP + 远端图剥离', () => {
+  test('metachar sessionId → title/h1 显式转义，零 raw 标记注入', () => {
+    const model = seededConversation()
+    model.sessionId = 'sid<>&"\''
+    const html = renderSessionSnapshotHtml(model)
+    expect(html).toContain('<title>AtlasWeb 导出 · sid&lt;&gt;&amp;&quot;&#39; · ')
+    expect(html).toContain('<h1 class="web-code-export-title">AtlasWeb 导出 · sid&lt;&gt;&amp;&quot;&#39; · ')
+    expect(html).not.toContain('sid<>')
+    expect(html.toLowerCase()).not.toContain('<script')
+  })
+
+  test('负控：普通标点/非 ASCII sessionId 原样渲染（转义只动标记显著字符）', () => {
+    const model = seededConversation()
+    model.sessionId = 'sess·会话0' // 8 字符（sessionId8 面板）
+    const html = renderSessionSnapshotHtml(model)
+    expect(html).toContain('<title>AtlasWeb 导出 · sess·会话0 · ')
+    expect(html).toContain('AtlasWeb 导出 · sess·会话0 · ')
+    expect(html).not.toContain('&amp;#')
+  })
+
+  test('文件名卫生：metachar / 路径分隔 / 非 ASCII → 白名单 slug 形', () => {
+    const traversal = seededConversation()
+    traversal.sessionId = '../../etc'
+    const name = snapshotFileName(traversal)
+    expect(name).toMatch(/^atlasweb-[A-Za-z0-9._-]+-\d{8}\.html$/)
+    expect(name).not.toContain('/')
+    const metachar = seededConversation()
+    metachar.sessionId = 'sid<>&"\''
+    expect(snapshotFileName(metachar)).toMatch(/^atlasweb-[A-Za-z0-9._-]+-\d{8}\.html$/)
+    const nonAscii = seededConversation()
+    nonAscii.sessionId = 'sess·会话01'
+    expect(snapshotFileName(nonAscii)).toMatch(/^atlasweb-[A-Za-z0-9._-]+-\d{8}\.html$/)
+  })
+
+  test('严格 CSP meta 在位：default-src none + 内联样式白名单', () => {
+    const html = renderSessionSnapshotHtml(seededConversation())
+    expect(html).toContain('<meta http-equiv="Content-Security-Policy"')
+    expect(html).toContain("content=\"default-src 'none'; style-src 'unsafe-inline'\"")
+  })
+
+  test('markdown 远端图 → 零 <img> 零远端域，alt 文本兜底在场', () => {
+    const model = seededConversation()
+    model.messages[0]!.blocks = [{ kind: 'text', text: '看图：![演示猫](https://example.invalid/cat.png)' }]
+    const html = renderSessionSnapshotHtml(model)
+    expect(html).not.toContain('<img')
+    expect(html).not.toContain('example.invalid')
+    expect(html).toContain('演示猫')
+  })
+})

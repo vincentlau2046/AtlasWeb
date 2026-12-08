@@ -50,6 +50,31 @@ function dateStamps(now: Date): { iso: string; compact: string } {
 }
 
 /**
+ * F4 回票 §5-8：模板拼串面（<title>/<h1>）的模型导出值显式 HTML 转义——
+ * 正文走 React 静态渲染（自动转义），此处是仅有的手拼插值点。& 先行，
+ * 其余各一次；普通标点/非 ASCII 原样通过（转义只动标记显著字符）。
+ */
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
+
+/**
+ * F4 回票 §5-8：文件名白名单 slug——sessionId 前 8 位中
+ * `[^A-Za-z0-9._-]`（路径分隔、标记字符、非 ASCII）逐字折算 '_'，前导
+ * 点收口（隐藏文件/相对路径形），空结果兜底 'untitled'。文件名恒嵌
+ * `atlasweb-` 前缀 + `-<date>.html` 后缀，无分隔符即无遍历面。
+ */
+function safeFileSlug(raw: string): string {
+  const slug = raw.replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^\.+/, '')
+  return slug.length > 0 ? slug : 'untitled'
+}
+
+/**
  * Collect CSS text for the snapshot <style> block. 缺省源 = document
  * .styleSheets（浏览器在役面）；注入源 = ArrayLike<SnapshotSheet>（bun 无
  * DOM 测试形，审计建议 3）。逐 sheet try/catch：跨源 sheet cssRules 访问
@@ -103,13 +128,14 @@ function stripThinkingBlocks(conversation: ConversationModel): ConversationModel
 }
 
 /**
- * 导出文件名：`atlasweb-<sessionId 前 8 位>-<YYYYMMDD>.html`；sessionId
- * null/空 → `atlasweb-untitled-<YYYYMMDD>.html`（§5-6：不用会话标题——
- * 标题源在 host titles sidecar，不在 client model）。
+ * 导出文件名：`atlasweb-<sessionId 前 8 位白名单 slug>-<YYYYMMDD>.html`
+ * （F4 §5-8 卫生面）；sessionId null/空 → `atlasweb-untitled-
+ * <YYYYMMDD>.html`（§5-6：不用会话标题——标题源在 host titles sidecar，
+ * 不在 client model）。
  */
 export function snapshotFileName(conversation: ConversationModel, now: Date = new Date()): string {
   const id = conversation.sessionId !== null && conversation.sessionId.length > 0
-    ? conversation.sessionId.slice(0, 8)
+    ? safeFileSlug(conversation.sessionId.slice(0, 8))
     : 'untitled'
   return `atlasweb-${id}-${dateStamps(now).compact}.html`
 }
@@ -123,13 +149,18 @@ export function snapshotFileName(conversation: ConversationModel, now: Date = ne
 export function renderSessionSnapshotHtml(conversation: ConversationModel): string {
   const stripped = stripThinkingBlocks(conversation)
   const body = renderToStaticMarkup(
-    <ConversationView conversation={stripped} visibleRange={{ start: 0, end: stripped.messages.length }} />,
+    // F4 §5-8：导出渲染 remoteImages=false——markdown 远端图不进静态件
+    // （<img src=https://…> = 开件即远端拉取面），剥到 alt 文本兜底
+    // （MarkdownImage 既有 fallback 通路）；live 渲染零涉（缺省 prop）。
+    <ConversationView conversation={stripped} visibleRange={{ start: 0, end: stripped.messages.length }} remoteImages={false} />,
   )
   const { iso } = dateStamps(new Date())
   const id = conversation.sessionId !== null && conversation.sessionId.length > 0
     ? conversation.sessionId.slice(0, 8)
     : 'untitled'
-  const title = `AtlasWeb 导出 · ${id} · ${iso}`
+  // 模板拼串插值点显式转义（F4 §5-8；slice ≠ 转义）——正文 React 静态渲染
+  // 自动转义，此处是仅有的手拼面。
+  const title = `AtlasWeb 导出 · ${escapeHtml(id)} · ${iso}`
   const styles = [collectStyles(), SNAPSHOT_SUPPLEMENTARY_CSS].filter(part => part.length > 0).join('\n')
   return [
     '<!doctype html>',
@@ -137,6 +168,9 @@ export function renderSessionSnapshotHtml(conversation: ConversationModel): stri
     '<head>',
     '<meta charset="utf-8">',
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
+    // F4 §5-8：严格 CSP——静态件零脚本零远端子资源（default-src 'none'），
+    // 内联 <style> 白名单开（快照样式面）；导航链接（a href）非子资源加载不涉。
+    '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'">',
     `<title>${title}</title>`,
     `<style>\n${styles}\n</style>`,
     '</head>',
