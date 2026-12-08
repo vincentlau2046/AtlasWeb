@@ -17,8 +17,8 @@
 //   新件，终组件 symlink 由 'wx' O_EXCL 天然拒 = EEXIST 入碰撞环，永不
 //   写穿〔audit 注记 1 TOCTOU 硬化〕）→ 落盘 `<stem>-<n>.<ext>` 递增环。
 // - 200 体 = {path: 'uploads/<name>', name, size, kind: 'image'|'text'|'pdf'}。
-// - 上传件 mode 0644（非凭据内容件——0600 先例系 token/sidecar 凭据面；
-//   引擎同 uid 读，工作内容件随 workspace 常规权限面）。
+// - 上传件 mode 0600 + uploads 目录 0700（T1.1 复核收紧定谳——同 uid 引擎读
+//   零影响；0.1.16 SRI 记 Atlasweb-F4 头注陈旧 nit 修正）。
 import { closeSync, constants, lstatSync, mkdirSync, openSync, realpathSync, statSync, writeSync, type Stats } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { basename, join, sep } from 'node:path'
