@@ -3,6 +3,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { wrongControlToken } from './controlTokenMutation.ts'
 
 // W-WEB-1 AW-T1 T2 接线面（工单 v1.2 @efeb238 §1/§2，子进程真形——reapRider
 // spawn 先例）：launchCli 启动即写 control.json（每 scope 一份同 token），
@@ -132,7 +133,7 @@ describe('launchCli control 接线（W-WEB-1 AW-T1 T2）', () => {
       // ④ 反面：错值 mint → 401（同形三义合一）。
       const bad = await fetch(`${base}/auth/launch-token`, {
         method: 'POST',
-        headers: { ...headers, 'x-atlasweb-control': stored.controlToken.slice(0, -1) + 'A' },
+        headers: { ...headers, 'x-atlasweb-control': wrongControlToken(stored.controlToken) },
       })
       expect(bad.status).toBe(401)
     } finally {
@@ -154,6 +155,30 @@ describe('launchCli control 接线（W-WEB-1 AW-T1 T2）', () => {
     } finally {
       await ctx?.stop()
       rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
+
+// W-MAINT-2 T2：负腿错值构造全域性契约（no-op 边界收口——既账 flake 本相）。
+// 32B → base64url = 43 字符，末位仅编码 4 bit（值域 0-15 = 'A'-'P'）：
+// 既有 `t.slice(0,-1)+'A'` 形在 t 末位='A' 时 ≡ t（no-op），负腿自呈正值，
+// 宿主 fail-closed 正确回 200 → 断言爆（P ≈ 1/16 随机命中）。契约：
+// wrongControlToken 恒 ≠ 原值 ∧ 恒等长（宿主 timingSafeEqual 等长比较臂
+// 覆盖不变），末位全合法域 + 首位边界双覆盖。
+describe('W-MAINT-2 T2：负腿错值构造全域性（no-op 边界收口）', () => {
+  test('wrongControlToken 恒 ≠ 原值 ∧ 等长——末位全合法域 A-P + 首位边界', async () => {
+    const { wrongControlToken: check } = await import('./controlTokenMutation.ts')
+    // 末位 'A'-'P' = 43 字符 base64url 末位全合法值域（4bit 残段）。
+    for (const last of 'ABCDEFGHIJKLMNOP') {
+      const t = 'z'.repeat(42) + last
+      expect(check(t), `末位 ${last}: 错值不得 ≡ 原值`).not.toBe(t)
+      expect(check(t)).toHaveLength(43)
+    }
+    // 首位边界（含 base64url 特殊符 - _ 与 B 换 C 臂）。
+    for (const first of 'AB09-_z') {
+      const t = first + 'y'.repeat(42)
+      expect(check(t), `首位 ${first}: 错值不得 ≡ 原值`).not.toBe(t)
+      expect(check(t)).toHaveLength(43)
     }
   })
 })
