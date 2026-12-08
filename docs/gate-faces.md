@@ -44,3 +44,15 @@
 - 仓内**无判定单模板文件**（实测）——判定单沿波内先例形
   （docs/2026-12-06-wwb1-0.1.12-gate-report.md）。
 - 「27/27」字面仅存 docs/sri/v0.1.13.md、v0.1.17.md（历史不改 ✓）与工单链。
+
+## 5. 零产品 src 波 anchor 件 bundle 版本常量定性（0.1.18 判例）
+
+- **定性行**：零产品 src 波的 anchor 件，web 资产束（`dist/assets/index-*.js`）
+  版本常量 = **前版**字面（0.1.18 候选束内 HI="0.1.17"——build 复用前版 dist
+  的必然产物，与「dist 全树逐字节同 0.1.17 发布件」判别腿自洽）。
+  publish/live 涉及波必重采候选件，此面惰性无害；**若零产品 src 波 anchor 件
+  日后被当作发布件直用，export footer 将自报前版**——bin `--version` 读
+  package.json 不受涉（正确显面）。
+- 修形候（维护波）：版本常量注入改 pack-time，或 build 无条件重注入。
+  判例源：atlas-mainline-f4 实物核腿 6/7 + 本侧 `tar -xzO` 复验
+  （web 束恰 1 处 `0.1.17`，server 束零版本串）。
