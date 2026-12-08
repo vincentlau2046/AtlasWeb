@@ -26,7 +26,7 @@ function seededConversation(): ConversationModel {
         { kind: 'thinking', text: 'THINKING-SECRET-PLACEHOLDER: 先读 main 入口再追 httpHost。' },
         { kind: 'activity', label: 'Reading src/main.ts', status: 'done' },
         {
-          kind: 'text', text: '启动流程如下：\n\n```ts\nconst host = createHttpHost()\nhost.listen(8940)\n```\n\n即 main → createHttpHost → listen。',
+          kind: 'text', text: '启动流程如下：\n\n```python\nconst host = createHttpHost()\nhost.listen(8940)\n```\n\n即 main → createHttpHost → listen。',
         },
       ],
     },
