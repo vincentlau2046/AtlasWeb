@@ -13,6 +13,7 @@ import type { BlockVM, ConversationModel, MessageVM } from '../projection.ts'
 import { writeAnchor, type ReadingAnchor } from '../readingAnchor.ts'
 import { computeVisibleRange, REPLAY_OVERSCAN, REPLAY_WINDOW_SIZE, type WindowRange } from '../windowing.ts'
 import { LightConeMark } from './brandMark.tsx'
+import { ShareMenu } from './ShareMenu.tsx'
 
 /** Read-only Code view markdown chrome (English; locale edge lives with the shell host). */
 const MARKDOWN_LABELS: MarkdownLabels = {
@@ -473,6 +474,9 @@ export function ConversationView(props: ConversationViewProps) {
             Saved reading position is no longer available — the session is shown from a usable position.
           </div>
         )}
+        {/* W-SHARE-1 T3：header share 入口（自足零 handler 形——组件自持
+            conversation；禁用形内蕴：空会话 ∥ paging-walk ∥ replay）。 */}
+        <ShareMenu conversation={conversation} />
       </div>
       <div
         ref={scrollRef}
