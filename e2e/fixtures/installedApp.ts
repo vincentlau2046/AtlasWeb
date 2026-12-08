@@ -20,7 +20,7 @@
  */
 import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { sanitizePathLikeEngine } from './sanitizePath.ts'
@@ -158,10 +158,15 @@ export function createSessionRoot(baseDir: string): { mainDir: string; emptyDir:
   mkdirSync(mainDir, { recursive: true })
   mkdirSync(emptyDir, { recursive: true })
 
-  const write = (sessionId: string, lines: string[]): void => {
-    writeFileSync(join(mainDir, `${sessionId}.jsonl`), lines.join(''), 'utf8')
-  }
   const baseTs = '2026-11-20T10:00:00.000Z'
+  const write = (sessionId: string, lines: string[]): void => {
+    const p = join(mainDir, `${sessionId}.jsonl`)
+    writeFileSync(p, lines.join(''), 'utf8')
+    // W-MAINT-2 T3：mtime/atime 钉到内容时基——sidebar updatedAt = 转录文件
+    // stat.mtime（sessionStoreAdapter.ts:447 消费形），文件 mtime 不钉 =
+    // golden 面单日变漂移真源（契约腿 seedMtime.test.ts）。
+    utimesSync(p, new Date(Date.parse(baseTs)), new Date(Date.parse(baseTs)))
+  }
   const stamp = (i: number): string => {
     const d = new Date(Date.parse(baseTs) + i * 60_000)
     return d.toISOString()
@@ -238,7 +243,10 @@ export function createThinkingSessionRoot(baseDir: string): { mainDir: string } 
   const baseTs = '2026-11-20T12:00:00.000Z'
   const stamp = (i: number): string => new Date(Date.parse(baseTs) + i * 60_000).toISOString()
   const write = (sessionId: string, lines: string[]): void => {
-    writeFileSync(join(mainDir, `${sessionId}.jsonl`), lines.join(''), 'utf8')
+    const p = join(mainDir, `${sessionId}.jsonl`)
+    writeFileSync(p, lines.join(''), 'utf8')
+    // W-MAINT-2 T3：同 createSessionRoot——mtime/atime 钉内容时基。
+    utimesSync(p, new Date(Date.parse(baseTs)), new Date(Date.parse(baseTs)))
   }
   const title = (sessionId: string, customTitle: string): string =>
     sessionLine({ type: 'custom-title', sessionId, customTitle })
@@ -458,7 +466,10 @@ export async function launchInstalledBinExecution(app: InstalledApp, opts?: {
     lines.push(makeMessage({ uuid, role, text: `Execution leg message ${uuid}: seeded opening.` }, parent, 'short-0001', baseTs))
     parent = uuid
   }
-  writeFileSync(join(scopeDir, 'short-0001.jsonl'), lines.join(''), 'utf8')
+  const seedPath = join(scopeDir, 'short-0001.jsonl')
+  writeFileSync(seedPath, lines.join(''), 'utf8')
+  // W-MAINT-2 T3：同 createSessionRoot——mtime/atime 钉内容时基。
+  utimesSync(seedPath, new Date(Date.parse(baseTs)), new Date(Date.parse(baseTs)))
 
   const binPath = join(app.installDir, 'node_modules', '.bin', 'atlasweb')
   if (!existsSync(binPath)) {
