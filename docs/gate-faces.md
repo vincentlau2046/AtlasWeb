@@ -14,12 +14,15 @@
   （四文件定向抽样），非全包——历史字面不改，自本表起 F2 引用以全包为准。
 - 复跑环境硬规矩：六代理 env（`no_proxy` 须**同含 127.0.0.1 与 127.0.0.2**——
   后者缺则 `--host 127.0.0.2` 腿走代理 502 假红，standalone 可复现，仪器陷阱账在案）。
+  可复跑命令形（0.1.18 波 Atlas-reveiw 建议折入）：
+  `env -u http_proxy -u https_proxy -u HTTP_PROXY -u HTTPS_PROXY -u all_proxy -u ALL_PROXY NO_PROXY='127.0.0.1,127.0.0.2,localhost' no_proxy='127.0.0.1,127.0.0.2,localhost' bun test packages/web-host`。
 
 ## 2. live 升级七面核（canonical 清单）
 
 自 W-FILE-1 SRI 固化，v0.1.17 全绿在案（自跑 + F4 独立核双面）。live 升级波
 （段 L live 子项）自跑与 counter 独立核均按本表逐面；判定单引用记
-「七面核 per docs/gate-faces.md」。
+「七面核 per docs/gate-faces.md」。**定形注记（Atlas-reveiw 0.1.18 波折入）**：
+本表 = live **冒烟七项**，不替代 SRI 文档 F1-F7 独立复核链（两链并存，各司其面）。
 
 | # | 面 | 判据 |
 |---|----|------|
@@ -55,4 +58,5 @@
   package.json 不受涉（正确显面）。
 - 修形候（维护波）：版本常量注入改 pack-time，或 build 无条件重注入。
   判例源：atlas-mainline-f4 实物核腿 6/7 + 本侧 `tar -xzO` 复验
-  （web 束恰 1 处 `0.1.17`，server 束零版本串）。
+  （web 束恰 1 处 `0.1.17`，server 束零版本串）。**用途限界（Atlas-reveiw
+  勘定）**：零产品 src 波 anchor 件仅限 anchor+tag 用途，**不可直接作发布件**。

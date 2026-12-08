@@ -160,16 +160,26 @@ describe('launchCli control 接线（W-WEB-1 AW-T1 T2）', () => {
 })
 
 // W-MAINT-2 T2：负腿错值构造全域性契约（no-op 边界收口——既账 flake 本相）。
-// 32B → base64url = 43 字符，末位仅编码 4 bit（值域 0-15 = 'A'-'P'）：
-// 既有 `t.slice(0,-1)+'A'` 形在 t 末位='A' 时 ≡ t（no-op），负腿自呈正值，
-// 宿主 fail-closed 正确回 200 → 断言爆（P ≈ 1/16 随机命中）。契约：
+// 32B → base64url = 43 字符；末字节低 4 bit 左移 2 进尾 sextet ⇒ 末位合法
+// 域 = 16 项 'AEIMQUYcgkosw048'（'A'-'P' 全集形不成立——Atlas-reveiw 真实
+// Buffer 枚举勘正：旧形 `t.slice(0,-1)+'A'` 64/1024 no-op、本 helper
+// 1024/1024 恒异等长）。契约（实际非空 token，mint 形 43 字符 base64url）：
 // wrongControlToken 恒 ≠ 原值 ∧ 恒等长（宿主 timingSafeEqual 等长比较臂
-// 覆盖不变），末位全合法域 + 首位边界双覆盖。
+// 覆盖不变），末位真域全枚举 + 首位边界双覆盖。
 describe('W-MAINT-2 T2：负腿错值构造全域性（no-op 边界收口）', () => {
-  test('wrongControlToken 恒 ≠ 原值 ∧ 等长——末位全合法域 A-P + 首位边界', async () => {
+  test('wrongControlToken 恒 ≠ 原值 ∧ 等长——末位真域 16 项（Buffer 生成）+ 首位边界', async () => {
     const { wrongControlToken: check } = await import('./controlTokenMutation.ts')
-    // 末位 'A'-'P' = 43 字符 base64url 末位全合法值域（4bit 残段）。
-    for (const last of 'ABCDEFGHIJKLMNOP') {
+    // 末位真域由真实 32B 编码生成（定前 31 字节、枚举末字节 0-255，收全
+    // 尾 sextet 值域）——不手写域表，防再犯全集形误称；域表断言钉
+    // AEIMQUYcgkosw048。
+    const lastCharDomain = new Set<string>()
+    for (let b = 0; b < 256; b++) {
+      const buf = Buffer.alloc(32)
+      buf[31] = b
+      lastCharDomain.add(buf.toString('base64url').at(-1)!)
+    }
+    expect([...lastCharDomain].sort()).toEqual([...'AEIMQUYcgkosw048'].sort())
+    for (const last of lastCharDomain) {
       const t = 'z'.repeat(42) + last
       expect(check(t), `末位 ${last}: 错值不得 ≡ 原值`).not.toBe(t)
       expect(check(t)).toHaveLength(43)
