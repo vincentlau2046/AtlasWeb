@@ -13,7 +13,13 @@
  *    （2s 先例形；真剪贴板 = writeClipboard 浏览器胶水的 pw 覆盖面）。
  * ④ 空会话禁用腿：零消息会话（仅 custom-title 的 jsonl）→ disabled +
  *    title 诚实文案（§5-3 部分导出不冒充全量）；点击零菜单出场。
- * ⑤ 内容 pins（thinking 排除 / system 引用 / fence 原文 / 恶意文本转义 /
+ * ⑤ 剪贴板拒绝腿（F4 回票阻发范围 ①）：零权限 context → 复制失败反馈面
+ *    （'复制失败' + data-copy-error）+ 2s 窗复原——§5-10 不静默。
+ * ⑥ 切会话收合腿（F4 阻发范围 ②）：开菜单跨会话切走即收合 + copied 反馈
+ *    面重置（无 stale 已复制）。
+ * ⑦ 远端图导出腿（F4 阻发范围 ③ 装包路径面）：img-0001 会话 → 导出实读
+ *    = 零 <img> 零远端域 + alt 兜底 + CSP 在场 + 末条在场。
+ * ⑧ 内容 pins（thinking 排除 / system 引用 / fence 原文 / 恶意文本转义 /
  *    零 <script> 等）留单测 exportSession.test.tsx +
  *    conversationMarkdown.test.tsx + shareMenu.test.tsx——pw 不复述。
  *
@@ -23,11 +29,11 @@
  *
  * 报告卫生：令牌只在 runner 内存；不输出宿主绝对路径。
  */
-import { writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import {
-  cleanupInstalled, createSessionRoot, installTgz, launchInstalledBin,
+  cleanupInstalled, createSessionRoot, installTgz, launchInstalledBin, makeMessage,
   mkdtempSafe, type InstalledApp, type InstalledBinHandle,
 } from './fixtures/installedApp'
 
@@ -53,12 +59,27 @@ function seedEmptySession(mainDir: string): void {
   )
 }
 
-/** 只读宿主共用：浏览器兑换打开 + ?session 预开；fullReady 时等末条消息落地。 */
-async function openSession(page: Page, host: InstalledBinHandle, sessionId: string, opts?: { fullReady?: boolean }): Promise<void> {
+/** 远端图 markdown 会话——F4 回票 §5-8 导出剥离腿⑦ fixture（2 条消息）。 */
+function seedImageSession(mainDir: string): void {
+  const titleLine = `${JSON.stringify({ type: 'custom-title', sessionId: 'img-0001', customTitle: 'Image session' })}\n`
+  writeFileSync(join(mainDir, 'img-0001.jsonl'), titleLine + [
+    makeMessage(
+      { uuid: 'm001', role: 'user', text: '看图：![atlas 猫](https://example.invalid/cat.png)' },
+      null, 'img-0001', '2026-11-20T10:01:00.000Z',
+    ),
+    makeMessage(
+      { uuid: 'm002', role: 'assistant', text: '图收到（alt 兜底演示针脚）。' },
+      'm001', 'img-0001', '2026-11-20T10:02:00.000Z',
+    ),
+  ].join(''), 'utf8')
+}
+
+/** 只读宿主共用：浏览器兑换打开 + ?session 预开；fullReady 时等末条消息落地（readySelector 缺省 m004 = short-0001 末条）。 */
+async function openSession(page: Page, host: InstalledBinHandle, sessionId: string, opts?: { fullReady?: boolean; readySelector?: string }): Promise<void> {
   await page.goto(host.redeemUrl)
   await page.goto(`${host.baseUrl}/?session=${sessionId}`)
   if (opts?.fullReady) {
-    await expect(page.locator('[data-message-id="m004"]')).toBeVisible({ timeout: 20_000 })
+    await expect(page.locator(opts.readySelector ?? '[data-message-id="m004"]')).toBeVisible({ timeout: 20_000 })
   } else {
     await expect(page.locator('[data-conversation-header]')).toBeVisible({ timeout: 20_000 })
   }
@@ -125,6 +146,14 @@ test('WSHARE1 ②: export HTML downloads as atlasweb-<sessionId8>-<YYYYMMDD>.htm
       `atlasweb-short-00-${yyyymmdd}.html`,
     )
 
+    // F4 回票（§5-8 实件契约，装包路径面）：保存真下载并实读——doctype 静态形
+    // + 末条在场（全量史非部分）+ 零 <script> + 零远端 src（无额外网络契约）。
+    const html = readFileSync(await download.path(), 'utf8')
+    expect(html.startsWith('<!doctype html>'), 'standalone doctype').toBe(true)
+    expect(html).toContain('Short sample message m004: fixed four-message opening.')
+    expect(html.toLowerCase()).not.toContain('<script')
+    expect(html).not.toContain('src="http')
+
     // 导出后菜单收合（T3 形：出手即收）。
     await expect(page.locator('[data-share-menu]')).toHaveCount(0)
   } finally {
@@ -161,6 +190,47 @@ test('WSHARE1 ③: copy Markdown writes the expected prefix to the real clipboar
   }
 })
 
+// ——— 腿 ⑤：剪贴板拒绝 → 可见失败反馈面（工单 §5-10：不静默；F4 0.1.17 复核阻发项）———
+
+test('WSHARE1 ⑤: clipboard denial shows the visible copy-failure face, then reverts', async ({ browser }) => {
+  test.setTimeout(120_000)
+  // writeText 拒绝注入（NotAllowedError = 权限拒绝形）：headless chromium 对
+  // clipboard-write 随用户激活自动授予，真权限面无法稳定逼拒绝——init script
+  // 把 navigator.clipboard.writeText 换成恒拒 promise（writeClipboard catch
+  // 分支 → false）→ 菜单项必须显失败面。零剪贴板权限 context 双保险。
+  const context = await browser.newContext()
+  await context.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: {
+        readText: () => Promise.reject(new DOMException('denied', 'NotAllowedError')),
+        writeText: () => Promise.reject(new DOMException('denied', 'NotAllowedError')),
+      },
+    })
+  })
+  const baseDir = mkdtempSafe('atlasweb-wshare1-deny-')
+  const { mainDir } = createSessionRoot(baseDir)
+  const host = await launchInstalledBin(installed, mainDir)
+  try {
+    const page = await context.newPage()
+    await openSession(page, host, 'short-0001', { fullReady: true })
+    await page.locator('[data-share-toggle]').click()
+    const copyItem = page.locator('[data-share-copy-md]')
+    await expect(copyItem).toBeVisible()
+
+    await copyItem.click()
+    // 失败反馈面（§5-10 不静默）：复制失败 + data-copy-error。
+    await expect(copyItem).toHaveText('复制失败', { timeout: 5_000 })
+    await expect(copyItem).toHaveAttribute('data-copy-error', 'true')
+
+    // 反馈窗收口（2s 先例形）：标签复原（非永久死态）。
+    await expect(copyItem).toHaveText('复制 Markdown', { timeout: 4_000 })
+    await expect(copyItem).not.toHaveAttribute('data-copy-error')
+  } finally {
+    await context.close()
+    host.close()
+  }
+})
+
 // ——— 腿 ④：空会话禁用 + 诚实 title + 点击零菜单 ———
 
 test('WSHARE1 ④: empty session disables the share entry with honest title; no menu appears', async ({ page }) => {
@@ -186,5 +256,82 @@ test('WSHARE1 ④: empty session disables the share entry with honest title; no 
   }
 })
 
-// 腿 ⑤：内容 pins 留单测（exportSession.test.tsx 8 腿 + conversationMarkdown.test.tsx
-// 7 腿 + shareMenu.test.tsx 6 腿）——pw 不复述（工单 §4-T4 字面）。
+// 腿 ⑤：内容 pins 留单测（exportSession.test.tsx + conversationMarkdown.test.tsx
+// + shareMenu.test.tsx）——pw 不复述（工单 §4-T4 字面）。
+
+// ——— 腿 ⑥：切会话收合开菜单 + 反馈面重置（F4 回票阻发范围 ②：开菜单不跨会话残留）———
+
+test('WSHARE1 ⑥: switching sessions collapses an open share menu and resets copy feedback', async ({ page }) => {
+  test.setTimeout(120_000)
+  const baseDir = mkdtempSafe('atlasweb-wshare1-switch-')
+  const { mainDir } = createSessionRoot(baseDir)
+  const host = await launchInstalledBin(installed, mainDir)
+  const otherRow = page.locator('.web-code-nav-row[data-session-id="other-0001"]')
+  try {
+    await openSession(page, host, 'short-0001', { fullReady: true })
+    const toggle = page.locator('[data-share-toggle]')
+
+    // 判别面（F4 阻发范围 ②）：键盘激活切会话（Enter 无 mousedown，绕开
+    // 既有外点收合通道）→ 菜单必须随会话切换收合（candidate 缺陷形：开菜单
+    // 跨会话残留——无外点 mousedown 时收合 effect 缺位）。
+    await toggle.click()
+    await expect(page.locator('[data-share-menu]')).toBeVisible()
+    await otherRow.locator('.web-code-nav-main').focus()
+    await page.keyboard.press('Enter')
+    await expect(otherRow).toHaveAttribute('data-selected', 'true')
+    await expect(page.locator('[data-share-menu]')).toHaveCount(0)
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+
+    // 反馈面重置：short-0001 复制成功（已复制在窗内）→ 键盘切走（菜单收合）
+    // → 切回重开 → 标签复原 '复制 Markdown'（无 stale 已复制/data-copied 面）。
+    await openSession(page, host, 'short-0001', { fullReady: true })
+    await toggle.click()
+    await page.locator('[data-share-copy-md]').click()
+    await expect(page.locator('[data-share-copy-md]')).toHaveText('已复制', { timeout: 2_000 })
+    await otherRow.locator('.web-code-nav-main').focus()
+    await page.keyboard.press('Enter')
+    await expect(page.locator('[data-share-menu]')).toHaveCount(0)
+    await openSession(page, host, 'short-0001', { fullReady: true })
+    await toggle.click()
+    const copyItem = page.locator('[data-share-copy-md]')
+    await expect(copyItem).toBeVisible()
+    await expect(copyItem).toHaveText('复制 Markdown')
+    await expect(copyItem).not.toHaveAttribute('data-copied')
+  } finally {
+    host.close()
+  }
+})
+
+// ——— 腿 ⑦：远端图会话导出 = 零 <img> 零远端域，alt 兜底 + 严格 CSP（F4 回票阻发范围 ③ 装包路径面）———
+
+test('WSHARE1 ⑦: exporting a session with remote-image markdown emits no <img>, no remote origin, alt-text fallback', async ({ page }) => {
+  test.setTimeout(120_000)
+  const baseDir = mkdtempSafe('atlasweb-wshare1-img-')
+  const { mainDir } = createSessionRoot(baseDir)
+  seedImageSession(mainDir)
+  const host = await launchInstalledBin(installed, mainDir)
+  try {
+    await openSession(page, host, 'img-0001', { fullReady: true, readySelector: '[data-message-id="m002"]' })
+    await page.locator('[data-share-toggle]').click()
+    await expect(page.locator('[data-share-menu]')).toBeVisible()
+
+    const downloadPromise = page.waitForEvent('download')
+    await page.locator('[data-share-export-html]').click()
+    const download = await downloadPromise
+    expect(download.suggestedFilename(), 'sanitized filename shape').toMatch(/^atlasweb-img-0001-\d{8}\.html$/)
+
+    const html = readFileSync(await download.path(), 'utf8')
+    // 静态/无额外网络契约：末条在场 + 零 <img> 零远端域零 <script> + CSP 在场。
+    expect(html.startsWith('<!doctype html>')).toBe(true)
+    expect(html).toContain('图收到（alt 兜底演示针脚）。')
+    expect(html).not.toContain('<img')
+    expect(html).not.toContain('example.invalid')
+    expect(html.toLowerCase()).not.toContain('<script')
+    expect(html).not.toContain('src="http')
+    expect(html).toContain('Content-Security-Policy')
+    // alt 文本兜底在场（作者语义不丢）。
+    expect(html).toContain('atlas 猫')
+  } finally {
+    host.close()
+  }
+})
