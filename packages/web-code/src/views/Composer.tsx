@@ -63,7 +63,9 @@ export function Composer({ phase, queue, pendingApprovals, settledApprovals, com
     <div className='webcode-exec-composer' data-exec-composer>
       <QueueList runningTurnId={queue.runningTurnId} queuedTurnIds={queue.queuedTurnIds} onCancel={onCancel} onRemove={onRemove} />
       {pendingApprovals.map(approval => (
-        <ApprovalCard key={approval.approvalId} approvalId={approval.approvalId} turnId={approval.turnId} onDecide={onDecide} />
+        // W-SEARCH-1 T2：toolName 转发（§0.6 两字段面扩三字段——守卫在
+        // controller 投影 + 卡双保险；摘要内容不经此面）。
+        <ApprovalCard key={approval.approvalId} approvalId={approval.approvalId} turnId={approval.turnId} toolName={approval.toolName} onDecide={onDecide} />
       ))}
       {settledApprovals.map(entry => (
         <div className='webcode-exec-settled' key={entry.approvalId} data-exec-settled={entry.approvalId}>

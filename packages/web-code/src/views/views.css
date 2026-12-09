@@ -1004,6 +1004,11 @@ body[data-ds-dark-theme] {
   font-size: var(--text-meta);
 }
 
+/* W-SEARCH-1 T2：待批卡工具名富化——长工具名换行（多卡每卡独立 data 钩子既有形）。 */
+.webcode-exec-approval .webcode-exec-approval-label {
+  overflow-wrap: anywhere;
+}
+
 .webcode-exec-composer::before {
   content: '';
   position: absolute;

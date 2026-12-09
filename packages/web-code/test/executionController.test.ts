@@ -133,6 +133,62 @@ describe('ExecutionController · 四写命令 wire 形', () => {
     expect(remove!.body.type).toBe('queue.remove')
   })
 
+  test('toolName 富化投影（W-SEARCH-1 T2）：requested 载荷 toolName 类型守卫直取上 VM', async () => {
+    // toolName 类型守卫直取：非空字符串且 ≠ 'unknown' 才上 VM；摘要内容
+    // （actionDigest）本波零投影——VM 面无 digest 字段、digest 值不入快照
+    // （数据边界：内容渲染候白名单波，负控直证）。
+    const transport = new FakeTransport()
+    transport.frames.push([
+      event('approval.requested', {
+        bind: { workspaceId: 'ws1', sessionId: 'sess1', turnId: 'turn-A' },
+        payload: { approvalId: 'ap-1', toolName: 'WebSearch', actionDigest: {} },
+      }),
+    ])
+    const { controller } = makeController(transport)
+    await controller.attach()
+    await waitFor(() => controller.status.getSnapshot().pendingApprovals.length === 1)
+    const pending = controller.status.getSnapshot().pendingApprovals[0]!
+    expect(pending.approvalId).toBe('ap-1')
+    expect(pending.turnId).toBe('turn-A')
+    expect(pending.toolName, '非空字符串 toolName 直取上 VM').toBe('WebSearch')
+  })
+
+  test('toolName 类型守卫：缺失/空串/unknown/非字符串 → VM 零 toolName（原卡形零变）', async () => {
+    for (const payload of [
+      { approvalId: 'ap-1' },
+      { approvalId: 'ap-1', toolName: '' },
+      { approvalId: 'ap-1', toolName: 'unknown' },
+      { approvalId: 'ap-1', toolName: 42 },
+      { approvalId: 'ap-1', toolName: { name: 'WebSearch' } },
+    ]) {
+      const transport = new FakeTransport()
+      transport.frames.push([
+        event('approval.requested', { bind: { workspaceId: 'ws1', sessionId: 'sess1', turnId: 'turn-A' }, payload }),
+      ])
+      const { controller } = makeController(transport)
+      await controller.attach()
+      await waitFor(() => controller.status.getSnapshot().pendingApprovals.length === 1)
+      const pending = controller.status.getSnapshot().pendingApprovals[0]!
+      expect(pending.toolName, `守卫回落（payload ${JSON.stringify(payload)}）`).toBeUndefined()
+    }
+  })
+
+  test('digest 零投影负控：非空 actionDigest（file_path 形）不入 VM 快照', async () => {
+    const NEEDLE = '/ws/secret-NEEDLE-wsearch1.txt'
+    const transport = new FakeTransport()
+    transport.frames.push([
+      event('approval.requested', {
+        bind: { workspaceId: 'ws1', sessionId: 'sess1', turnId: 'turn-A' },
+        payload: { approvalId: 'ap-1', toolName: 'Write', actionDigest: { file_path: NEEDLE } },
+      }),
+    ])
+    const { controller } = makeController(transport)
+    await controller.attach()
+    await waitFor(() => controller.status.getSnapshot().pendingApprovals.length === 1)
+    const snapshot = JSON.stringify(controller.status.getSnapshot())
+    expect(snapshot, '摘要内容整波零投影（VM/DOM/日志数据边界）').not.toContain(NEEDLE)
+  })
+
   test('decide：bind.turnId ≡ approval.requested 归属 turn（turn-exact）；未知 approvalId 零派发', async () => {
     const transport = new FakeTransport()
     transport.frames.push([
@@ -234,6 +290,25 @@ describe('ExecutionController · 事件投影', () => {
     const s = controller.status.getSnapshot()
     expect(s.pendingApprovals).toEqual([])
     expect(s.settledApprovals[0]).toEqual({ approvalId: 'ap-1', turnId: 'turn-A', decision: 'approved', actorId: 'conn-1', timestamp: 1_700_000_000_000 })
+  })
+
+  test('expired settled：pending 移除 + settled 面 decision=expired（web-code 消费文 pin，W-SEARCH-1 过期臂）', async () => {
+    // 过期臂两文拆分的 web-code 侧：kernel 300s 定时结算（AtlasCode 侧既有形，
+    // 零 host seam 扩）→ expired settled 事件 → 卡移除 + settled 展示。
+    const transport = new FakeTransport()
+    transport.frames.push([
+      event('approval.requested', { bind: { workspaceId: 'ws1', sessionId: 'sess1', turnId: 'turn-A' }, payload: { approvalId: 'ap-1', toolName: 'WebSearch' } }),
+      event('approval.settled', {
+        bind: { workspaceId: 'ws1', sessionId: 'sess1', turnId: 'turn-A' },
+        payload: { approvalId: 'ap-1', decision: 'expired', actorId: 'kernel', timestamp: 1_700_000_000_000 },
+      }),
+    ])
+    const { controller } = makeController(transport)
+    await controller.attach()
+    await waitFor(() => controller.status.getSnapshot().settledApprovals.length === 1)
+    const s = controller.status.getSnapshot()
+    expect(s.pendingApprovals, 'expired 后待批卡移除（零悬挂）').toEqual([])
+    expect(s.settledApprovals[0]!.decision).toBe('expired')
   })
 
   test('恰一次：同 id 事件零重复消费；异绑定事件零消费；queue.updated 不消费', async () => {

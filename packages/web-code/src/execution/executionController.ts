@@ -43,6 +43,13 @@ export interface ExecutionQueueVM {
 export interface PendingApprovalVM {
   approvalId: string
   turnId: string
+  /**
+   * W-SEARCH-1 T2：工具名富化——自 approval.requested 七字段载荷类型守卫
+   * 直取（非空字符串且 ≠ 'unknown' 才上 VM）；缺失/空/unknown/非字符串
+   * → 键不落（原卡形零变）。摘要内容（actionDigest）本波零投影——VM 面
+   * 无 digest 字段（数据边界：内容渲染候白名单波，digest 不进 DOM/日志）。
+   */
+  toolName?: string
 }
 
 export interface SettledApprovalVM {
@@ -406,9 +413,17 @@ export class ExecutionController {
         }
         break
       case 'approval.requested': {
-        const approvalId = (rec.payload as Record<string, unknown> | undefined)?.approvalId
+        const payload = rec.payload as Record<string, unknown> | undefined
+        const approvalId = payload?.approvalId
         if (typeof approvalId === 'string' && turnId !== null && !pending.some(p => p.approvalId === approvalId)) {
-          pending = [...pending, { approvalId, turnId }]
+          // W-SEARCH-1 T2：toolName 类型守卫直取（§0.6 丢字段点修复——七字段
+          // 载荷只取工具名；actionDigest 零投影，见 PendingApprovalVM 注记）。
+          const toolName = payload?.toolName
+          pending = [...pending, {
+            approvalId,
+            turnId,
+            ...(typeof toolName === 'string' && toolName.length > 0 && toolName !== 'unknown' ? { toolName } : {}),
+          }]
         }
         break
       }

@@ -108,6 +108,53 @@ describe('ApprovalCard + settled 展示', () => {
     expect(html).toContain('data-exec-deny="ap-1"')
   })
 
+  test('W-SEARCH-1 T2 卡三态：toolName 在场 → 工具名卡形 + tool 钩子；unknown/缺席 → 原卡形零变', () => {
+    // ① toolName 在场（守卫后展示值）：卡形 待审批 {toolName}（turn {turnId}）
+    //    + data-exec-approval-tool 独立标记（构建产物逐名核验的源面）。
+    const named = renderToString(<ApprovalCard approvalId='ap-1' turnId='turn-A' toolName='WebSearch' onDecide={noop} />)
+    expect(named).toContain('data-exec-approval-tool="WebSearch"')
+    expect(named).toContain('待审批 WebSearch（turn turn-A）')
+    expect(named, '卡锚点三件不因富化变形').toContain('data-exec-approval="ap-1"')
+    expect(named).toContain('data-exec-approval-turn="turn-A"')
+
+    // ② unknown（守卫回落）：原卡形零变——tool 钩子零渲染、文本仍 approvalId 形。
+    const unknown = renderToString(<ApprovalCard approvalId='ap-1' turnId='turn-A' toolName='unknown' onDecide={noop} />)
+    expect(unknown, 'unknown → 原卡形（tool 钩子零渲染）').not.toContain('data-exec-approval-tool')
+    expect(unknown).toContain('待审批 ap-1（turn turn-A）')
+
+    // ③ 缺席（旧宿主/守卫回落）：同原卡形。
+    const absent = renderToString(<ApprovalCard approvalId='ap-1' turnId='turn-A' onDecide={noop} />)
+    expect(absent).not.toContain('data-exec-approval-tool')
+    expect(absent).toContain('待审批 ap-1（turn turn-A）')
+  })
+
+  test('W-SEARCH-1 T2 空摘要零行恒：toolName 卡面零摘要行（digest 字段面不存在）', () => {
+    const named = renderToString(<ApprovalCard approvalId='ap-1' turnId='turn-A' toolName='WebSearch' onDecide={noop} />)
+    // 卡面仅两行文案位：卡名行 + 两按钮——零 digest 行（生产 WebSearch 形
+    // input_digest:{} 零行；非空 digest 亦零行由全链负控腿直证）。
+    expect(named).not.toContain('file_path')
+    expect(named).not.toContain('command')
+    expect(named).not.toContain('digest')
+  })
+
+  test('W-SEARCH-1 T2 全链 digest 负控：非空 actionDigest 经 controller 投影 → Composer 卡面不入 DOM', () => {
+    // 合法非空合成 digest（file_path 形）——生产 Whitelist 键形——经本波卡面
+    // 零渲染契约直证（审计建议①）：值不入 DOM 文本/属性（data-*/title）。
+    const NEEDLE = '/ws/secret-NEEDLE-wsearch1.txt'
+    const html = renderToString(
+      <Composer
+        phase='ready'
+        queue={status().queue}
+        pendingApprovals={[{ approvalId: 'ap-1', turnId: 'turn-A', toolName: 'Write' }]}
+        settledApprovals={[]}
+        onSubmit={noop} onCancel={noop} onRemove={noop} onDecide={noop}
+      />,
+    )
+    expect(html).toContain('data-exec-approval-tool="Write"')
+    expect(html, 'digest 值不入 DOM（数据边界整波）').not.toContain(NEEDLE)
+    expect(html, 'digest 键名亦零渲染').not.toContain('file_path')
+  })
+
   test('settled 行展示 decision + actorId（取自 approval.settled 事件）', () => {
     const settled = [{
       approvalId: 'ap-1', turnId: 'turn-A', decision: 'denied' as const,
