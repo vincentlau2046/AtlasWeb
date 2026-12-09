@@ -67,7 +67,9 @@ atlasweb --port 8940 --scope main=<scope-dir> \
 ```
 
 - `--execution` — mounts the execution channel: composer, turn queue, live
-  transcript, and approval cards.
+  transcript, and approval cards. The supported execution CLI can invoke
+  tools in existing sessions; whether a tool use enters the ask path (an
+  approval card) is decided by the engine's permission policy.
 - `--workspace <id>=<dir>` — authorizes a workspace binding (`id` →
   directory). Required at least once with `--execution`; repeatable for
   multiple workspaces. The engine runs with that directory as its working
