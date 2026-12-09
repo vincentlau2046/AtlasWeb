@@ -48,6 +48,7 @@ checkpointRollback
 | 4 | `composer`（标识符） | `packages/web-code/src/views/Composer.tsx`（**逐文件点名**） | 同上 | B2 执行面输入组件类名/锚点（`webcode-exec-composer`、`data-exec-composer`）；同受 `config.execution` 门控 |
 | 5 | `approval`（标识符） | `packages/web-code/src/views/StatusStrip.tsx`（**逐文件点名**） | **命中按 (词, 文件) 行豁免**（B3 状态条；2026-11-27 B3 波同程序走审） | ExecutionStatusModel wire 字段 `pendingApprovals` 只读投影（shell.bottom 状态条计数展示，可见文案中文化「待批」零字面量）；豁免绑定门控：shell.bottom 注册仅 `config.execution` 注入时执行（index.tsx `disposeStrip = execution !== null` 码形），未注入 → 零注册零渲染 |
 | 6 | `composer`（标识符，选择器族） | `packages/web-code/src/views/views.css`（**逐文件点名**） | **命中按 (词, 文件) 行豁免**（2026-12-06 W-WEB-1 T5 波同程序走审——0.1.11 潜伏面：wui1 选择器族落码时未走本表，波内全仓回归暴露）。注释命中不入豁免——按 §1 规则改写「对话输入面」随波落码 | 行 4 同族的 B2 执行面输入组件锚点**样式侧**（`.webcode-exec-composer` / `.webcode-exec-composer-input` 选择器族 = `Composer.tsx` 组件锚点的样式面）；同受 `config.execution` 门控——gate-shapes 块新增 Composer.tsx 锚点码形配对（组件侧锚点拆走即 RED 回审，防「豁免留下、锚点拆走」漂移） |
+| 7 | `approval`（标识符，选择器族） | `packages/web-code/src/views/views.css`（**逐文件点名**） | **命中按 (词, 文件) 行豁免**（2026-12-09 W-SEARCH-1 T2 波同程序走审——行 6 同形：待批卡锚点样式侧随 T2 落码，波内全仓回归暴露）。注释命中不入豁免——随波落码注释已按 §1 措辞回避字面 | 行 3 同族的 B2 执行面待批卡锚点**样式侧**（`.webcode-exec-approval` / `.webcode-exec-approval-label` 选择器族 = `ApprovalCard.tsx` 组件锚点的样式面，T2 新增换行规则）；同受 `config.execution` 门控——gate-shapes 块新增 ApprovalCard.tsx 锚点码形配对（组件侧锚点拆走即 RED 回审，防「豁免留下、锚点拆走」漂移） |
 
 **dist 豁免面（字面量形点名，非 whole-bundle 宽豁免）**：B2 在 dist 的字面量残留仅为
 下述 wire 词汇 / payload 键 / DOM 锚点 / 类名 / 错误文案片段——dist 负腿先剥除
@@ -75,6 +76,7 @@ approval|packages/web-code/src/views/Composer.tsx
 composer|packages/web-code/src/views/Composer.tsx
 approval|packages/web-code/src/views/StatusStrip.tsx
 composer|packages/web-code/src/views/views.css
+approval|packages/web-code/src/views/views.css
 ```
 
 **门控码形（配对正腿——测试断言下列码形在场，消失即 RED，豁免随之失效）**：
@@ -85,6 +87,7 @@ packages/web-code/src/index.tsx|config.execution !== undefined
 packages/web-code/src/execution/executionController.ts|if (binding === null) {
 packages/web-code/src/index.tsx|disposeStrip = execution !== null
 packages/web-code/src/views/Composer.tsx|webcode-exec-composer
+packages/web-code/src/views/ApprovalCard.tsx|webcode-exec-approval-label
 ```
 
 （空行兜底：无其他豁免。新增豁免须过审计——本表为审计抽验对象。B3 新命中面
