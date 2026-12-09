@@ -273,7 +273,7 @@ async function runApprovalLeg(page: Page, host: ExecutionHostHandle, shim: Appro
   expect(reqLines.length, '恰一 CLI approval_request 行').toBe(1)
   expect(resLines.length, '恰一 CLI 响应行（恰一结算 CLI 侧）').toBe(1)
   const childApprovalId = reqLines[0]!.approval_id
-  expect(childApprovalId, 'shim 请求 tool_name = WebSearch（C1-c 生产同形）').toBe(TOOL_NAME)
+  expect(reqLines[0]!.tool_name, 'shim 请求 tool_name = WebSearch（C1-c 生产同形）').toBe(TOOL_NAME)
   expect(reqLines[0]!.input_digest, '生产同形：input_digest = {}（空摘要，不虚构 query）').toEqual({})
   expect(typeof reqLines[0]!.session_id, 'C1-c 五字段：session_id 在场').toBe('string')
   expect(resLines[0]!.approval_id, '③组内：child request approval_id = stdin 响应 approval_id').toBe(childApprovalId)
