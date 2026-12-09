@@ -86,7 +86,7 @@ describe('W-SHARE-1 T1 renderSessionSnapshotHtml', () => {
     const html = renderSessionSnapshotHtml(seededConversation())
     expect(html).toContain('AtlasWeb 导出 · sid-1234 · ')
     expect(html).toMatch(/\d{4}-\d{2}-\d{2}/)
-    expect(html).toContain('Exported from AtlasWeb 0.1.17')
+    expect(html).toContain('Exported from AtlasWeb 0.1.19')
   })
 
   test('collectStyles: injected sheets join cssText; poison entry (cross-origin-shaped) skips without breaking', () => {

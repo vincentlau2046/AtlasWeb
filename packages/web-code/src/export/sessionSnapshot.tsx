@@ -16,9 +16,9 @@ import { ConversationView } from '../views/ConversationView.tsx'
 import type { ConversationModel } from '../projection.ts'
 
 /**
- * 快照版本行（工单钉 0.1.17 字面；版本随波 bump 维护点——单点常量）。
+ * 快照版本行（W-SEARCH-1 波 bump 0.1.19——工单 §3 必改4 bundle/footer 注入核验随行；版本随波 bump 维护点——单点常量）。
  */
-const EXPORT_VERSION = '0.1.17'
+const EXPORT_VERSION = '0.1.19'
 
 /**
  * Injected-style-sheet shape（collectStyles 参数化注入形）。浏览器缺省源 =
