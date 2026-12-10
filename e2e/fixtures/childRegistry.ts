@@ -16,7 +16,7 @@
  *  - 保证外（显文）：runner 被 SIGKILL / 硬崩溃 / 断电——被杀进程的钩子
  *    不可能运行，不在本机制保证面内。
  */
-import type { ChildProcess } from 'node:child_process'
+import { spawn, type ChildProcess } from 'node:child_process'
 
 const live = new Map<ChildProcess, string>()
 
@@ -72,15 +72,20 @@ export async function reapChild(proc: ChildProcess, opts: ReapOptions = {}): Pro
 }
 
 /**
- * 注册表扫杀（同步面）：SIGKILL 全部存活注册子，返回扫杀数。
+ * 注册表扫杀（同步面）：TERM 全部存活注册子，返回扫杀数。
  * 仅限 process exit 钩子与中断判别腿使用——正常收尾一律走 reapChild
- * （TERM 宽限形）。已死者顺带出册。
+ * （TERM → 宽限 → KILL 等退出形）。已死者顺带出册。
+ *
+ * TERM 而非 KILL：launchCli 的 TERM 处理器自收引擎孙进程（upstream
+ * reapAll，launchCli.ts 关停序）——KILL 直杀会孤儿化 detached 引擎组
+ * （附则①勿过早 SIGKILL 截断 execution 自收）。无视 TERM 的顽固子的
+ * KILL 升级由出口钩子的 detached reaper 承担（末路兜底之二）。
  */
 export function sweepRegisteredChildren(): number {
   let n = 0
   for (const [proc, label] of live) {
     if (isDead(proc)) { live.delete(proc); continue }
-    try { proc.kill('SIGKILL'); n++ } catch (error) {
+    try { proc.kill('SIGTERM'); n++ } catch (error) {
       process.stderr.write(`[childRegistry] sweep ${label} 失败: ${(error as Error).message}\n`)
     }
   }
@@ -89,13 +94,32 @@ export function sweepRegisteredChildren(): number {
 
 let sweepInstalled = false
 
-/** 出口钩子装配（幂等；模块加载即装——两族入口 fixture 均经此模块）。 */
+/**
+ * 出口钩子装配（幂等；模块加载即装——两族入口 fixture 均经此模块）。
+ *
+ * 出口面 = TERM 扫杀（本进程即时）+ detached reaper（sleep 5 后对残留者
+ * SIGKILL——无视 TERM 的顽固子升级杀；reaper 独立于本进程寿命，弥补
+ * exit 钩子内不可等待的约束）。预注册残差：reaper 5s 窗内 pid 复用的
+ * 误杀风险（末路兜底之二，接受）；runner 被 SIGKILL/硬崩溃时钩子不运行
+ * （保证外）。
+ */
 export function installExitSweep(): void {
   if (sweepInstalled) return
   sweepInstalled = true
   process.once('exit', () => {
-    const n = sweepRegisteredChildren()
-    if (n > 0) process.stderr.write(`[childRegistry] process exit 扫杀 ${n} 个存活注册子（末路兜底）\n`)
+    const alive: number[] = []
+    for (const [proc, label] of live) {
+      if (isDead(proc)) continue
+      try { proc.kill('SIGTERM'); if (proc.pid !== undefined) alive.push(proc.pid) } catch {
+        process.stderr.write(`[childRegistry] exit sweep ${label} 失败\n`)
+      }
+    }
+    if (alive.length === 0) return
+    process.stderr.write(`[childRegistry] process exit TERM 扫杀 ${alive.length} 个注册子（末路兜底）\n`)
+    try {
+      const reaper = spawn('sh', ['-c', `sleep 5; for p in ${alive.join(' ')}; do kill -9 "$p" 2>/dev/null; done`], { detached: true, stdio: 'ignore' })
+      reaper.unref()
+    } catch { /* reaper 装配失败不拖出口（TERM 已发） */ }
   })
 }
 

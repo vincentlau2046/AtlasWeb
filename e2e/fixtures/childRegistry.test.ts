@@ -104,10 +104,17 @@ describe('W-MAINT-3 T1 子进程注册表判别', () => {
     expect(pidsWithMarker(dirInt).length).toBeGreaterThanOrEqual(1)
     expect(reg.registeredCount()).toBeGreaterThanOrEqual(1)
 
-    // 中断模拟：teardown 扫杀（process exit 钩子同函数）
+    // 中断模拟：teardown 扫杀（process exit 钩子同函数）。扫杀 = TERM 面：
+    // launchCli TERM 处理器自收引擎孙进程（reapAll），exitCode 0 = 优雅关停
+    // 走通；KILL 直杀会孤儿化引擎（附则①勿过早 KILL 截断 execution 自收）。
     const swept = reg.sweepRegisteredChildren()
     expect(swept).toBeGreaterThanOrEqual(1)
     await waitForAllDead('中断后注册子未被扫杀', dirInt, 10_000)
+    const hostExit = await new Promise<number | null>(resolve => {
+      if (host.proc.exitCode !== null) { resolve(host.proc.exitCode); return }
+      host.proc.once('exit', code => resolve(code))
+    })
+    expect(hostExit, '扫杀须经 TERM 优雅关停（exitCode 0，引擎孙进程获自收）').toBe(0)
     // 负控：扫杀不波及邻接未注册子
     expect(pidAlive(adjacent.pid)).toBe(true)
     adjacent.kill('SIGKILL')
