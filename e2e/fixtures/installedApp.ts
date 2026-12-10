@@ -25,6 +25,7 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { sanitizePathLikeEngine } from './sanitizePath.ts'
 import { minimalProfileSettings } from './engineProfile.ts'
+import { reapChild, registerChild } from './childRegistry'
 
 export interface InstalledManifest {
   name: string
@@ -306,16 +307,16 @@ export async function launchSourceHostReproduction(opts: { sessionsDir: string; 
     cwd: REPO_ROOT,
     stdio: ['ignore', 'pipe', 'pipe'],
   })
+  registerChild(child, 'source host')
   const ready = await consumeReadyLine(child, 'source host')
   return {
     baseUrl: `http://127.0.0.1:${ready.port}`,
     redeemUrl: `http://127.0.0.1:${ready.port}/auth/redeem?token=${encodeURIComponent(ready.token)}`,
     sessionsDir: opts.sessionsDir,
     close(): void {
-      child.kill('SIGTERM')
-      // 优雅关闭序（launchCli 内建）；兜底强杀防残进程。
-      const timer = setTimeout(() => child.kill('SIGKILL'), 5000)
-      child.once('exit', () => clearTimeout(timer))
+      // W-MAINT-3 T1 正常收尾等退出：TERM → 20s 宽限（> launchCli 自收预算
+      // ≈9s）→ KILL → 5s 等退出 → 记账；不再 5s 死等形（spawn 即登记在册）。
+      void reapChild(child, { label: 'source host close' })
       rmSync(root, { recursive: true, force: true })
     },
   }
@@ -332,13 +333,18 @@ export interface InstalledBinHandle {
   close(): void
 }
 
-/** 就绪协议消费（stdout 恰一行 JSON {ready,port,token}，30s 超时）。 */
-function consumeReadyLine(child: ReturnType<typeof spawn>, label: string): Promise<{ ready: true; port: number; token: string }> {
+/** 就绪协议消费（stdout 恰一行 JSON {ready,port,token}，30s 超时）。
+ *  导出 + timeoutMs 可注入（W-MAINT-3 T1 判别腿用；缺省 30s 零行为变）。 */
+export function consumeReadyLine(
+  child: ReturnType<typeof spawn>,
+  label: string,
+  timeoutMs = 30_000,
+): Promise<{ ready: true; port: number; token: string }> {
   let stderrBuf = ''
   child.stderr?.on('data', (d: Buffer) => { stderrBuf += d.toString() })
   return new Promise((resolve, reject) => {
     let buf = ''
-    const timer = setTimeout(() => reject(new Error(`${label} not ready in 30s; stderr: ${stderrBuf.slice(-2000)}`)), 30_000)
+    const timer = setTimeout(() => reject(new Error(`${label} not ready in ${Math.round(timeoutMs / 1000)}s; stderr: ${stderrBuf.slice(-2000)}`)), timeoutMs)
     child.stdout?.on('data', (d: Buffer) => {
       buf += d.toString()
       const nl = buf.indexOf('\n')
@@ -352,6 +358,11 @@ function consumeReadyLine(child: ReturnType<typeof spawn>, label: string): Promi
       }
     })
     child.on('exit', code => { clearTimeout(timer); reject(new Error(`${label} exited early (${code}); stderr: ${stderrBuf.slice(-2000)}`)) })
+  }).catch(async (error: unknown) => {
+    // W-MAINT-3 T1 ready 失败臂：拒绝前收尸（此刻 handle 不存在，调用方无从
+    // close()——审计实证①泄漏本相），原始 Error 原样上抛。
+    try { await reapChild(child, { graceMs: 10_000, label: `${label} ready 失败` }) } catch { /* 收尸失败不掩盖原错误 */ }
+    throw error
   })
 }
 
@@ -377,6 +388,7 @@ export async function launchInstalledBin(app: InstalledApp, sessionsDir: string)
     env: { ...process.env, PATH: bunlessPath },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
+  registerChild(child, 'installed bin')
   const ready = await consumeReadyLine(child, 'installed bin')
   return {
     baseUrl: `http://127.0.0.1:${ready.port}`,
@@ -384,9 +396,7 @@ export async function launchInstalledBin(app: InstalledApp, sessionsDir: string)
     token: ready.token,
     pid: child.pid ?? -1,
     close(): void {
-      child.kill('SIGTERM')
-      const timer = setTimeout(() => child.kill('SIGKILL'), 5000)
-      child.once('exit', () => clearTimeout(timer))
+      void reapChild(child, { label: 'installed bin close' })
     },
   }
 }
@@ -491,6 +501,7 @@ export async function launchInstalledBinExecution(app: InstalledApp, opts?: {
     env: { ...process.env, PATH: execPath, ATLAS_CONFIG_DIR: cfgDir },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
+  registerChild(child, 'installed bin (execution)')
   const ready = await consumeReadyLine(child, 'installed bin (execution)')
   return {
     baseUrl: `http://127.0.0.1:${ready.port}`,
@@ -502,9 +513,7 @@ export async function launchInstalledBinExecution(app: InstalledApp, opts?: {
     scopeDir,
     cfgDir,
     close(): void {
-      child.kill('SIGTERM')
-      const timer = setTimeout(() => child.kill('SIGKILL'), 5000)
-      child.once('exit', () => clearTimeout(timer))
+      void reapChild(child, { label: 'installed bin (execution) close' })
       // 诊断门控（ATLASWEB_EXEC_KEEP_ROOT=1）：保留 root 供引擎侧转录取证
       // （0.1.8 gate r3 后 terminal 面抖动定谳用；默认不变即焚）。
       if (process.env.ATLASWEB_EXEC_KEEP_ROOT) {

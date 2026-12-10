@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createInterface } from 'node:readline'
+import { reapChild, registerChild } from '../../../../e2e/fixtures/childRegistry'
 
 const LAUNCH_CLI = fileURLToPath(new URL('../../../../packages/web-host/src/launchCli.ts', import.meta.url))
 
@@ -60,6 +61,9 @@ export async function launchHost(opts: {
     ...(opts.extraArgs ?? []),
   ]
   const proc = spawn('bun', args, { stdio: ['ignore', 'pipe', 'pipe'] })
+  // W-MAINT-3 T1：spawn 即登记——ready 失败（handle 不存在）与收尾中断
+  // 两臂的收尸面共用本注册表（reapChild + 出口扫杀兜底）。
+  registerChild(proc, `launchHost scope=${opts.scopes.map(s => s.id).join(',')}`)
   const stderrTail: string[] = []
   proc.stderr!.on('data', (d: Buffer) => {
     stderrTail.push(d.toString())
@@ -87,20 +91,25 @@ export async function launchHost(opts: {
     })
   })
 
-  const { port, token } = await ready
+  let readyResult: { port: number; token: string }
+  try {
+    readyResult = await ready
+  } catch (error) {
+    // W-MAINT-3 T1 ready 失败臂：拒绝前收尸（handle 不存在——调用方无从
+    // stop()），原始 Error 原样上抛（message 面不变，判别腿断言引用）。
+    await reapChild(proc, { graceMs: 10_000, label: 'launchHost ready 失败' })
+    throw error
+  }
   return {
     proc,
-    port,
-    token,
+    port: readyResult.port,
+    token: readyResult.token,
     get stderrTail() { return stderrTail.join('') },
-    stop() {
-      return new Promise(resolve => {
-        if (proc.exitCode !== null || proc.signalCode !== null) { resolve(proc.exitCode); return }
-        proc.once('exit', code => resolve(code))
-        proc.kill('SIGTERM')
-        // 优雅关闭兜底：5s 后强杀
-        setTimeout(() => { if (proc.exitCode === null && proc.signalCode === null) proc.kill('SIGKILL') }, 5000).unref()
-      })
+    async stop() {
+      // W-MAINT-3 T1 正常收尾等退出：TERM → 20s 宽限（> launchCli 自收预算
+      // ≈9s）→ KILL → 5s 等退出 → 记账；不再用 5s unref 死等形。
+      await reapChild(proc, { label: 'launchHost stop' })
+      return proc.exitCode
     },
   }
 }
