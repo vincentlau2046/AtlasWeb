@@ -250,6 +250,11 @@ async function openExecutionApp(page: Page, host: ExecutionHostHandle): Promise<
 // ——— S5 Enter 提交 + IME composition ———
 
 test('new session: Enter submits; IME composition Enter does not', async ({ page }) => {
+  // W-MAINT-3 T2 共享上限（工单 M2）：腿含两真引擎回合（:271/:293 两 poll
+  // 180s + visible 90s 各自为政），旧外层 120s = 截断红（判别实证：真引擎
+  // 两回合腿在 turn 2 poll 内被外层击杀）。220s = 整腿共享上限（> 两回合
+  // 真实时延峰 + UI 等待；poll/visible 内层预算只是吸收峰不挨个相加）。
+  test.setTimeout(220_000)
   const host = await launchInstalledBinExecution(installed)
   try {
     await openExecutionApp(page, host)
