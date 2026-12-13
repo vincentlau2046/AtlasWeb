@@ -21,7 +21,7 @@
  *    缺失/空值构造即硬错，不回落 ambient——F2 裁定，'atlas-local-ambient'
  *    仅 CLI 车道零参默认，web 车道不可见）。
  *
- * 格 5 新会话创建（W-USE-1 ④）：pinned 0.1.143 `webExecutionV0` 命令并型
+ * 格 5 新会话创建（W-USE-1 ④）：pinned 0.1.146 `webExecutionV0` 命令并型
  * 无 session.create 且 bind.sessionId 全命令必填（协议假定会话先存；0.1.131
  * 时点初判，0.1.143 re-pin 复验 @2026-12-04）——
  * 创建路径 = route 层直调 runner 级新入口（kernel 命令并型零触）：spawn

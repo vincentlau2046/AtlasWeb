@@ -1,3 +1,4 @@
+import { extraHost, extraAuthority } from '../../../tests/loopbackFixture'
 import { describe, expect, test } from 'bun:test'
 
 // 启动入口 seam（裁定 ③，E2E-01/02 锚定面）：
@@ -516,21 +517,21 @@ describe('launchCli seam (E2E-01/02 anchor)', () => {
       expect(stderr).toContain('literal IP or localhost')
     })
 
-    test('happy: --host 127.0.0.2 → ready.host 字段 + fence 扩展放行/集外仍拒 + Origin 全形精确', async () => {
-      const { child, ready } = await spawnReadyG4(['--host', '127.0.0.2'])
+    test('happy: --host extraHost → ready.host 字段 + fence 扩展放行/集外仍拒 + Origin 全形精确', async () => {
+      const { child, ready } = await spawnReadyG4(['--host', extraHost])
       try {
-        expect(ready['host']).toBe('127.0.0.2')
+        expect(ready['host']).toBe(extraHost)
         const port = ready['port'] as number
         // fence 过（扩展集内）→ auth 层（无 cookie 401，非 403）。
-        const allowed = await fetch(`http://127.0.0.2:${port}/sessions`, { headers: { host: `127.0.0.2:${port}` } })
+        const allowed = await fetch(`http://${extraAuthority}:${port}/sessions`, { headers: { host: `${extraAuthority}:${port}` } })
         expect(allowed.status).toBe(401)
         // 扩展集精确值之外仍拒（127.0.0.9 ∉ {loopback 族, 127.0.0.2}）。
-        const denied = await fetch(`http://127.0.0.2:${port}/sessions`, { headers: { host: `127.0.0.9:${port}` } })
+        const denied = await fetch(`http://${extraAuthority}:${port}/sessions`, { headers: { host: `127.0.0.9:${port}` } })
         expect(denied.status).toBe(403)
         // ②段：Origin authority 全形精确——同形通、错端口拒。
-        const sameOrigin = await fetch(`http://127.0.0.2:${port}/sessions`, { headers: { host: `127.0.0.2:${port}`, origin: `http://127.0.0.2:${port}` } })
+        const sameOrigin = await fetch(`http://${extraAuthority}:${port}/sessions`, { headers: { host: `${extraAuthority}:${port}`, origin: `http://${extraAuthority}:${port}` } })
         expect(sameOrigin.status).toBe(401)
-        const wrongPort = await fetch(`http://127.0.0.2:${port}/sessions`, { headers: { host: `127.0.0.2:${port}`, origin: `http://127.0.0.2:9999` } })
+        const wrongPort = await fetch(`http://${extraAuthority}:${port}/sessions`, { headers: { host: `${extraAuthority}:${port}`, origin: `http://${extraAuthority}:9999` } })
         expect(wrongPort.status).toBe(403)
       } finally {
         child.kill('SIGKILL')
@@ -542,7 +543,7 @@ describe('launchCli seam (E2E-01/02 anchor)', () => {
       try {
         expect(ready['host']).toBe('127.0.0.1')
         const port = ready['port'] as number
-        const extra = await fetch(`http://127.0.0.1:${port}/sessions`, { headers: { host: `127.0.0.2:${port}` } })
+        const extra = await fetch(`http://127.0.0.1:${port}/sessions`, { headers: { host: `${extraAuthority}:${port}` } })
         expect(extra.status).toBe(403)
         const loopback = await fetch(`http://127.0.0.1:${port}/sessions`, { headers: { host: `127.0.0.1:${port}` } })
         expect(loopback.status).toBe(401)
@@ -553,31 +554,31 @@ describe('launchCli seam (E2E-01/02 anchor)', () => {
 
     // —— V2 gate 安装面通腿的源树形（F4 2026-12-01 §2 通腿映射残面 Δ；
     // gate 日对 0.1.6 候选制品复跑同面）——
-    test('gate ②⑤ 200 形：--host 127.0.0.2 → redeem → cookie → Host/Origin authority 全形 → 200（fence 过 + 鉴权过全链）', async () => {
-      const { child, ready } = await spawnReadyG4(['--host', '127.0.0.2'])
+    test('gate ②⑤ 200 形：--host extraHost → redeem → cookie → Host/Origin authority 全形 → 200（fence 过 + 鉴权过全链）', async () => {
+      const { child, ready } = await spawnReadyG4(['--host', extraHost])
       try {
-        expect(ready['host']).toBe('127.0.0.2')
+        expect(ready['host']).toBe(extraHost)
         const port = ready['port'] as number
-        const base = `http://127.0.0.2:${port}`
-        const redeem = await fetch(`${base}/auth/redeem?token=${encodeURIComponent(ready['token'] as string)}`, { headers: { host: `127.0.0.2:${port}` } })
+        const base = `http://${extraAuthority}:${port}`
+        const redeem = await fetch(`${base}/auth/redeem?token=${encodeURIComponent(ready['token'] as string)}`, { headers: { host: `${extraAuthority}:${port}` } })
         expect(redeem.status).toBe(200)
         const cookie = /atlas_session=([^;]+)/.exec(redeem.headers.get('set-cookie') ?? '')![1]!
         // ②：Host = 配置值 + cookie → 200（非 401——auth 链全过）。
-        const withHost = await fetch(`${base}/sessions?scopeId=main`, { headers: { host: `127.0.0.2:${port}`, cookie: `atlas_session=${cookie}` } })
+        const withHost = await fetch(`${base}/sessions?scopeId=main`, { headers: { host: `${extraAuthority}:${port}`, cookie: `atlas_session=${cookie}` } })
         expect(withHost.status).toBe(200)
         // ⑤：Origin ↔ Host authority 全形一致 + cookie → 200。
-        const withOrigin = await fetch(`${base}/sessions?scopeId=main`, { headers: { host: `127.0.0.2:${port}`, origin: `http://127.0.0.2:${port}`, cookie: `atlas_session=${cookie}` } })
+        const withOrigin = await fetch(`${base}/sessions?scopeId=main`, { headers: { host: `${extraAuthority}:${port}`, origin: `http://${extraAuthority}:${port}`, cookie: `atlas_session=${cookie}` } })
         expect(withOrigin.status).toBe(200)
       } finally {
         child.kill('SIGKILL')
       }
     })
 
-    test('gate ④ 跨源真 HTTP：--host 127.0.0.2 → Origin http://evil.example → 403（fence 先于 auth 拒）', async () => {
-      const { child, ready } = await spawnReadyG4(['--host', '127.0.0.2'])
+    test('gate ④ 跨源真 HTTP：--host extraHost → Origin http://evil.example → 403（fence 先于 auth 拒）', async () => {
+      const { child, ready } = await spawnReadyG4(['--host', extraHost])
       try {
         const port = ready['port'] as number
-        const cross = await fetch(`http://127.0.0.2:${port}/sessions`, { headers: { host: `127.0.0.2:${port}`, origin: 'http://evil.example' } })
+        const cross = await fetch(`http://${extraAuthority}:${port}/sessions`, { headers: { host: `${extraAuthority}:${port}`, origin: 'http://evil.example' } })
         expect(cross.status).toBe(403)
       } finally {
         child.kill('SIGKILL')

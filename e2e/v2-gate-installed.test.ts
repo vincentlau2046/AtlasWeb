@@ -29,7 +29,7 @@ import { installTgz, type InstalledApp } from './fixtures/installedApp.ts'
 const tgz = process.env.ATLASWEB_TGZ
 const gateable = typeof tgz === 'string' && tgz.startsWith('/')
 
-const HOST_GIVEN = '127.0.0.2' // 本机 loopback /8 内字面量，避免 LAN 暴露（F4 票面）
+import { extraHost as HOST_GIVEN, extraAuthority } from '../tests/loopbackFixture'
 
 if (!gateable) {
   test('V2 gate installed runner: ATLASWEB_TGZ 缺席 → 如实 skip（gate 日 env 单跑）', () => {
@@ -96,8 +96,8 @@ if (!gateable) {
       expect(typeof ready['token']).toBe('string')
       const port = ready['port'] as number
       // ② 前置：redeem → cookie（Host=给值；全链父进程不直造 cookie）。
-      const redeem = await fetch(`http://${HOST_GIVEN}:${port}/auth/redeem?token=${encodeURIComponent(ready['token'] as string)}`, {
-        headers: { host: `${HOST_GIVEN}:${port}` },
+      const redeem = await fetch(`http://${extraAuthority}:${port}/auth/redeem?token=${encodeURIComponent(ready['token'] as string)}`, {
+        headers: { host: `${extraAuthority}:${port}` },
       })
       expect(redeem.status).toBe(200)
       cookie = /atlas_session=([^;]+)/.exec(redeem.headers.get('set-cookie') ?? '')![1]!
@@ -105,15 +105,15 @@ if (!gateable) {
 
     test('② Host = 给值:port + cookie → 200 全链（fence 过 + auth 过）', async () => {
       const port = ready['port'] as number
-      const res = await fetch(`http://${HOST_GIVEN}:${port}/sessions?scopeId=main`, {
-        headers: { host: `${HOST_GIVEN}:${port}`, cookie: `atlas_session=${cookie}` },
+      const res = await fetch(`http://${extraAuthority}:${port}/sessions?scopeId=main`, {
+        headers: { host: `${extraAuthority}:${port}`, cookie: `atlas_session=${cookie}` },
       })
       expect(res.status).toBe(200)
     })
 
     test('③ Host = 集外 → 403（fence 扩展集精确值之外）', async () => {
       const port = ready['port'] as number
-      const res = await fetch(`http://${HOST_GIVEN}:${port}/sessions`, {
+      const res = await fetch(`http://${extraAuthority}:${port}/sessions`, {
         headers: { host: `127.0.0.9:${port}` },
       })
       expect(res.status).toBe(403)
@@ -121,16 +121,16 @@ if (!gateable) {
 
     test('④ evil Origin → 403（fence 先于 auth 拒）', async () => {
       const port = ready['port'] as number
-      const res = await fetch(`http://${HOST_GIVEN}:${port}/sessions`, {
-        headers: { host: `${HOST_GIVEN}:${port}`, origin: 'http://evil.example' },
+      const res = await fetch(`http://${extraAuthority}:${port}/sessions`, {
+        headers: { host: `${extraAuthority}:${port}`, origin: 'http://evil.example' },
       })
       expect(res.status).toBe(403)
     })
 
     test('⑤ Origin ↔ Host authority 全形一致 + cookie → 200', async () => {
       const port = ready['port'] as number
-      const res = await fetch(`http://${HOST_GIVEN}:${port}/sessions?scopeId=main`, {
-        headers: { host: `${HOST_GIVEN}:${port}`, origin: `http://${HOST_GIVEN}:${port}`, cookie: `atlas_session=${cookie}` },
+      const res = await fetch(`http://${extraAuthority}:${port}/sessions?scopeId=main`, {
+        headers: { host: `${extraAuthority}:${port}`, origin: `http://${extraAuthority}:${port}`, cookie: `atlas_session=${cookie}` },
       })
       expect(res.status).toBe(200)
     })
