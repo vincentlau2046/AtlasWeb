@@ -506,8 +506,13 @@ describe('T2④ 信号臂 + 邻接负控', () => {
     const home = tempHome()
     const proc = spawnEntry(home, ['--no-open']) // 工单钉形：bare 腿一律 --no-open
     try {
-      const out = await entryStdout(proc, /auth\/redeem\?token=/)
+      // resolve 信号 = 末行 Data directory（第二 write）：等它时先写的 redeem
+      // 链接行必已在 buf。以 URL 行为信号则两 write 分 chunk 到达时（宿主高
+      // 负载实证，mainline 实物核 ⑪）Data directory 落在 resolve 后不进 buf
+      // ——捕获窗口竞争，非产品缺陷（personalMode 两行为连续同步 write）。
+      const out = await entryStdout(proc, /Data directory:/)
       expect(out).toMatch(/Data directory/)
+      expect(out).toMatch(/auth\/redeem\?token=/)
       const kids = childPids(proc.pid)
       expect(kids.length).toBe(1) // 监督器单子（无 detached reaper 形）
       proc.kill('SIGINT')
@@ -574,8 +579,13 @@ describe('T2⑤ actor 兜底 + 引擎/cfg 缺席告警臂', () => {
       const errLines: string[] = []
       proc.stderr?.setEncoding('utf8')
       proc.stderr?.on('data', (c: string) => errLines.push(c))
-      const out = await entryStdout(proc, /auth\/redeem\?token=/)
+      // resolve 信号 = 末行 Data directory（第二 write）：等它时先写的 redeem
+      // 链接行必已在 buf。以 URL 行为信号则两 write 分 chunk 到达时（宿主高
+      // 负载实证，mainline 实物核 ⑪）Data directory 落在 resolve 后不进 buf
+      // ——捕获窗口竞争，非产品缺陷（personalMode 两行为连续同步 write）。
+      const out = await entryStdout(proc, /Data directory:/)
       expect(out).toMatch(/Data directory/)
+      expect(out).toMatch(/auth\/redeem\?token=/)
       // PATH 操纵（去 atlas + 去 xdg-open/open）观测在 env 注入形：监督器已带
       // 净 PATH 消除面 spawn——此处以引擎告警行 + 就绪可达直证缺席非致命。
       const kids = childPids(proc.pid)
