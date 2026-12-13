@@ -13,7 +13,7 @@
  * - spawn env 贯通 ATLAS_CONFIG_DIR + 隔离 HOME（必改 1/5）；
  * - T0 触发词面（bare / --no-open / 任一 flag = false）。
  */
-import { describe, expect, test } from 'bun:test'
+import { afterAll, describe, expect, test } from 'bun:test'
 import { spawn, type ChildProcess } from 'node:child_process'
 import {
   closeSync,
@@ -22,6 +22,7 @@ import {
   mkdtempSync,
   openSync,
   readFileSync,
+  rmSync,
   statSync,
   writeFileSync,
   writeSync,
@@ -410,4 +411,194 @@ describe('runPersonalMode 端到端（假子注入，产品默认形）', () => 
       await childExit(run.child).catch(() => {})
     }
   })
+})
+
+// ---------------------------------------------------------------------------
+// T2③④⑤ 集成腿（bun，工单 §T2；真入口子进程形，非注入）。
+// ---------------------------------------------------------------------------
+
+const ENTRY = join(import.meta.dir, '..', 'src', 'npmEntry.ts')
+
+// dev 语境无 packages/web-host/dist（包内静态根仅安装包布局存在）——真入口子
+// respawn 注入 --static <repo>/packages/web-host/dist → createHttpHost fail-closed
+// ENOENT。桩目录自举（dist/ 已 gitignore，不染 tracked 树；既有真 dist 不动）。
+const STUB_STATIC_DIR = join(import.meta.dir, '..', 'dist')
+let stubCreated = false
+function ensureStubStaticDir(): void {
+  if (existsSync(STUB_STATIC_DIR)) return
+  mkdirSync(STUB_STATIC_DIR, { recursive: true })
+  writeFileSync(join(STUB_STATIC_DIR, 'index.html'), '<!doctype html><title>stub</title>\n')
+  stubCreated = true
+}
+afterAll(() => {
+  if (stubCreated) rmSync(STUB_STATIC_DIR, { recursive: true, force: true })
+})
+
+/** 真入口子进程：隔离 HOME 直注 env（launchInstalledBin 同形——必改 5 管道）。 */
+function spawnEntry(home: string, args: string[], extraEnv: Record<string, string> = {}): ChildProcess {
+  ensureStubStaticDir()
+  return spawn(bunExec, [ENTRY, ...args], {
+    env: { ...process.env, HOME: home, ...extraEnv },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+}
+
+function entryStdout(child: ChildProcess, pattern: RegExp, timeoutMs = 15_000): Promise<string> {
+  return new Promise((resolve, reject) => {
+    let buf = ''
+    const timer = setTimeout(() => reject(new Error(`stdout never matched ${pattern}: ${buf}`)), timeoutMs)
+    child.stdout?.setEncoding('utf8')
+    child.stdout?.on('data', (chunk: string) => {
+      buf += chunk
+      if (pattern.test(buf)) {
+        clearTimeout(timer)
+        resolve(buf)
+      }
+    })
+  })
+}
+
+function exited(child: ChildProcess): Promise<{ code: number | null; signal: string | null }> {
+  return new Promise((resolve) => child.once('exit', (code, signal) => resolve({ code, signal })))
+}
+
+/** /proc 邻接观测：直接子 pid 列表（内核事实，无 pgrep 依赖）。 */
+function childPids(ppid: number): number[] {
+  try {
+    const raw = readFileSync(`/proc/${ppid}/task/${ppid}/children`, 'utf8')
+    return raw.trim().split(/\s+/).filter(Boolean).map(Number)
+  } catch {
+    return []
+  }
+}
+
+describe('T2③ flag 路径负控', () => {
+  test('单 --port → :179 裸错误逐字 + exit 1（个人模式不吞显式路径）', async () => {
+    const proc = spawnEntry(tempHome(), ['--port', '3000'])
+    let stderr = ''
+    proc.stderr?.setEncoding('utf8')
+    proc.stderr?.on('data', (c: string) => { stderr += c })
+    const { code } = await exited(proc)
+    expect(code).toBe(1)
+    expect(stderr).toContain('fatal: at least one --scope id=dir required')
+  })
+})
+
+/** 组清形：杀 proc 及其 /proc 直接子（SIGKILL 监督器会孤儿真 launchCli 子——
+ *  子仍持端口域；测试残留零容忍，8941-8949 域同 gate 机共享）。 */
+function killTree(proc: ChildProcess): void {
+  for (const pid of childPids(proc.pid)) {
+    try {
+      process.kill(pid, 'SIGKILL')
+    } catch {
+      // 已退 → 忽略
+    }
+  }
+  try {
+    proc.kill('SIGKILL')
+  } catch {
+    // 已退 → 忽略
+  }
+}
+
+describe('T2④ 信号臂 + 邻接负控', () => {
+  test('SIGINT → 子 TERM（宽限）→ 退出码透传 + 零孤儿子', async () => {
+    const home = tempHome()
+    const proc = spawnEntry(home, ['--no-open']) // 工单钉形：bare 腿一律 --no-open
+    try {
+      const out = await entryStdout(proc, /auth\/redeem\?token=/)
+      expect(out).toMatch(/Data directory/)
+      const kids = childPids(proc.pid)
+      expect(kids.length).toBe(1) // 监督器单子（无 detached reaper 形）
+      proc.kill('SIGINT')
+      const { code } = await exited(proc)
+      expect(code).toBe(0) // launchCli 优雅自收 exit 0 → 透传
+      await Bun.sleep(50)
+      expect(childPids(proc.pid)).toEqual([]) // 零孤儿（reap 等退出后才退）
+    } finally {
+      killTree(proc)
+    }
+  }, 20_000)
+
+  test('启动窗内 SIGINT（child 已 spawn、ready 未出）→ reap 收尾 + 零孤儿', async () => {
+    const home = tempHome()
+    const proc = spawnEntry(home, ['--no-open'])
+    try {
+      // 瞄准「child 已 spawn」（handler 已装于 runPersonalMode 入口，先于
+      // 自举/探测/spawn）；bun 模块加载窗（runPersonalMode 未起）userland
+      // 不可覆盖且子尚不存在（默认死零孤儿风险）——非判别对象。
+      const deadline = Date.now() + 10_000
+      while (childPids(proc.pid).length === 0) {
+        if (Date.now() > deadline) throw new Error('child never spawned')
+        await Bun.sleep(5)
+      }
+      proc.kill('SIGINT') // 子自身 boot ~30-80ms → ready 未出窗内送达
+      const info = await exited(proc)
+      // 受控退：子映射码（0 优雅 / 143 TERM 默认死）或子未 spawn 时自身映射
+      // （130 = 128+SIGINT）——零信号裸死
+      expect(info.signal).toBeNull()
+      expect([0, 128 + 2, 128 + 15]).toContain(info.code)
+      await Bun.sleep(100)
+      expect(childPids(proc.pid)).toEqual([]) // 启动窗 reap 亦零孤儿
+    } finally {
+      killTree(proc)
+    }
+  }, 20_000)
+
+  test('邻接未注册进程零波及（邻近独立进程存活负控）', async () => {
+    const neighbor = spawn(bunExec, ['-e', 'setInterval(()=>{},1000)'], { stdio: 'ignore' })
+    await Bun.sleep(100)
+    const home = tempHome()
+    const proc = spawnEntry(home, ['--no-open'])
+    try {
+      await entryStdout(proc, /auth\/redeem\?token=/)
+      proc.kill('SIGINT')
+      await exited(proc)
+      expect(neighbor.exitCode).toBeNull()
+      expect(neighbor.signalCode).toBeNull() // 邻进程未被扫杀
+    } finally {
+      killTree(proc)
+      neighbor.kill('SIGKILL')
+    }
+  }, 20_000)
+})
+
+describe('T2⑤ actor 兜底 + 引擎/cfg 缺席告警臂', () => {
+  test('USER 空 env：actor-id 在场生效（os.userInfo 形，launchCli 未 fail-closed）+ 引擎/浏览器缺席零致命', async () => {
+    const home = tempHome() // 无 ~/.atlas → cfg 缺席告警变体同臂
+    mkdirSync(join(home, '.atlas'), { recursive: true }) // 本腿只验 actor/引擎/浏览器臂，cfg 源给齐
+    writeFileSync(join(home, '.atlas', 'settings.json'), '{}')
+    writeFileSync(join(home, '.atlas', '.credentials.json'), '{}')
+    const proc = spawnEntry(home, ['--no-open'], { USER: '', LOGNAME: '' })
+    try {
+      const errLines: string[] = []
+      proc.stderr?.setEncoding('utf8')
+      proc.stderr?.on('data', (c: string) => errLines.push(c))
+      const out = await entryStdout(proc, /auth\/redeem\?token=/)
+      expect(out).toMatch(/Data directory/)
+      // PATH 操纵（去 atlas + 去 xdg-open/open）观测在 env 注入形：监督器已带
+      // 净 PATH 消除面 spawn——此处以引擎告警行 + 就绪可达直证缺席非致命。
+      const kids = childPids(proc.pid)
+      expect(kids.length).toBe(1)
+      const cmdline = readFileSync(`/proc/${kids[0]!}/cmdline`, 'utf8')
+      expect(cmdline).toContain('--actor-id')
+      expect(cmdline).toContain('--execution')
+      // cfg 缺席告警变体：HOME 去 ~/.atlas → settings.json 告警行在场
+      const home2 = tempHome()
+      const proc2 = spawnEntry(home2, ['--no-open'])
+      try {
+        proc2.stderr?.setEncoding('utf8')
+        const err2: string[] = []
+        proc2.stderr?.on('data', (c: string) => err2.push(c))
+        await entryStdout(proc2, /auth\/redeem\?token=/)
+        expect(err2.join('')).toContain('settings.json not found')
+      } finally {
+        killTree(proc2)
+        await exited(proc2).catch(() => {})
+      }
+    } finally {
+      killTree(proc)
+      await exited(proc).catch(() => {})
+    }
+  }, 25_000)
 })

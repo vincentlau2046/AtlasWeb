@@ -353,6 +353,32 @@ export async function runPersonalMode(options: PersonalModeOptions = {}): Promis
   const home = options.home ?? process.env.HOME ?? homedir()
   const dataDir = personalDataDir(home)
 
+  // 信号装挂挂最前（自举/端口探测/spawn 任一窗内 SIGINT/TERM 皆受控退——
+  // handler 迟于这些窗 = 默认死 + 孤儿子，判别腿实证）。子未 spawn 时按
+  // 自身信号 128+N 映射退；spawn 后 reap 子并透传其映射码。
+  let childRef: ChildProcess | null = null
+  if (options.installSignals !== false) {
+    let signaled = false
+    const forward = (signal: NodeJS.Signals) => {
+      if (signaled) {
+        childRef?.kill('SIGKILL') // 第二击强制
+        return
+      }
+      signaled = true
+      const own = 128 + (osConstants.signals[signal as keyof typeof osConstants.signals] ?? 1)
+      if (childRef === null) {
+        process.exit(own)
+      }
+      void reapChild(childRef, options.graceMs ?? PERSONAL_REAP_GRACE_MS).then((info) => {
+        process.exit(mapExitToCode(info))
+      })
+    }
+    // bun 语境 process.once 装的处理器不阻默认处置（实测 SIGINT default 仍杀
+    // 主进程）→ 必须 on 形；二击强制由 signaled 守卫承担。
+    process.on('SIGINT', () => forward('SIGINT'))
+    process.on('SIGTERM', () => forward('SIGTERM'))
+  }
+
   const { warnings, paths } = bootstrapPersonalData(dataDir, home)
   for (const w of warnings) streams.err.write(`warning: ${w}\n`)
 
@@ -376,6 +402,7 @@ export async function runPersonalMode(options: PersonalModeOptions = {}): Promis
       ...(options.extraChildEnv ?? {}),
     },
   })
+  childRef = child
 
   const ready = await waitForReady(child, options.readyTimeoutMs ?? PERSONAL_READY_TIMEOUT_MS, streams)
 
@@ -387,23 +414,6 @@ export async function runPersonalMode(options: PersonalModeOptions = {}): Promis
   const exitCode = new Promise<number>((resolve) => {
     child.once('exit', (code, signal) => resolve(mapExitToCode({ code, signal })))
   })
-
-  if (options.installSignals !== false) {
-    let signaled = false
-    const forward = (signal: NodeJS.Signals) => {
-      if (signaled) {
-        child.kill('SIGKILL') // 第二击强制
-        return
-      }
-      signaled = true
-      void reapChild(child, options.graceMs ?? PERSONAL_REAP_GRACE_MS).then((info) => {
-        process.exit(mapExitToCode(info))
-      })
-      void signal
-    }
-    process.once('SIGINT', () => forward('SIGINT'))
-    process.once('SIGTERM', () => forward('SIGTERM'))
-  }
 
   return {
     child,
