@@ -77,6 +77,7 @@ const nodeBuiltins = [
   'node:stream',
   'node:url',
   'node:util',
+  'node:os', // W-START-1 T1②：personalMode actor 兜底（os.userInfo，审计必改 6）+ homedir 兜底
 ]
 for (const builtin of nodeBuiltins) declared.add(builtin)
 

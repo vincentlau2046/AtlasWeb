@@ -1,0 +1,422 @@
+/**
+ * W-START-1 个人模式监督器——`atlasweb` 裸跑（argv 严格空 / 恰一 --no-open）
+ * = 自动装配 + 自动开浏览器（工单 v1.2 @2d4fc15；审计必改 1/2/4/5/6 折入形）。
+ *
+ * 形：合成 argv → spawn 同包入口子进程（bundle 语境 = server/atlasweb.js 自
+ * respawn，子 argv 非空走 npmEntry 既有「--static 注入 + main(argv)」路径，
+ * 零 sentinel）→ ready 行解析 → 友好链接打印 + 自动开浏览器 → 信号/退出码
+ * 透传。launchCli 内核与就绪协议零改动。
+ *
+ * 不变量（判别腿共守）：
+ * - 引擎落盘：引擎把回合转录写 `<ATLAS_CONFIG_DIR>/projects/<encoded-cwd>`
+ *   （installedApp fixture 同形）→ 子 env 必设 `ATLAS_CONFIG_DIR=<data>/cfg`
+ *   且合成 `--scope main=<cfg>/projects/<encode(<data>/ws)>`，encode 走产品
+ *   副本 sanitizePathLikeEngine（禁字面路径——双源漂移 = 新回合 UI 永不可见）。
+ * - 自举序：data 0700 → ws/ → cfg/ → cfg/projects/<enc>/ → cfg 自举
+ *   （~/.atlas settings/.credentials per-start 刷新拷贝 0600，缺席告警非致命）
+ *   → secret-file O_EXCL 'wx' 0600（已存在永不重写；既有违规权限/长度留给
+ *   launchCli 裸错误逐字透传，不静默修）→ 端口 listen-bind 探测（EADDRINUSE
+ *   顺延 +1，上界 8940+9 耗尽显性报错；listen(0) 形不采）→ spawn 子。
+ * - 收尾：自带最小 reap（TERM → 宽限 10s → KILL → 等退出），退出码/128+signal
+ *   映射显文透传；产品零 exit 扫杀、零 detached reaper、零 e2e/ import。
+ * - ready 解析限时 30s：超时 → 子 TERM + stderr 尾随出（原始 Error 形）。
+ * - 自动开浏览器：xdg-open（linux）/ open（darwin）数组参零 shell 拼接 +
+ *   stdio ignore + unref；缺席/失败/--no-open = 仅打印链接非致命。
+ */
+import { spawn, type ChildProcess } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
+import { accessSync, chmodSync, closeSync, constants as fsConstants, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:net'
+import { homedir, userInfo, constants as osConstants } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { sanitizePathLikeEngine } from './sanitizePath'
+
+/** 个人模式端口域（v1.2 钉死：8940 起顺延，上界 +9；listen(0) 不采）。 */
+export const DEFAULT_PERSONAL_PORT_RANGE = { start: 8940, end: 8949 } as const
+
+/** 个人模式 session TTL：1 年（工单 §0.7）。 */
+const PERSONAL_SESSION_TTL_MS = '31536000000'
+
+/** reap 宽限：≥ launchCli 自收预算 ≈9s（审计必改 2；非 20s 测试默认）。 */
+const PERSONAL_REAP_GRACE_MS = 10_000
+
+/** ready 解析限时族（工单 §T1）。 */
+const PERSONAL_READY_TIMEOUT_MS = 30_000
+
+/** 个人模式数据根 = ~/.atlasweb（工单 §5 自决：单目录 0700）。 */
+export function personalDataDir(home: string): string {
+  return join(home, '.atlasweb')
+}
+
+/** 数据根内布局单源派生（scope/secret/cfg 全走此函数，禁字面）。 */
+export function personalPaths(dataDir: string): {
+  dataDir: string
+  wsDir: string
+  cfgDir: string
+  scopeDir: string
+  secretPath: string
+} {
+  const wsDir = join(dataDir, 'ws')
+  const cfgDir = join(dataDir, 'cfg')
+  const scopeDir = join(cfgDir, 'projects', sanitizePathLikeEngine(wsDir))
+  const secretPath = join(dataDir, 'secret-file')
+  return { dataDir, wsDir, cfgDir, scopeDir, secretPath }
+}
+
+/** T0 触发词面：argv 严格空 / 恰一 --no-open = 个人模式；任一其它 flag = 现行为。 */
+export function isBarePersonalMode(argv: string[]): false | { openBrowser: boolean } {
+  if (argv.length === 0) return { openBrowser: true }
+  if (argv.length === 1 && argv[0] === '--no-open') return { openBrowser: false }
+  return false
+}
+
+/** actor 兜底（审计必改 6）：os.userInfo().username || 'personal'（缺席环境 try/catch）。 */
+export function resolveActorId(probe: () => string | undefined = defaultUserInfo): string {
+  return probe() || 'personal'
+}
+
+function defaultUserInfo(): string | undefined {
+  try {
+    return userInfo().username || undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** 合成 argv（工单 §T1 序：port/scope/execution/workspace/actor/secret/ttl；
+ *  --static 不在此列——子 respawn 走 npmEntry 既有注入形，单一来源）。 */
+export function personalArgv(args: { dataDir: string; port: number; actorId: string }): string[] {
+  const paths = personalPaths(args.dataDir)
+  return [
+    '--port',
+    String(args.port),
+    '--scope',
+    `main=${paths.scopeDir}`,
+    '--execution',
+    '--workspace',
+    `main=${paths.wsDir}`,
+    '--actor-id',
+    args.actorId,
+    '--secret-file',
+    paths.secretPath,
+    '--session-ttl-ms',
+    PERSONAL_SESSION_TTL_MS,
+  ]
+}
+
+/** 自举序（审计必改 4）。返回告警行（cfg 源缺席非致命）。 */
+export function bootstrapPersonalData(
+  dataDir: string,
+  home: string,
+): { warnings: string[]; paths: ReturnType<typeof personalPaths> } {
+  const paths = personalPaths(dataDir)
+  mkdirSync(dataDir, { recursive: true, mode: 0o700 })
+  mkdirSync(paths.wsDir, { recursive: true, mode: 0o700 })
+  mkdirSync(join(paths.cfgDir, 'projects', sanitizePathLikeEngine(paths.wsDir)), {
+    recursive: true,
+    mode: 0o700,
+  })
+  const warnings: string[] = []
+  const atlasSrc = join(home, '.atlas')
+  for (const name of ['settings.json', '.credentials.json']) {
+    const src = join(atlasSrc, name)
+    const dst = join(paths.cfgDir, name)
+    if (existsSync(src)) {
+      writeFileSync(dst, readFileSync(src), { mode: 0o600 })
+      chmodSync(dst, 0o600) // 既有文件再刷新时 writeFileSync mode 不追改 → 显式钉 0600
+    } else {
+      warnings.push(
+        `${name} not found in ${atlasSrc} — engine turns will fail until AtlasCode is configured (read-only browsing still works)`,
+      )
+    }
+  }
+  // secret-file：O_EXCL 'wx' 0600；已存在永不重写（重写 = 轮换 HMAC 杀并行 cookie）。
+  if (!existsSync(paths.secretPath)) {
+    const fd = openSync(paths.secretPath, 'wx', 0o600)
+    try {
+      writeFileSync(fd, randomBytes(32).toString('base64'))
+    } finally {
+      closeSync(fd)
+    }
+  }
+  return { warnings, paths }
+}
+
+/** 端口 bind 探测：listen(目标) 实占判定，EADDRINUSE 顺延 +1，上界耗尽显性报错。 */
+export async function probePort(
+  start: number = DEFAULT_PERSONAL_PORT_RANGE.start,
+  end: number = DEFAULT_PERSONAL_PORT_RANGE.end,
+): Promise<number> {
+  for (let port = start; port <= end; port++) {
+    if (await canBind(port)) return port
+  }
+  throw new Error(`no free port in [${start}, ${end}] for personal mode — free a port in this range or pass an explicit --port`)
+}
+
+function canBind(port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const server = createServer()
+    const done = (ok: boolean) => {
+      server.close()
+      resolve(ok)
+    }
+    server.once('listening', () => done(true))
+    server.once('error', () => done(false))
+    server.listen(port, '127.0.0.1')
+  })
+}
+
+/** 自带最小 reap（审计必改 2）：TERM → 宽限 → KILL → 等退出。零 exit 扫杀、零 detached reaper。 */
+export function reapChild(child: ChildProcess, graceMs: number = PERSONAL_REAP_GRACE_MS): Promise<{ code: number | null; signal: string | null }> {
+  return new Promise((resolve) => {
+    if (child.exitCode !== null || child.signalCode !== null) {
+      resolve({ code: child.exitCode, signal: child.signalCode })
+      return
+    }
+    const timer = setTimeout(() => child.kill('SIGKILL'), graceMs)
+    child.once('exit', (code, signal) => {
+      clearTimeout(timer)
+      resolve({ code, signal })
+    })
+    child.kill('SIGTERM')
+  })
+}
+
+/** 退出码/128+signal 映射显文透传（工单 §T1）。 */
+export function mapExitToCode(info: { code: number | null; signal: string | null }): number {
+  if (info.signal !== null) {
+    return 128 + (osConstants.signals[info.signal as keyof typeof osConstants.signals] ?? 1)
+  }
+  return info.code ?? 1
+}
+
+export interface ReadyInfo {
+  ready: true
+  port: number
+  token: string
+  host: string
+}
+
+interface Streams {
+  out: { write(s: string): void }
+  err: { write(s: string): void }
+}
+
+/**
+ * ready 行解析（就绪协议零改动消费面）：stdout 恰一 JSON 行
+ * `{"ready":true,"port","token","host"}`；ready 后 stdout/stderr 逐行转发
+ * （管道不积压——W-MAINT-3 drain 家族）；ready 前 stderr 留尾（帽 80 行）。
+ * 子先退 → 原始 Error 形 + stderr 尾随；超时 → 子 TERM + 超时 Error 形。
+ */
+export function waitForReady(
+  child: ChildProcess,
+  timeoutMs: number = PERSONAL_READY_TIMEOUT_MS,
+  streams: Streams = { out: process.stdout, err: process.stderr },
+): Promise<ReadyInfo> {
+  return new Promise((resolve, reject) => {
+    const stderrLines: string[] = []
+    let stdoutBuf = ''
+    let settled = false
+    let readySeen = false
+    let timer: ReturnType<typeof setTimeout> | null = null
+
+    const fail = (message: string) => {
+      if (settled) return
+      settled = true
+      if (timer !== null) clearTimeout(timer)
+      reject(new Error(message))
+    }
+    const tail = () => stderrLines.slice(-20).join('\n')
+
+    child.once('exit', (code, signal) => {
+      if (readySeen) return
+      fail(
+        `atlasweb personal mode: server exited before ready (exit code=${code} signal=${signal})\n${tail()}`,
+      )
+    })
+
+    timer = setTimeout(() => {
+      if (settled) return
+      child.kill('SIGTERM')
+      setTimeout(() => {
+        if (!settled && child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+      }, 2000)
+      fail(
+        `atlasweb personal mode: server did not become ready within ${timeoutMs}ms\n${tail()}`,
+      )
+    }, timeoutMs)
+
+    child.stdout?.setEncoding('utf8')
+    child.stdout?.on('data', (chunk: string) => {
+      stdoutBuf += chunk
+      for (;;) {
+        const idx = stdoutBuf.indexOf('\n')
+        if (idx === -1) break
+        const line = stdoutBuf.slice(0, idx)
+        stdoutBuf = stdoutBuf.slice(idx + 1)
+        if (!readySeen) {
+          let parsed: unknown
+          try {
+            parsed = JSON.parse(line)
+          } catch {
+            continue // ready 前 stdout 非 JSON 行：drain 不转发（友好输出保持净）
+          }
+          if (
+            parsed !== null &&
+            typeof parsed === 'object' &&
+            (parsed as { ready?: unknown }).ready === true
+          ) {
+            readySeen = true
+            settled = true
+            if (timer !== null) clearTimeout(timer)
+            resolve(parsed as ReadyInfo)
+            continue
+          }
+          continue
+        }
+        streams.out.write(`${line}\n`) // ready 后照转，管道不积压
+      }
+    })
+    child.stderr?.setEncoding('utf8')
+    child.stderr?.on('data', (chunk: string) => {
+      for (const line of chunk.split('\n')) {
+        if (line === '') continue
+        if (readySeen) streams.err.write(`${line}\n`)
+        else if (stderrLines.length < 80) stderrLines.push(line)
+      }
+    })
+  })
+}
+
+/** 引擎探测（工单 §T1）：PATH 扫描 `atlas` 可执行（零 shell），缺席告警非致命。 */
+export function engineProbe(env: NodeJS.ProcessEnv = process.env): { found: boolean; path?: string } {
+  for (const dir of (env.PATH ?? '').split(':')) {
+    if (dir === '') continue
+    const candidate = join(dir, 'atlas')
+    try {
+      accessSync(candidate, fsConstants.X_OK)
+      return { found: true, path: candidate }
+    } catch {
+      // 该目录无 atlas → 继续扫
+    }
+  }
+  return { found: false }
+}
+
+/** 自动开浏览器：数组参零 shell 拼接 + stdio ignore + unref；失败/缺席非致命。 */
+export function openInBrowser(
+  url: string,
+  platform: NodeJS.Platform = process.platform,
+  env: NodeJS.ProcessEnv = process.env,
+): void {
+  const cmd = platform === 'darwin' ? 'open' : 'xdg-open'
+  try {
+    const child = spawn(cmd, [url], { stdio: 'ignore', env })
+    child.once('error', () => {}) // 缺席 ENOENT：链接已打印，非致命
+    child.unref()
+  } catch {
+    // spawn 同步抛（极端）：链接已打印，非致命
+  }
+}
+
+export interface PersonalModeOptions {
+  /** 隔离 HOME（审计必改 5）：默认 env.HOME → os.homedir()；贯通监督器及其子。 */
+  home?: string
+  /** 子入口（默认本模块文件所在入口 = bundle server/atlasweb.js 自 respawn；测试注假子）。 */
+  entryPath?: string
+  execPath?: string
+  openBrowser?: boolean
+  readyTimeoutMs?: number
+  graceMs?: number
+  /** 产品默认装 SIGINT/SIGTERM 转发；测试进程注入 false（不劫持测试器）。 */
+  installSignals?: boolean
+  out?: { write(s: string): void }
+  err?: { write(s: string): void }
+  /** 子 env 直通（包装器/判别件观测面；产品零行为差）。 */
+  extraChildEnv?: Record<string, string>
+}
+
+export interface PersonalRun {
+  child: ChildProcess
+  ready: ReadyInfo
+  url: string
+  dataDir: string
+  paths: ReturnType<typeof personalPaths>
+  shutdown(): Promise<number>
+  exitPromise(): Promise<number>
+}
+
+/** 个人模式监督器主流程（§T1 自举序 → spawn → ready → 友好打印 → 开浏览器 → 透传）。 */
+export async function runPersonalMode(options: PersonalModeOptions = {}): Promise<PersonalRun> {
+  const streams: Streams = { out: options.out ?? process.stdout, err: options.err ?? process.stderr }
+  const home = options.home ?? process.env.HOME ?? homedir()
+  const dataDir = personalDataDir(home)
+
+  const { warnings, paths } = bootstrapPersonalData(dataDir, home)
+  for (const w of warnings) streams.err.write(`warning: ${w}\n`)
+
+  const port = await probePort()
+  const actorId = resolveActorId()
+  const argv = personalArgv({ dataDir, port, actorId })
+
+  // 引擎探测：缺席告警指装（非致命）
+  if (!engineProbe().found) {
+    streams.err.write(
+      "warning: engine 'atlas' not found on PATH — install AtlasCode CLI to run turns (web UI browsing still works)\n",
+    )
+  }
+
+  const child = spawn(options.execPath ?? process.execPath, [options.entryPath ?? entrySelf(), ...argv], {
+    stdio: ['ignore', 'pipe', 'pipe'],
+    env: {
+      ...process.env,
+      HOME: home,
+      ATLAS_CONFIG_DIR: paths.cfgDir,
+      ...(options.extraChildEnv ?? {}),
+    },
+  })
+
+  const ready = await waitForReady(child, options.readyTimeoutMs ?? PERSONAL_READY_TIMEOUT_MS, streams)
+
+  const url = `http://${ready.host}:${ready.port}/auth/redeem?token=${ready.token}`
+  streams.out.write(`AtlasWeb is running — open this link to start:\n  ${url}\n`)
+  streams.out.write(`Data directory: ${dataDir}\n`)
+  if (options.openBrowser !== false) openInBrowser(url)
+
+  const exitCode = new Promise<number>((resolve) => {
+    child.once('exit', (code, signal) => resolve(mapExitToCode({ code, signal })))
+  })
+
+  if (options.installSignals !== false) {
+    let signaled = false
+    const forward = (signal: NodeJS.Signals) => {
+      if (signaled) {
+        child.kill('SIGKILL') // 第二击强制
+        return
+      }
+      signaled = true
+      void reapChild(child, options.graceMs ?? PERSONAL_REAP_GRACE_MS).then((info) => {
+        process.exit(mapExitToCode(info))
+      })
+      void signal
+    }
+    process.once('SIGINT', () => forward('SIGINT'))
+    process.once('SIGTERM', () => forward('SIGTERM'))
+  }
+
+  return {
+    child,
+    ready,
+    url,
+    dataDir,
+    paths,
+    shutdown: async () => mapExitToCode(await reapChild(child, options.graceMs ?? PERSONAL_REAP_GRACE_MS)),
+    exitPromise: () => exitCode,
+  }
+}
+
+/** 子入口（bundle 语境 = 本文件编译产物自身 → 自 respawn 走既有非 bare 路径）。 */
+function entrySelf(): string {
+  return fileURLToPath(import.meta.url)
+}

@@ -18,17 +18,32 @@
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { main } from './launchCli'
+import { isBarePersonalMode, runPersonalMode } from './personalMode'
 
 const packagedStaticDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'dist')
 
 const argv = process.argv.slice(2)
-if (argv.includes('--static')) {
-  process.stderr.write('atlasweb: --static is not supported on the installed package (the static root is fixed to the packaged dist/)\n')
-  process.exit(2)
-}
-argv.push('--static', packagedStaticDir)
 
-main(argv).catch((error: unknown) => {
-  process.stderr.write(`fatal: ${(error as Error).message}\n`)
-  process.exit(1)
-})
+// W-START-1 T0 词面：argv 严格空 / 恰一 --no-open = 个人模式（自动装配 +
+// 自动开浏览器）；任一其它 flag = 现行为逐字（--no-open 混搭按现行
+// unknown-argument 错误，不特判）。--no-open 为监督器面，永不转发子进程。
+const bare = isBarePersonalMode(argv)
+if (bare) {
+  runPersonalMode({ openBrowser: bare.openBrowser, entryPath: fileURLToPath(import.meta.url) })
+    .then((run) => run.exitPromise().then((code) => process.exit(code)))
+    .catch((error: unknown) => {
+      process.stderr.write(`fatal: ${(error as Error).message}\n`)
+      process.exit(1)
+    })
+} else {
+  if (argv.includes('--static')) {
+    process.stderr.write('atlasweb: --static is not supported on the installed package (the static root is fixed to the packaged dist/)\n')
+    process.exit(2)
+  }
+  argv.push('--static', packagedStaticDir)
+
+  main(argv).catch((error: unknown) => {
+    process.stderr.write(`fatal: ${(error as Error).message}\n`)
+    process.exit(1)
+  })
+}
