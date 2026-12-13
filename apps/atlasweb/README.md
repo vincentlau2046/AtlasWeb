@@ -6,6 +6,38 @@ read-only Code view bundle: session list, conversation replay, search, and
 live follow over the [AtlasCode](https://www.npmjs.com/package/@atlaswork/atlascode)
 web-session runtime.
 
+## Quick start (personal mode)
+
+No configuration, two commands — running `atlasweb` with no arguments is
+the personal mode: it bootstraps a private data directory, prints a friendly
+open link, and opens your browser automatically.
+
+```sh
+npm install -g @atlasharness/atlasweb   # or @atlaswork/atlasweb
+atlasweb                                # that's it — browser opens when ready
+```
+
+- Data lives under `~/.atlasweb` (created `0700`): `ws/` is the authorized
+  workspace (the engine's working directory), `cfg/` carries a per-start
+  copy of your `~/.atlas` engine settings, and the device-local
+  `secret-file` (`0600`) keeps your login valid across restarts.
+- The server binds loopback (`127.0.0.1`), picking the first free port from
+  `8940`–`8949`. Each start prints a single-use redeem link; with a
+  desktop opener available the browser opens on it automatically
+  (`atlasweb --no-open` skips the auto-open and just prints the link).
+- Real turns require the AtlasCode engine CLI (`atlas`) on `PATH` with
+  `~/.atlas` configured (see "Execution lane" below); browsing works
+  without it.
+- Uninstall: `npm uninstall -g @atlasharness/atlasweb` and remove the data
+  directory with `rm -rf ~/.atlasweb`.
+
+Trust scope: this form is for a single user on a single device — the host
+binds loopback only and the session secret is a `0600` file on your device;
+anyone who can run processes as your user can read it.
+
+Passing any flag (e.g. `--port`, `--scope`) takes you to the explicit
+advanced form below — nothing about it changes.
+
 ## What's inside
 
 `dist/` — a static single-page bundle (vite 6, React 18, es2022 target):
