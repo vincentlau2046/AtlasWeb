@@ -8,7 +8,7 @@
 // 注入时挂 ExecutionController + Composer（排队区/待批卡/输入面），probe=off
 // 或未注入 → 执行面零渲染（纯只读回归腿保持）。
 // W-UI-V G-B：web-code-* 视图类样式表（dsh token 词汇）——此前 0 样式命中。
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import './views/views.css'
 import type { ThemeSettingsLike } from './settings/settingsPanel.tsx'
 import type { ObservableSnapshot } from '@atlasweb/web-store'
@@ -153,14 +153,12 @@ interface NavStandardProps {
   useSelectedSession: <S>(sel: (snapshot: string | null) => S) => S
   /** W-SIDE-1 T3：侧栏 pin/group 状态（sections 派生源；refreshSessions 并行拉）。 */
   useSidebar: <S>(sel: (snapshot: SidebarModel) => S) => S
-  /** 格 5（④ 新建会话）：执行面状态（gate 源；config.execution 注入时才有）。 */
-  useExecution?: <S>(sel: (snapshot: ExecutionStatusModel) => S) => S
-  /** 格 5：workspace 选择（解析/绑定源；config.execution.workspaces 在场时才有）。 */
-  useWorkspaceSelection?: <S>(sel: (snapshot: string | null) => S) => S
+
 }
 
 /** Slot-injected standard hooks for the conversation component. */
 interface ConversationStandardProps {
+  useSessionList: NavStandardProps['useSessionList']
   useConversation: <S>(sel: (snapshot: ConversationModel) => S) => S
   useTargetMessage: <S>(sel: (snapshot: TargetMessageState | null) => S) => S
   /** B2：执行面状态（config.execution 注入时才有）。 */
@@ -239,7 +237,9 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
     execution = new ExecutionController(config.execution.transport, {
       binding: () => {
         const selected = workspaceSelection?.getSnapshot() ?? null
-        const workspace = selected !== null ? { workspaceId: selected } : config.execution!.binding()
+        const list = config.execution!.workspaces
+        const workspace = selected !== null ? { workspaceId: selected }
+          : config.execution!.binding() ?? (list?.length === 1 ? list[0]! : null)
         const sessionId = controller.sessionId.getSnapshot()
         if (workspace === null || sessionId === null) return null
         return { workspaceId: workspace.workspaceId, sessionId }
@@ -294,21 +294,27 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
     hooks: { sessions: controller.titleState },
   })
 
+  async function createAndOpen(workspaceId: string, text: string, forkFromSessionId?: string, attachments?: string[]) {
+    if (!execution) throw new Error('当前工作区无法执行任务')
+    const selection = workspaceSelection?.getSnapshot()
+    const { sessionId } = await execution.createSession({ workspaceId, text, forkFromSessionId, attachments })
+    await controller.refreshSessions()
+    if (controller.sessionId.getSnapshot() !== null || workspaceSelection?.getSnapshot() !== selection) return
+    workspaceSelection?.select(workspaceId)
+    await controller.openSession(sessionId)
+  }
+
   const disposeNav = ctx.slots.register({
     name: 'sidebar',
     id: 'web-code.nav',
     label: 'Sessions',
-    inject: (): { hooks: { sessionList: ObservableSnapshot<SessionListModel>; search: ObservableSnapshot<SearchModel>; selectedSession: ObservableSnapshot<string | null>; sidebar: ObservableSnapshot<SidebarModel>; execution?: ObservableSnapshot<ExecutionStatusModel>; workspaceSelection?: { getSnapshot(): string | null; subscribe(fn: () => void): () => void; select(workspaceId: string): void } } } => ({
+    inject: (): { hooks: { sessionList: ObservableSnapshot<SessionListModel>; search: ObservableSnapshot<SearchModel>; selectedSession: ObservableSnapshot<string | null>; sidebar: ObservableSnapshot<SidebarModel> } } => ({
       hooks: {
         sessionList: controller.sessionList,
         search: controller.searchState,
         selectedSession: controller.sessionId,
         // W-SIDE-1 T3：侧栏状态源直供（sections 派生 + 订阅驱动重渲染）。
         sidebar: controller.sidebar,
-        // 格 5（④ 新建会话）观测面：gate（execution phase）+ 解析/绑定
-        // （workspaceSelection）——新建会话入口挂会话列（工单字面）。
-        ...(execution !== null ? { execution: execution.status } : {}),
-        ...(workspaceSelection !== null ? { workspaceSelection } : {}),
       },
     }),
   }, function NavigationColumn(standard: NavStandardProps) {
@@ -316,8 +322,6 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
     const search = standard.useSearch(snapshot => snapshot)
     const selectedId = standard.useSelectedSession(snapshot => snapshot)
     const sidebar = standard.useSidebar(snapshot => snapshot)
-    const exec = standard.useExecution !== undefined ? standard.useExecution(snapshot => snapshot) : null
-    const wsSelected = standard.useWorkspaceSelection !== undefined ? standard.useWorkspaceSelection(snapshot => snapshot) : null
     // W-SIDE-1 T3：分节接线——pins/groups 任一在场才传 sections（缺省
     // undefined = 扁平现状，零回归判据 S10）；sections() 纯派生随渲染重算
     // （list + sidebar 双 hook 订阅驱动；sidebar error 态保持既有 pins/groups
@@ -330,36 +334,12 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
     // W-FILE-1 T3：「新建分组并移入」行内输入态（window.prompt 拆除——词表
     // row 7 自毁兑现；交互态归装配面，setRenamingId 受控先例同族）。
     const [creatingGroupFor, setCreatingGroupFor] = useState<string | null>(null)
-    // W-USE-2 T4（S6 三修形）：侧栏列 = flex column（布局钉）——header 行
-    // （设置钮内联，修形②：原壳 overlay 浮钮遮内容）/ 滚动主体（导航列）/
-    // NewSessionPanel 常驻底（输入区全程在视口内，status strip 之上——
-    // strip 系 app 级独立 grid 行，web-layout .bottomRow 承载，零重叠）。
-    // 格 5：新建会话入口（gate = 配置面——exec 挂点在场即渲染，无 probe 相
-    // 前置；execution off = 面板零渲染）。创建流 = createSession → 绑定
-    // workspace 意图 → 列表刷新 → 自动开新会话；错误面 = status.error。
     return (
       <SidebarColumnView
-        header={<SettingsPanel themeHost={config.settings?.themeHost ?? null} />}
-        footer={exec !== null && config.execution?.workspaces !== undefined && config.execution.workspaces.length > 0 && (
-          <NewSessionPanel
-            workspaces={config.execution.workspaces}
-            selectedWorkspaceId={wsSelected}
-            createError={exec.error}
-            // W-DLV-1 T1 派生源：exec ready ∧ 已 attach 会话（selectedId）∧
-            // 列表行 title——三者齐 → 复选在场；否则 null 零复选（零回归）。
-            derive={exec.phase === 'ready' && selectedId !== null
-              ? { sessionId: selectedId, title: list.rows.find(r => r.id === selectedId)?.title ?? '(untitled)' }
-              : null}
-            onCreate={(workspaceId, text, forkFromSessionId): Promise<void> => (async () => {
-              const { sessionId } = await execution!.createSession(
-                forkFromSessionId === undefined ? { workspaceId, text } : { workspaceId, text, forkFromSessionId },
-              )
-              if (workspaceSelection !== null) workspaceSelection.select(workspaceId)
-              await controller.refreshSessions()
-              await controller.openSession(sessionId)
-            })()}
-          />
-        )}
+        header={<>
+          <span className='web-code-sidebar-brand'>AtlasWeb</span>
+          <SettingsPanel themeHost={config.settings?.themeHost ?? null} />
+        </>}
       >
         <NavigationColumnView
           sessions={list.rows}
@@ -416,8 +396,9 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
     key: 'conversation',
     id: 'web-code.conversation',
     label: 'Conversation',
-    inject: (): { hooks: { conversation: ObservableSnapshot<ConversationModel>; targetMessage: ObservableSnapshot<TargetMessageState | null>; execution?: ObservableSnapshot<ExecutionStatusModel>; workspaceSelection?: { getSnapshot(): string | null; subscribe(fn: () => void): () => void; select(workspaceId: string): void } } } => ({
+    inject: (): { hooks: { sessionList: ObservableSnapshot<SessionListModel>; conversation: ObservableSnapshot<ConversationModel>; targetMessage: ObservableSnapshot<TargetMessageState | null>; execution?: ObservableSnapshot<ExecutionStatusModel>; workspaceSelection?: { getSnapshot(): string | null; subscribe(fn: () => void): () => void; select(workspaceId: string): void } } } => ({
       hooks: {
+        sessionList: controller.sessionList,
         conversation: controller.conversation,
         targetMessage: controller.targetMessage,
         ...(execution !== null ? { execution: execution.status } : {}),
@@ -426,12 +407,15 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
     }),
   }, function Conversation(standard: ConversationStandardProps) {
     const conversation = standard.useConversation(snapshot => snapshot)
+    const title = standard.useSessionList(list => list.rows.find(row => row.id === conversation.sessionId)?.title)
+    const [derive, setDerive] = useState<{ sessionId: string; title: string; workspaceId: string } | null>(null)
+    const [drafts] = useState(() => new Map<string, { text: string }>())
     const target = standard.useTargetMessage(snapshot => snapshot)
     const exec = standard.useExecution !== undefined ? standard.useExecution(snapshot => snapshot) : null
     const wsSelected = standard.useWorkspaceSelection !== undefined ? standard.useWorkspaceSelection(snapshot => snapshot) : null
     // W-USE-3 T4（S4）：编辑预填代际态（编辑钮 → 代际递增 → Composer 输入
     // 覆写 + 聚焦；同代际重渲染不覆写用户编辑）。
-    const [editPrefill, setEditPrefill] = useState<{ text: string; generation: number } | null>(null)
+    const [editPrefill, setEditPrefill] = useState<{ text: string; generation: number; draftKey: string } | null>(null)
     // W-FILE-1 T1：文本查看态（openFile 派发落点；null = 关闭。URL 由渲染面
     // 以 fileApiWsId 同款构造——openFile 只存 {path, line}，零 URL 拷贝漂移）。
     const [fileText, setFileText] = useState<{ path: string; line?: number } | null>(null)
@@ -449,6 +433,13 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
     }, [exec, wsSelected])
     // W-DLV-1 T2：fileImages 装配（工单 §2 verbatim）——resolve 映射 workspace
     // 相对路径 → /api/file 查询（双层 encodeURIComponent = id 与 path 各自编码）。
+    const draftKey = JSON.stringify([fileApiWsId, conversation.sessionId])
+    useEffect(() => setEditPrefill(null), [draftKey])
+    const draft = useMemo(() => {
+      const value = drafts.get(draftKey) ?? { text: '' }
+      drafts.set(draftKey, value)
+      return value
+    }, [draftKey, drafts])
     const fileImages = useMemo(() => {
       if (fileApiWsId === null) return undefined
       return {
@@ -477,7 +468,7 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
         } catch {
           throw new Error('网络错误，上传失败')
         }
-        const body = await res.json().catch(() => null) as { path?: unknown; name?: unknown; size?: unknown; error?: unknown } | null
+        const body = await res.json().catch(() => null) as { path?: unknown; kind?: unknown; name?: unknown; size?: unknown; error?: unknown } | null
         if (res.status !== 200 || body === null || typeof body.path !== 'string' || body.path.length === 0) {
           const fallback = typeof body?.error === 'string' && body.error.length > 0 ? body.error : `HTTP ${res.status}`
           const detail = res.status === 413 ? '文件超过 8MB 上限'
@@ -526,7 +517,19 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
           <WorkspaceListPanel
             workspaces={config.execution.workspaces}
             selectedId={wsSelected}
-            onSelect={workspaceId => workspaceSelection.select(workspaceId)}
+            onSelect={workspaceId => {
+              setEditPrefill(null)
+              setFileText(null)
+              workspaceSelection.select(workspaceId)
+            }}
+            onNew={conversation.sessionId === null ? undefined : () => {
+              setDerive(exec?.phase === 'ready' && conversation.sessionId && fileApiWsId
+                ? { sessionId: conversation.sessionId, title: title || '当前会话', workspaceId: fileApiWsId }
+                : null)
+              setEditPrefill(null)
+              setFileText(null)
+              controller.startNewSession()
+            }}
           />
         )}
         {/* W-USE-3 T3（S3）：重新生成 = 既有 POST turn 同路（onCancel 家规
@@ -541,6 +544,19 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
         <MarkdownDelegateProvider fileImages={fileImages} openFile={openFile}>
           <ConversationView
             conversation={conversation}
+            sessionTitle={title ?? undefined}
+            startPanel={conversation.status === 'idle' && exec && config.execution?.workspaces?.length
+              ? <NewSessionPanel
+                  key={draftKey}
+                  draft={draft}
+                  derive={derive?.workspaceId === fileApiWsId ? derive : null}
+                  upload={uploadAttachment}
+                  workspaces={config.execution.workspaces}
+                  selectedWorkspaceId={wsSelected}
+                  createError={exec.error?.operation === 'createSession' ? exec.error : undefined}
+                  onCreate={createAndOpen}
+                />
+              : undefined}
             targetMessageId={bound ? target.messageId : undefined}
             targetGeneration={bound ? target.generation : undefined}
             targetOffsetPx={bound ? target.offsetPx : undefined}
@@ -552,7 +568,7 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
               ? (text: string) => { void execution!.submit(text).catch(() => {}) }
               : undefined}
             onEditPrefill={execution !== null && exec !== null
-              ? (text: string) => { setEditPrefill(current => ({ text, generation: (current?.generation ?? 0) + 1 })) }
+              ? (text: string) => { setEditPrefill(current => ({ text, draftKey, generation: (current?.generation ?? 0) + 1 })) }
               : undefined}
             turnInFlight={exec !== null && (exec.queue.runningTurnId !== null || exec.queue.queuedTurnIds.length > 0) || undefined}
           />
@@ -573,12 +589,14 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
         )}
         {execution !== null && exec !== null && (
           <Composer
+            key={draftKey}
+            draft={draft}
             phase={exec.phase}
             queue={exec.queue}
             pendingApprovals={exec.pendingApprovals}
             settledApprovals={exec.settledApprovals}
-            commandError={exec.error}
-            prefill={editPrefill ?? undefined}
+            commandError={exec.error?.operation === 'createSession' ? undefined : exec.error}
+            prefill={editPrefill?.draftKey === draftKey ? editPrefill : undefined}
             // submit 拒绝透传给 Composer（保输入 + status.error 明示面）；
             // 其余命令错误面由 status.error 承载，此处防 unhandled rejection。
             // W-FC-5 注记：submit 实返 Promise<{submitId}>，Composer 契约面

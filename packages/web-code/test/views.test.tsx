@@ -31,9 +31,9 @@ describe('NavigationColumnView', () => {
 
   test('session rows render titles and stable order', () => {
     const html = renderToString(<NavigationColumnView {...base} />)
-    expect(html.indexOf('Session one')).toBeLessThan(html.indexOf('(untitled)'))
+    expect(html.indexOf('Session one')).toBeLessThan(html.indexOf('未命名会话'))
     expect(html).toContain('Session one')
-    expect(html).toContain('(untitled)')
+    expect(html).toContain('未命名会话')
   })
 
   test('search results render snippets', () => {
@@ -601,13 +601,13 @@ describe('Composer — W-USE-3 T4 prefill', () => {
 
   test('prefill prop seeds the input value (预填 ≡ 原文)', () => {
     const html = renderToString(<Composer {...base} prefill={{ text: '原始文本：求解 abc', generation: 1 }} />)
-    expect(html).toContain('value="原始文本：求解 abc"')
+    expect(html).toContain('>原始文本：求解 abc</textarea>')
   })
 
   test('no prefill renders an empty input (零回归)', () => {
     const html = renderToString(<Composer {...base} />)
     expect(html).toContain('data-exec-input')
-    expect(html).toContain('value=""')
+    expect(html).toContain('></textarea>')
   })
 })
 

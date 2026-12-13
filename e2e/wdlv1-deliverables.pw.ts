@@ -67,8 +67,10 @@ test('L1: derive creates fresh session with inherited context (parent transcript
   try {
     // ① 建 A：创建回合携种子（真引擎）。
     await openExecApp(page, host, 'short-0001')
+    await page.locator('[data-new-task]').click()
     await page.locator('[data-new-session-input]').fill('请记住数字 424242（后续我会问你）。')
     await page.locator('[data-new-session-submit]').click()
+    await expect(page.locator('[data-exec-composer]')).toBeVisible({ timeout: 90_000 })
     await expect.poll(() => sessionIdOf(page.url()), { timeout: 30_000 })
       .not.toBe('short-0001')
     const aId = sessionIdOf(page.url())
@@ -80,6 +82,7 @@ test('L1: derive creates fresh session with inherited context (parent transcript
     expect(() => statSync(aTranscript)).not.toThrow()
     const shaBefore = readFileSync(aTranscript)
     // ② A attached → 派生复选在场（标题 = A 列表行 title）。
+    await page.locator('[data-new-task]').click()
     const deriveCheck = page.locator('[data-new-session-derive-check]')
     await expect(deriveCheck).toBeVisible({ timeout: 20_000 })
     await deriveCheck.check()
@@ -87,6 +90,7 @@ test('L1: derive creates fresh session with inherited context (parent transcript
     // ③ 派生 B：问种子数字（真引擎，fork 上下文应含 424242）。
     await page.locator('[data-new-session-input]').fill('我以前让你记住的数字是多少？只回答数字。')
     await page.locator('[data-new-session-submit]').click()
+    await expect(page.locator('[data-exec-composer]')).toBeVisible({ timeout: 90_000 })
     await expect.poll(() => sessionIdOf(page.url()), { timeout: 30_000 })
       .not.toBe(aId)
     const bId = sessionIdOf(page.url())!
@@ -141,6 +145,7 @@ test('L2: derive affordance gates on attached session', async ({ page }) => {
   try {
     // 已 attach（?session=short-0001）→ 复选在场。
     await openExecApp(page, host, 'short-0001')
+    await page.locator('[data-new-task]').click()
     await expect(page.locator('[data-new-session-derive-check]')).toBeVisible({ timeout: 20_000 })
     // 未 attach（裸 ws，零 session 参数）→ attach disabled 死端相（composer
     // 缺席 = first-wave E7 同族实证）→ derive null → 零复选；面板仍在场。

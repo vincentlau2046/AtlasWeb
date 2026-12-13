@@ -272,10 +272,19 @@ export function createHttpHost(options: HttpHostOptions): Server {
             sendJson(res, 401, { error: 'invalid or already-redeemed token' })
             return
           }
-          res.writeHead(200, {
-            'content-type': 'application/json; charset=utf-8',
-            'set-cookie': `${SESSION_COOKIE}=${cookie}; HttpOnly; SameSite=Strict; Path=/`,
-          })
+          res.setHeader('set-cookie', `${SESSION_COOKIE}=${cookie}; HttpOnly; SameSite=Strict; Path=/`)
+          res.setHeader('cache-control', 'no-store')
+          // The personal launcher opens this URL as a document. API clients
+          // (including the app's own token exchange) still receive JSON.
+          const destination = req.headers['sec-fetch-dest']
+          const documentRequest = destination === 'document'
+            || (destination === undefined && req.headers.accept?.includes('text/html'))
+          if (staticRoot !== null && documentRequest) {
+            res.writeHead(303, { location: '/', 'referrer-policy': 'no-referrer' })
+            res.end()
+            return
+          }
+          res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
           res.end(JSON.stringify({ ok: true }))
           return
         }

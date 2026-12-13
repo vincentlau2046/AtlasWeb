@@ -352,7 +352,7 @@ export function AppFrame({
           data-sessions-toggle
           onClick={() => { actions.toggleSidebar() }}
         >
-          Sessions
+          会话
         </button>
       )}
       <div className={css.sidebarCol}

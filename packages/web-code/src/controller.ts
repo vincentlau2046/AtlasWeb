@@ -177,7 +177,7 @@ export class WebCodeController {
         const record = row as Record<string, unknown>
         return {
           id: String(record.sessionId),
-          title: typeof record.title === 'string' ? record.title : null,
+          title: typeof record.title === 'string' ? record.title.split(/用户附加了文件\s+\x60uploads\//)[0]!.trim() || '附件任务' : null,
           messageCount: typeof record.messageCount === 'number' ? record.messageCount : null,
           updatedAt: typeof record.updatedAt === 'string' ? record.updatedAt : '',
         }
@@ -324,6 +324,20 @@ export class WebCodeController {
   async renameSession(sessionId: string, title: string): Promise<void> {
     await this.connection.renameSession(sessionId, title)
     await this.refreshSessions()
+  }
+
+  /** Leave the current transcript without cancelling its server-side task. */
+  startNewSession(): void {
+    ++this.pumpGeneration
+    this.currentHandle?.abort()
+    this.currentHandle = undefined
+    this.handleStateUnsub?.()
+    this.handleStateUnsub = undefined
+    this.currentSessionId = null
+    this.targetMessageSource.set(null)
+    this.sessionIdSource.set(null)
+    this.republishTitles()
+    this.model.set(emptyConversation())
   }
 
   /**

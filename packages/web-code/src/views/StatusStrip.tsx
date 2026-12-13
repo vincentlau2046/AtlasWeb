@@ -12,7 +12,7 @@ export function StatusStrip({ status }: StatusStripProps) {
   const { phase, error, streamError, queue, pendingApprovals } = status
   return (
     <div className='webcode-exec-status-strip' data-status-strip data-strip-phase={phase}>
-      <span className='webcode-exec-status-phase'>status: {phase}</span>
+      <span className='webcode-exec-status-phase'>{{ idle: '待命', ready: '已连接', disabled: '尚未连接会话', probing: '正在连接…', error: '连接失败' }[phase]}</span>
       {queue.runningTurnId !== null && (
         <span data-strip-running={queue.runningTurnId}>running: {queue.runningTurnId}</span>
       )}
@@ -25,7 +25,7 @@ export function StatusStrip({ status }: StatusStripProps) {
       {streamError !== undefined && (
         <span data-strip-stream-error={streamError.code}>stream error: {streamError.message}</span>
       )}
-      {error !== undefined && (
+      {error !== undefined && error.operation !== 'createSession' && (
         <span data-strip-error={error.code}>error: {error.message}</span>
       )}
     </div>

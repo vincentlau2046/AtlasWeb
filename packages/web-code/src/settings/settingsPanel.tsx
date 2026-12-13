@@ -49,6 +49,7 @@ export interface SettingsPanelProps {
 }
 
 const PREFERENCES = ['light', 'dark', 'system'] as const
+const fieldLabels = { fontSize: '正文字号', codeFontSize: '代码字号', terminalFontSize: '终端字号' }
 const SIZE_FIELDS = ['fontSize', 'codeFontSize', 'terminalFontSize'] as const
 
 export function SettingsPanel({ themeHost, defaultOpen = false }: SettingsPanelProps) {
@@ -83,14 +84,15 @@ export function SettingsPanel({ themeHost, defaultOpen = false }: SettingsPanelP
               data-settings-selected={section.preference === preference || undefined}
               onClick={() => themeHost.set('preference', preference)}
             >
-              {preference}
+              {{ light: '浅色', dark: '深色', system: '系统' }[preference]}
             </button>
           ))}
         </div>
         {SIZE_FIELDS.map(field => (
           <div className='web-code-settings-row' key={field} data-settings-field={field}>
-            <span>{field}</span>
+            <span>{fieldLabels[field]}</span>
             <input
+              aria-label={fieldLabels[field]}
               type='number'
               value={section[field]}
               min={8}

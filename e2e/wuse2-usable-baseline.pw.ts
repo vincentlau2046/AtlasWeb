@@ -258,10 +258,11 @@ test('new session: Enter submits; IME composition Enter does not', async ({ page
   const host = await launchInstalledBinExecution(installed)
   try {
     await openExecutionApp(page, host)
+    await page.locator('[data-new-task]').click()
     const panel = page.locator('[data-new-session-panel]')
     await expect(panel).toBeVisible({ timeout: 10_000 })
     const input = panel.locator('[data-new-session-input]')
-    const rowCount = (): Promise<number> => page.locator('[data-session-id]').count()
+    const rowCount = (): Promise<number> => page.locator('[data-session-list] [data-session-id]').count()
     const baseRows = await rowCount()
     // 新行选中判据：选中且非 URL 预开的 short-0001（?session=short-0001 预选中
     // 令裸 selected 断言空真）。
@@ -278,6 +279,7 @@ test('new session: Enter submits; IME composition Enter does not', async ({ page
 
     // IME composition 期间 Enter 不误发（compositionstart→Enter→compositionend）。
     const cdp = await page.context().newCDPSession(page)
+    await page.locator('[data-new-task]').click()
     await input.click()
     await input.fill('')
     const rowsBeforeComposition = await rowCount()
@@ -317,7 +319,7 @@ test('layout bands: settings in header, composer above strip and in viewport, st
     const stripBox = await page.locator('[data-status-strip]').boundingBox()
     const toggleBox = await page.locator('[data-settings-toggle]').boundingBox()
     const headerBox = await page.locator('[data-sidebar-header]').boundingBox()
-    const panelBox = await page.locator('[data-new-session-panel]').boundingBox()
+    const panelBox = await page.locator('[data-new-task]').boundingBox()
     expect(inputBox, `${label}: composer input has a box`).not.toBeNull()
     expect(stripBox, `${label}: status strip has a box`).not.toBeNull()
     // S6①/③：输入区全程在视口内 + 不与 strip 相交（输入区常驻 strip 之上）。
@@ -331,7 +333,7 @@ test('layout bands: settings in header, composer above strip and in viewport, st
     // S6②：设置钮在侧栏 header 带内（不遮内容）。
     expect(toggleBox!.y >= headerBox!.y - 1 && toggleBox!.y + toggleBox!.height <= headerBox!.y + headerBox!.height + 1,
       `${label}: settings toggle inside sidebar header band`).toBe(true)
-    // 新建面板（侧栏 footer 常驻）也在 strip 之上。
+    // 顶部新建任务入口也在 strip 之上。
     expect(panelBox!.y + panelBox!.height <= stripBox!.y + 1, `${label}: new-session panel above the strip`).toBe(true)
   }
   try {

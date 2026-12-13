@@ -82,6 +82,7 @@ test('installed app completes and reopens an isolated coding task', async ({ pag
     const card = page.locator('[data-deliverables]')
     await expect(card).toBeVisible()
     await expect(page.locator('[data-deliverables-activities]')).toHaveAttribute('data-deliverables-activities', '0')
+    await page.locator('[data-deliverables] > summary').click()
     await expect(page.locator('[data-deliverables-derived]')).toBeVisible()
 
     // 提交真实任务 → running（UI 发送，非 wire 旁路）。
@@ -135,6 +136,7 @@ test('installed app completes and reopens an isolated coding task', async ({ pag
     await expect
       .poll(async () => Number(await page.locator('[data-deliverables-activities]').getAttribute('data-deliverables-activities')), { timeout: 30_000 })
       .toBeGreaterThanOrEqual(1)
+    await page.locator('[data-deliverables] > summary').click()
     await expect(page.locator('[data-deliverables-derived]')).toBeVisible()
   } finally {
     host.close()

@@ -20,7 +20,7 @@
  */
 import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { sanitizePathLikeEngine } from './sanitizePath.ts'
@@ -75,7 +75,8 @@ function tempRoot(): string {
 
 /** 测试侧临时根（会话 fixture 目录等）。 */
 export function mkdtempSafe(prefix: string): string {
-  return mkdtempSync(join(tmpdir(), prefix))
+  // macOS 的 /var 是别名。测试授权目录与读取文件时的物理路径须一致。
+  return mkdtempSync(join(realpathSync(tmpdir()), prefix))
 }
 
 /** 尽力清理临时安装根（installTgz 返回值的父目录）。 */

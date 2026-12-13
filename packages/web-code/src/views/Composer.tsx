@@ -10,6 +10,7 @@
 // 重传。提交 = text + ready rels 随 body，成功 chips 清空（盘面文件保留
 // §5-6）。upload 注入缺省 = 附件面零渲染（只读宿主 fail-closed 同族）。
 import { useEffect, useRef, useState } from 'react'
+import { observeComposition } from '@atlasweb/web-primitives'
 import { QueueList } from './QueueList.tsx'
 import { ApprovalCard, type ApprovalCardDecision } from './ApprovalCard.tsx'
 import type { ExecutionPhase, ExecutionStatusModel } from '../execution/executionController.ts'
@@ -35,7 +36,12 @@ interface Chip {
   file?: File
 }
 
+export interface TaskDraft {
+  text: string
+}
+
 export interface ComposerProps {
+  draft?: TaskDraft
   phase: ExecutionPhase
   queue: ExecutionStatusModel['queue']
   pendingApprovals: ExecutionStatusModel['pendingApprovals']
@@ -56,7 +62,7 @@ export interface ComposerProps {
   upload?: AttachmentUploader
 }
 
-export function Composer({ phase, queue, pendingApprovals, settledApprovals, commandError, prefill, onSubmit, onCancel, onRemove, onDecide, upload }: ComposerProps) {
+export function Composer({ draft, phase, queue, pendingApprovals, settledApprovals, commandError, prefill, onSubmit, onCancel, onRemove, onDecide, upload }: ComposerProps) {
   // probe=off / disabled / error / probing → 零渲染（执行面不存在，非禁用态）。
   if (phase !== 'ready') return null
   return (
@@ -75,7 +81,7 @@ export function Composer({ phase, queue, pendingApprovals, settledApprovals, com
       {commandError !== undefined && (
         <div className='webcode-exec-command-error' data-exec-error role='alert'>{commandError.message}</div>
       )}
-      <ComposerInput onSubmit={onSubmit} prefill={prefill} upload={upload} />
+      <ComposerInput draft={draft} onSubmit={onSubmit} prefill={prefill} upload={upload} />
     </div>
   )
 }
@@ -92,16 +98,35 @@ function extLabel(name: string): string {
   return (ext.length > 0 ? ext : 'file').toUpperCase().slice(0, 4)
 }
 
-function ComposerInput({ onSubmit, prefill, upload }: {
+export function ComposerInput({ onSubmit, prefill, upload, first = false, disabled = false, draft }: {
+  first?: boolean
+  disabled?: boolean
+  draft?: TaskDraft
   onSubmit: (text: string, attachments?: string[]) => void | Promise<void>
   prefill?: { text: string; generation: number }
   upload?: AttachmentUploader
 }) {
   // 挂载初值 = prefill 本体（SSR renderToString 无 effect 路径——初值形让
   // 预填在首渲染即真）；后续代际由 effect 续写。
-  const [text, setText] = useState(prefill?.text ?? '')
+  const [text, setText] = useState(prefill?.text ?? draft?.text ?? '')
   const [chips, setChips] = useState<Chip[]>([])
-  const inputRef = useRef<HTMLInputElement | null>(null)
+  const inputRef = useRef<HTMLTextAreaElement | null>(null)
+  const [pending, setPending] = useState(false)
+  const composition = useRef<ReturnType<typeof observeComposition> | null>(null)
+  const previews = useRef(new Set<string>())
+  useEffect(() => {
+    const guard = observeComposition(document)
+    composition.current = guard
+    const urls = previews.current
+    return () => {
+      guard.dispose()
+      for (const url of urls) URL.revokeObjectURL(url)
+      urls.clear()
+    }
+  }, [])
+  useEffect(() => {
+    if (draft) draft.text = text
+  }, [draft, text])
   const fileRef = useRef<HTMLInputElement | null>(null)
   // W-USE-3 T4（S4）：代际键控——仅新 prefill 代际覆写输入 + 聚焦；同代际
   // 重渲染不进本 effect（用户编辑不被无关重渲染抹除）。
@@ -113,7 +138,7 @@ function ComposerInput({ onSubmit, prefill, upload }: {
   }, [prefillGeneration]) // prefill 本体故意不入 deps——覆写只认代际
 
   const revokeOf = (chip: Chip) => {
-    if (chip.objectUrl !== undefined) URL.revokeObjectURL(chip.objectUrl)
+    if (chip.objectUrl && previews.current.delete(chip.objectUrl)) URL.revokeObjectURL(chip.objectUrl)
   }
 
   /** 上传单件：chip 入列 uploading → ready/error（错误文案内联，file 留重传）。 */
@@ -122,6 +147,7 @@ function ComposerInput({ onSubmit, prefill, upload }: {
     const key = crypto.randomUUID()
     const isImage = file.type.startsWith('image/')
     const objectUrl = isImage ? URL.createObjectURL(file) : undefined
+    if (objectUrl) previews.current.add(objectUrl)
     setChips(cs => [...cs, { key, name: file.name.length > 0 ? file.name : 'paste.png', size: file.size, objectUrl, status: 'uploading', file }])
     void upload(file)
       .then(up => {
@@ -162,7 +188,7 @@ function ComposerInput({ onSubmit, prefill, upload }: {
 
   // 粘贴面（§5-10）：仅 image blob 截获走上传；文本粘贴零 preventDefault
   // （textarea/输入框原义保真）。
-  const onPaste = (event: React.ClipboardEvent<HTMLInputElement>) => {
+  const onPaste = (event: React.ClipboardEvent<HTMLTextAreaElement>) => {
     if (upload === undefined) return
     const items = event.clipboardData?.items
     if (items === undefined) return
@@ -180,23 +206,24 @@ function ComposerInput({ onSubmit, prefill, upload }: {
 
   return (
     <form
-      className='webcode-exec-composer-input'
+      className={first ? 'webcode-exec-composer-input webcode-new-session-form' : 'webcode-exec-composer-input'}
+      data-new-session-form={first || undefined}
+      aria-busy={pending}
       onSubmit={event => {
         event.preventDefault()
-        const trimmed = text.trim()
-        if (uploading) return
-        if (trimmed.length === 0 && readyRels.length === 0) return
-        // 成功清空（仅当提交后未再输入）+ chips 清空（§5-6 盘面文件保留）；
-        // 失败保留输入与 chips——错误面由 status.error（data-exec-error）
-        // 承载，不静默吞文本。
-        const submitted = trimmed
-        const attachments = readyRels.length > 0 ? readyRels : undefined
-        void Promise.resolve(onSubmit(submitted, attachments))
-          .then(() => {
-            setText(current => (current === submitted ? '' : current))
-            clearChips()
-          })
-          .catch(() => { /* 拒绝明示面在 status.error；输入保留供修正重发 */ })
+        if (pending || disabled || uploading || chips.some(c => c.status === 'error')) return
+        if (!text.trim() && !readyRels.length) {
+          inputRef.current?.focus()
+          return
+        }
+        setPending(true)
+        void (async () => {
+          await onSubmit(text, readyRels.length ? readyRels : undefined)
+          if (draft && draft.text === text) draft.text = ''
+          setText('')
+          clearChips()
+        })().catch(() => { /* The controller reports the failure. Keep the draft. */ })
+          .finally(() => setPending(false))
       }}
     >
       {chips.length > 0 && (
@@ -218,6 +245,7 @@ function ComposerInput({ onSubmit, prefill, upload }: {
               )}
               <button
                 type='button'
+                disabled={pending}
                 className='webcode-exec-chip-remove'
                 data-exec-chip-remove
                 aria-label={`移除 ${chip.name}`}
@@ -235,6 +263,7 @@ function ComposerInput({ onSubmit, prefill, upload }: {
             type='button'
             className='webcode-exec-attach'
             data-exec-attach
+            disabled={pending || disabled}
             aria-label='附加文件'
             onClick={() => fileRef.current?.click()}
           >
@@ -253,16 +282,36 @@ function ComposerInput({ onSubmit, prefill, upload }: {
           />
         </>
       )}
-      <input
+      <textarea
         ref={inputRef}
-        type='text'
+        rows={first ? 3 : 2}
+        className={first ? 'webcode-new-session-input' : undefined}
+        data-new-session-input={first || undefined}
+        data-exec-input={!first || undefined}
+        aria-label={first ? '首条消息' : '发送消息'}
         value={text}
-        data-exec-input
-        onChange={event => { setText(event.target.value) }}
-        onPaste={onPaste}
-        placeholder='向工作区发送回合…'
+        readOnly={pending}
+        onChange={event => setText(event.target.value)}
+        onPaste={event => { if (!pending && !disabled) onPaste(event) }}
+        onKeyDown={event => {
+          if (event.key !== 'Enter') return
+          if (composition.current?.guards(event.nativeEvent)) {
+            event.preventDefault()
+            return
+          }
+          if (event.shiftKey) return
+          event.preventDefault()
+          if (!event.repeat) event.currentTarget.form?.requestSubmit()
+        }}
+        placeholder={first ? '描述任务，或粘贴代码和日志…' : '继续对话，或补充任务要求…'}
       />
-      <button type='submit' data-exec-submit disabled={uploading}>发送</button>
+      <span className='webcode-start-help' role='status'>
+        {pending ? (first ? '正在执行首条任务…' : '正在发送…') : uploading ? '正在上传…' : 'Shift + Enter 换行'}
+      </span>
+      <button type='submit' className='webcode-new-session-submit'
+        data-new-session-submit={first || undefined} data-exec-submit={!first || undefined}
+        disabled={disabled || pending || uploading || chips.some(c => c.status === 'error')}
+      >发送</button>
     </form>
   )
 }

@@ -619,6 +619,7 @@ test('create flow: new session lands in list with engine transcript', async ({ p
   try {
     await openExecutionApp(page, host, host.workspaceId)
     const firstTurn = 'Reply with exactly the single word READY and nothing else.'
+    await page.locator('[data-new-task]').click()
     await page.locator('[data-new-session-input]').fill(firstTurn)
     await page.locator('[data-new-session-submit]').click()
     // 建后列表刷新可见：非 short-0001 的新会话行（session_id = 引擎 result

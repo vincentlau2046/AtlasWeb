@@ -71,6 +71,65 @@ function seedAtlasHome(root: string): string {
   return home
 }
 
+test('personal launch link opens the workbench without a second navigation', async ({ page }) => {
+  const home = mkdtempSafe('atlasweb-first-open-')
+  try {
+    const host = await launchInstalledBinPersonal(installed, { home })
+    try {
+      await page.goto(host.redeemUrl)
+      const input = page.locator('[data-new-session-input]')
+      await expect(input).toBeEditable()
+      expect(new URL(page.url()).searchParams.has('token')).toBe(false)
+      expect(new URL(page.url()).pathname).toBe('/')
+      await page.reload()
+      await expect(input).toBeEditable()
+      expect((await page.request.get(host.redeemUrl)).status()).toBe(401)
+      await page.setViewportSize({ width: 375, height: 720 })
+      const toggle = page.locator('[data-sessions-toggle]')
+      await expect(toggle).toBeVisible()
+      const workspace = page.locator('[data-workspace-option="main"]')
+      await expect(workspace).toBeVisible()
+      const buttonBox = (await toggle.boundingBox())!
+      expect((await workspace.boundingBox())!.x).toBeGreaterThan(buttonBox.x + buttonBox.width)
+      await expect(input).toBeInViewport()
+      const upload = page.waitForResponse(r => new URL(r.url()).pathname === '/api/upload')
+      await page.locator('[data-exec-file-input]').setInputFiles({
+        name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('test attachment'),
+      })
+      const { path } = await (await upload).json()
+      expect(path).toBeTruthy()
+      await expect(page.locator('[data-new-session-submit]')).toBeEnabled()
+      const submissions: { text: string; attachments: string[] }[] = []
+      await page.route('**/execution/sessions', async route => {
+        const { text, attachments } = route.request().postDataJSON()
+        submissions.push({ text, attachments })
+        await route.fulfill({ status: 502, json: { message: 'engine unavailable' } })
+      })
+      await input.fill('第一行')
+      await input.press('Shift+Enter')
+      await input.pressSequentially('abc')
+      await input.dispatchEvent('compositionstart')
+      await input.press('Enter')
+      await input.dispatchEvent('compositionend')
+      await input.press('ArrowRight')
+      await expect(input).toHaveValue('第一行\nabc')
+      await input.press('Enter')
+      await expect(page.locator('[data-new-session-error]')).toContainText('任务启动失败')
+      await expect(input).toHaveValue('第一行\nabc')
+      await expect(page.locator('[data-strip-error]')).toHaveCount(0)
+      await expect(page.locator('[data-exec-chip="notes.txt"]')).toBeVisible()
+      const expected = { text: '第一行\nabc', attachments: [path] }
+      expect(submissions).toEqual([expected])
+      await page.locator('[data-new-session-submit]').click()
+      await expect.poll(() => submissions).toEqual([expected, expected])
+    } finally {
+      await host.close()
+    }
+  } finally {
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
 test('① bare personal mode: bootstrap + friendly link + real turn transcript', async ({ page }) => {
   test.setTimeout(120_000)
   const root = mkdtempSafe('wstart1-p1-')
@@ -117,7 +176,7 @@ test('① bare personal mode: bootstrap + friendly link + real turn transcript',
     expect(onDisk, `turn transcript landed in supervisor-derived scope dir`).toBe(true)
     expect(statSync(transcript).size, 'transcript nonempty').toBeGreaterThan(0)
     // 新回合 UI 可用（scope 失配 = 会话找不到 = 此腿 RED 的判别本体）。
-    await page.goto(`${host.baseUrl}/?workspace=main&session=${encodeURIComponent(sessionId)}`)
+    await page.goto(`${host.baseUrl}/?session=${encodeURIComponent(sessionId)}`)
     await expect(page.locator('[data-exec-composer]')).toBeVisible({ timeout: 20_000 })
   } finally {
     await host.close()

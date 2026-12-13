@@ -6,10 +6,11 @@
 export interface WorkspaceListPanelProps {
   workspaces: Array<{ workspaceId: string }>
   selectedId: string | null
+  onNew?: () => void
   onSelect(workspaceId: string): void
 }
 
-export function WorkspaceListPanel({ workspaces, selectedId, onSelect }: WorkspaceListPanelProps) {
+export function WorkspaceListPanel({ workspaces, selectedId, onSelect, onNew }: WorkspaceListPanelProps) {
   if (workspaces.length === 0) return null
   return (
     <div className='web-code-workspaces' data-workspace-list>
@@ -19,6 +20,7 @@ export function WorkspaceListPanel({ workspaces, selectedId, onSelect }: Workspa
           key={workspaceId}
           type='button'
           className='web-code-workspaces-option'
+          aria-pressed={selectedId === workspaceId || workspaces.length === 1}
           data-workspace-option={workspaceId}
           {...(selectedId === workspaceId ? { 'data-workspace-selected': workspaceId } : {})}
           onClick={() => onSelect(workspaceId)}
@@ -26,6 +28,9 @@ export function WorkspaceListPanel({ workspaces, selectedId, onSelect }: Workspa
           {workspaceId}
         </button>
       ))}
+      {onNew && <button type="button" className="web-code-new-task" data-new-task onClick={onNew}>
+        <span aria-hidden="true">＋</span> 新建任务
+      </button>}
     </div>
   )
 }

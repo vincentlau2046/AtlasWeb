@@ -183,6 +183,16 @@ describe('B3 增量① · 列表选择 → executionBinding 源 = 选中项', ()
     workspaces: [{ workspaceId: 'ws-a' }, { workspaceId: 'ws-b' }],
   })
 
+  test('刷新仅带会话的链接时自动绑定唯一工作区', async () => {
+    const { ctx, services } = stubCtx()
+    const transport = fakeExecutionTransport()
+    await apply(ctx as never, baseConfig({ transport, binding: () => null, workspaces: [{ workspaceId: 'main' }] }))
+    const controller = services.get('conversation') as ConversationServiceStub
+    await controller.openSession('s1')
+    await waitFor(() => transport.streams.length > 0)
+    expect(transport.streams[0]).toMatchObject({ workspaceId: 'main', sessionId: 's1' })
+  })
+
   test('腿② 无选择无 hint → binding null → disabled 零开流（写面零渲染回归形）', async () => {
     const { ctx, registrations, services } = stubCtx()
     const transport = fakeExecutionTransport()
@@ -245,7 +255,7 @@ describe('B3 增量① · 列表选择 → executionBinding 源 = 选中项', ()
 // —— W-USE-1 格 5（④ 新建会话）：sidebar inject 观测面扩展——
 // 新建会话入口挂会话列（工单字面「会话列表新建会话按钮」），视图需
 // execution phase（gate）+ workspaceSelection（解析/绑定）两个观测口。
-test('格 5: sidebar inject 暴露 execution + workspaceSelection 钩子（新建会话入口观测面）', async () => {
+test('格 5: main inject 暴露 execution + workspaceSelection 钩子（新建会话入口观测面）', async () => {
   const { ctx, registrations } = stubCtx()
   const transport = fakeExecutionTransport()
   await apply(ctx as never, baseConfig({
@@ -253,9 +263,9 @@ test('格 5: sidebar inject 暴露 execution + workspaceSelection 钩子（新�
     binding: () => ({ workspaceId: 'ws-main' }),
     workspaces: [{ workspaceId: 'ws-main' }, { workspaceId: 'ws-b' }],
   }))
-  const sidebar = registrations.find(r => r.name === 'sidebar') as { inject(): { hooks: Record<string, unknown> } } | undefined
-  expect(sidebar).toBeDefined()
-  const hooks = sidebar!.inject().hooks
+  const main = registrations.find(r => r.name === 'main') as { inject(): { hooks: Record<string, unknown> } } | undefined
+  expect(main).toBeDefined()
+  const hooks = main!.inject().hooks
   expect(hooks.execution).toBeDefined()
   expect(hooks.workspaceSelection).toBeDefined()
   expect((hooks.workspaceSelection as { getSnapshot(): string | null }).getSnapshot()).toBeNull()

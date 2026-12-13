@@ -62,7 +62,7 @@ export interface SettledApprovalVM {
 
 export interface ExecutionStatusModel {
   phase: ExecutionPhase
-  error?: { code: string; message: string }
+  error?: { code: string; message: string; operation?: 'createSession'; httpStatus?: number }
   /** 流级错误（流断线/error 事件）。命令面拒绝经 `error`（probe 失败同域）。 */
   streamError?: { code: string; message: string }
   queue: ExecutionQueueVM
@@ -268,31 +268,32 @@ export class ExecutionController {
    * 面——config.execution 缺则控制器不构造，见 index.tsx）。transport.post
    * 网络拒 → commandRejected 明示 + throw（终审 Important 2：不静默）。
    */
-  async createSession(input: { workspaceId: string; text: string; forkFromSessionId?: string }): Promise<{ sessionId: string }> {
+  async createSession(input: { workspaceId: string; text: string; forkFromSessionId?: string; attachments?: string[] }): Promise<{ sessionId: string }> {
     let res: { status: number; body: unknown }
     try {
       // W-DLV-1 T1：forkFromSessionId 透传（派生面；undefined 键不落 wire）。
       res = await this.transport.post('/execution/sessions', {
         workspaceId: input.workspaceId,
         text: input.text,
+        ...(input.attachments?.length ? { attachments: input.attachments } : {}),
         ...(input.forkFromSessionId === undefined ? {} : { forkFromSessionId: input.forkFromSessionId }),
       })
     } catch (error) {
       const message = `createSession rejected: ${error instanceof Error ? error.message : String(error)}`
-      this.patch({ error: { code: 'commandRejected', message } })
+      this.patch({ error: { code: 'commandRejected', operation: 'createSession', message } })
       throw new Error(message)
     }
     if (res.status < 200 || res.status >= 300) {
       const body = res.body as { message?: unknown } | null
       const detail = typeof body?.message === 'string' && body.message.length > 0 ? body.message : 'no detail'
       const message = `createSession rejected: HTTP ${res.status} — ${detail}`
-      this.patch({ error: { code: 'commandRejected', message } })
+      this.patch({ error: { code: 'commandRejected', operation: 'createSession', httpStatus: res.status, message } })
       throw new Error(message)
     }
     const sessionId = (res.body as { sessionId?: unknown } | null)?.sessionId
     if (typeof sessionId !== 'string' || sessionId.length === 0) {
       const message = 'createSession rejected: HTTP 200 — missing sessionId'
-      this.patch({ error: { code: 'commandRejected', message } })
+      this.patch({ error: { code: 'commandRejected', operation: 'createSession', httpStatus: res.status, message } })
       throw new Error(message)
     }
     if (this.model.getSnapshot().error !== undefined) this.patch({ error: undefined })

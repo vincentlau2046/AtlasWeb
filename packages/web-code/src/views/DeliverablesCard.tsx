@@ -29,15 +29,15 @@ export function DeliverablesCard({ conversation }: DeliverablesCardProps) {
       ? '…' + lastAssistantText.slice(-SUMMARY_TAIL_CHARS)
       : lastAssistantText
   return (
-    <div className='web-code-deliverables' data-deliverables data-session-id={conversation.sessionId}>
-      <div className='web-code-deliverables-title'>交付物（本会话）</div>
-      <div data-deliverables-activities={activityCount}>工具活动: {activityCount}</div>
+    <details className='web-code-deliverables' data-deliverables data-session-id={conversation.sessionId}>
+      <summary className='web-code-deliverables-title'>会话摘要</summary>
+      <div data-deliverables-activities={activityCount}>工具调用记录 · {activityCount}</div>
       {summary !== null && (
         <div className='web-code-deliverables-summary' data-deliverables-summary>{summary}</div>
       )}
       <div className='web-code-deliverables-note' data-deliverables-derived>
-        转录推导 · 载体暂无文件级交付面
+        摘自本次会话的最后一条助手回复
       </div>
-    </div>
+    </details>
   )
 }

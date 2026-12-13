@@ -121,9 +121,9 @@ export function NavigationColumnView(props: NavigationColumnViewProps) {
         className='web-code-nav-main'
         onClick={() => { props.onOpenSession({ sessionId: session.id }) }}
       >
-        <span className='web-code-nav-title'>{session.title ?? '(untitled)'}</span>
+        <span className='web-code-nav-title'>{session.title ?? '未命名会话'}</span>
         <span className='web-code-nav-meta'>
-          {session.messageCount === null ? '' : `${session.messageCount} msgs`}
+          {session.messageCount === null ? '' : `${session.messageCount} 条消息`}
           {session.updatedAt.length > 0 ? ` · ${session.updatedAt.slice(0, 10)}` : ''}
         </span>
       </button>
@@ -273,7 +273,7 @@ export function NavigationColumnView(props: NavigationColumnViewProps) {
       >
         <Input
           aria-label='Search sessions'
-          placeholder='Search sessions…'
+          placeholder='搜索会话…'
           value={draft}
           onChange={event => { setDraft(event.currentTarget.value) }}
         />
@@ -310,7 +310,7 @@ export function NavigationColumnView(props: NavigationColumnViewProps) {
           </div>
         )}
         {props.listStatus !== 'error' && props.sessions.length === 0 && (
-          <div data-empty-state>No sessions yet. Open Atlas to start its first conversation.</div>
+          <div data-empty-state>暂无会话记录</div>
         )}
         {props.sections === undefined
           ? props.sessions.map(renderRow)

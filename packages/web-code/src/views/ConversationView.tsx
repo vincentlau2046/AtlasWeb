@@ -23,6 +23,8 @@ const MARKDOWN_LABELS: MarkdownLabels = {
 
 /** Presentation props for the conversation view. */
 export interface ConversationViewProps {
+  sessionTitle?: string
+  startPanel?: React.ReactNode
   conversation: ConversationModel
   /** Explicit window override (tests/SSR); default = virtualized window. */
   visibleRange?: WindowRange
@@ -183,10 +185,15 @@ function EditButton({ text, onEditPrefill }: { text: string; onEditPrefill: (tex
 /** Meta + body content of one message row. */
 function MessageBody({ message, regenerate, edit, remoteImages }: { message: MessageVM; regenerate?: RegenerateAffordance; edit?: EditAffordance; remoteImages?: boolean }) {
   const copyText = messagePlainText(message)
+  const raw = message.createdAt
+  const time = raw ? new Date(/^\d{13}$/.test(raw) ? Number(raw) : raw) : null
   return (
     <>
       <div className='web-code-message-meta'>
-        {message.createdAt !== null && <span>{message.createdAt.slice(0, 19).replace('T', ' ')}</span>}
+        <strong>{{ user: '你', assistant: 'Atlas', system: '系统' }[message.role]}</strong>
+        {time && Number.isFinite(time.getTime()) && (
+          <time dateTime={time.toISOString()} title={time.toLocaleString()}>{time.toTimeString().slice(0, 5)}</time>
+        )}
       </div>
       <div className='web-code-message-body'>
         {message.blocks.map((block, index) => <BlockRow key={index} block={block} remoteImages={remoteImages} />)}
@@ -262,16 +269,16 @@ function BlockRow({ block, remoteImages }: { block: BlockVM; remoteImages?: bool
 
 /** The empty-conversation face (RF2；W-UI-1 T4 品牌化——光锥徽标 + 标题 +
  * 引导文案；标题句逐字保留，纯文本态无腿依赖。徽标呼吸 2s 归 CSS）。 */
-function EmptyState({ status }: { status: ConversationModel['status'] }) {
+function EmptyState({ status, startPanel }: { status: ConversationModel['status']; startPanel?: React.ReactNode }) {
   return (
-    <div className='web-code-empty' data-empty-state>
+    <div className='web-code-empty' data-empty-state data-start={startPanel ? '' : undefined}>
       <LightConeMark className='web-code-empty-mark' />
       <div className='web-code-empty-title'>
-        {status === 'idle' ? 'No session open.' : 'This session has no messages yet.'}
+        {startPanel ? '今天想完成什么任务？' : status === 'idle' ? '选择会话' : '此会话暂无消息'}
       </div>
-      <div className='web-code-empty-hint'>
-        Pick a session from the list, or create one to start the conversation.
-      </div>
+      {startPanel ?? (status === 'idle' && (
+        <div className='web-code-empty-hint'>从会话列表中选择要查看的记录。当前没有可用的新建入口。</div>
+      ))}
     </div>
   )
 }
@@ -439,7 +446,11 @@ export function ConversationView(props: ConversationViewProps) {
   return (
     <div className='web-code-conversation' data-conversation>
       <div className='web-code-conversation-header' data-conversation-header>
-        <span data-conn-status={conversation.status}><Pill>{conversation.status}</Pill></span>
+        <strong className="web-code-session-title">{props.sessionTitle || (conversation.status === 'idle' ? '会话记录' : '未命名会话')}</strong>
+        <span data-conn-status={conversation.status}>{{
+          idle: '待选择', live: '已连接', replay: '正在加载', 'paging-walk': '加载历史',
+          reconnecting: '重新连接中', reset: '正在恢复', closed: '连接已关闭', error: '连接异常',
+        }[conversation.status]}</span>
         {conversation.error !== undefined && (
           <span data-conn-error role='alert'>
             {conversation.error.code}: {conversation.error.message}
@@ -496,7 +507,7 @@ export function ConversationView(props: ConversationViewProps) {
       >
         {total === 0 && (conversation.loading === true
           ? <LoadingState />
-          : <EmptyState status={conversation.status} />)}
+          : <EmptyState status={conversation.status} startPanel={props.startPanel} />)}
         {total > 0 && virtualized && (
           <div
             className='web-code-transcript-list'
