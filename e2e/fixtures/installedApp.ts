@@ -401,6 +401,131 @@ export async function launchInstalledBin(app: InstalledApp, sessionsDir: string)
   }
 }
 
+// —— W-START-1 T2①② 个人模式腿启动器（工单 v1.2 @2d4fc15；必改 5）——
+
+/** 个人模式腿句柄：监督器（bin 进程）面——子（launchCli host）由监督器持有。 */
+export interface PersonalBinHandle {
+  baseUrl: string
+  /** 友好打印 URL（监督器产物本体——端口域/token 形断言面；单次兑换）。 */
+  redeemUrl: string
+  /** 每 launch 就绪新 token（run-1/run-2 异 token 断言面）。 */
+  token: string
+  pid: number
+  /** 友好打印 Data directory 行回读（≈ ~/.atlasweb；腿侧再走 personalPaths 派生）。 */
+  dataDir: string
+  close(): Promise<void>
+}
+
+/** /proc 子孙枚举（两级：监督器 → host 子 → 引擎孙；孤儿清扫面）。 */
+function descendantPids(pid: number, levels = 2): number[] {
+  const out: number[] = []
+  let frontier = [pid]
+  for (let i = 0; i < levels; i++) {
+    const next: number[] = []
+    for (const p of frontier) {
+      try {
+        const raw = readFileSync(`/proc/${p}/task/${p}/children`, 'utf8').trim()
+        for (const c of raw.split(/\s+/)) {
+          const n = Number(c)
+          if (Number.isInteger(n) && n > 0) { out.push(n); next.push(n) }
+        }
+      } catch { /* 进程已退/无权限：跳过 */ }
+    }
+    frontier = next
+  }
+  return out
+}
+
+/**
+ * 个人模式腿启动器（T2①② 判别件；必改 5 隔离 HOME 管道）：
+ * 已安装 bin **bare argv `['--no-open']`**（两 bare 腿一律 --no-open 防真
+ * 浏览器弹出）+ `HOME=<隔离 home>` 覆写（直透 process.env 形不支持覆写——
+ * 工单 §0.9 勘定缺口，本管道即其补）+ PATH 前置仓内 node_modules/.bin
+ * （引擎由 PATH 供给真回合；监督器 engineProbe 同 PATH 满足）。
+ *
+ * 就绪消费 = 监督器友好打印（非裸 ready JSON）：stdout 出现
+ * `  http://127.0.0.1:<port>/auth/redeem?token=…` 与 `Data directory: …`
+ * 两行即 resolve；早退/超时 → 先收尸（reapChild + /proc 两级子孙 KILL
+ * 清扫——SIGKILL 孤儿持端口污染前科，W-START-1 T2③④⑤ 实勘）再上抛
+ * 原始 Error 形 + stderr 尾随。
+ *
+ * close = 先枚举子孙 → reapChild 监督器（TERM → 监督器自带最小 reap
+ * 收其子）→ 残留子孙 KILL 兜底。注册表保证外（runner 硬崩钩子不运行）
+ * 与本文件头既注同界，非本管道新缺口。
+ */
+export async function launchInstalledBinPersonal(
+  app: InstalledApp,
+  opts: { home: string; readyTimeoutMs?: number },
+): Promise<PersonalBinHandle> {
+  const binPath = join(app.installDir, 'node_modules', '.bin', 'atlasweb')
+  if (!existsSync(binPath)) {
+    process.stderr.write('fatal: installed package has no .bin/atlasweb (A1+ self-contained package shape required)\n')
+    process.exit(1)
+  }
+  const nodeDir = dirname(process.execPath)
+  const pathSegs = (process.env.PATH ?? '').split(':').filter(seg => seg.length > 0 && !seg.includes('bun'))
+  const execPath = [join(REPO_ROOT, 'node_modules', '.bin'), nodeDir, ...pathSegs].join(':')
+  const child = spawn(binPath, ['--no-open'], {
+    cwd: app.installDir,
+    env: { ...process.env, HOME: opts.home, PATH: execPath },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  registerChild(child, 'installed bin (personal)')
+  const timeoutMs = opts.readyTimeoutMs ?? 40_000
+  const killDescendants = (sig: NodeJS.Signals): void => {
+    for (const d of descendantPids(child.pid ?? -1)) {
+      try { process.kill(d, sig) } catch { /* 已退 */ }
+    }
+  }
+  const info = await new Promise<{ redeemUrl: string; dataDir: string }>((resolve, reject) => {
+    let stdout = ''
+    let stderr = ''
+    const timer = setTimeout(() => {
+      reject(new Error(`personal bin not friendly-ready in ${Math.round(timeoutMs / 1000)}s; stderr: ${stderr.slice(-2000)}`))
+    }, timeoutMs)
+    child.stdout?.on('data', (d: Buffer) => {
+      stdout += d.toString()
+      const urlLine = stdout.split('\n').find(l => /^ {2}http:\/\/127\.0\.0\.1:\d+\/auth\/redeem\?token=.+$/.test(l))
+      const dataLine = stdout.split('\n').find(l => l.startsWith('Data directory: '))
+      if (urlLine !== undefined && dataLine !== undefined) {
+        clearTimeout(timer)
+        resolve({ redeemUrl: urlLine.trim(), dataDir: dataLine.slice('Data directory: '.length).trim() })
+      }
+    })
+    child.stderr?.on('data', (d: Buffer) => { stderr += d.toString() })
+    child.on('exit', (code, signal) => {
+      clearTimeout(timer)
+      reject(new Error(`personal bin exited early (code=${code} signal=${signal}); stderr: ${stderr.slice(-2000)}`))
+    })
+  }).catch(async (error: unknown) => {
+    // 拒绝前收尸（consumeReadyLine 同形）：监督器 TERM + 子孙 KILL 清扫。
+    try {
+      killDescendants('SIGKILL')
+      await reapChild(child, { graceMs: 10_000, label: 'installed bin (personal) ready 失败' })
+      killDescendants('SIGKILL')
+    } catch { /* 收尸失败不掩盖原错误 */ }
+    throw error
+  })
+  const u = new URL(info.redeemUrl)
+  return {
+    baseUrl: `${u.protocol}//${u.host}`,
+    redeemUrl: info.redeemUrl,
+    token: u.searchParams.get('token') ?? '',
+    pid: child.pid ?? -1,
+    dataDir: info.dataDir,
+    async close(): Promise<void> {
+      const kids = descendantPids(child.pid ?? -1)
+      await reapChild(child, { label: 'installed bin (personal) close' })
+      for (const k of kids) {
+        try {
+          process.kill(k, 0)
+          process.kill(k, 'SIGKILL') // 残留兜底（监督器已 TERM 自收其子，正常路径空集）
+        } catch { /* 已退：零波及 */ }
+      }
+    },
+  }
+}
+
 // —— B 附表 §2/§3 执行腿启动器（B1/B2 e2e pw 腿；R3/R4 裁定）——
 
 /** 执行腿宿主句柄：InstalledBinHandle + 统一目录锚（断言用）。 */
