@@ -5,6 +5,10 @@
   本表记**定义与判据**，各时点实测值以最近发布波 SRI 为准（本表锚 0.1.17 时点值作基线）。
 - 维护：随波演进（新增面/判据改形走工单，改动在判定单披露）。
 
+## Patch 发布同步（2026-12-14 起）
+
+每次 AtlasWeb patch 升级同步推送 main、对应 vX.Y.Z 标签和 npm 双组织版本。用同一提交分别构建并验证 @atlaswork/atlasweb 与 @atlasharness/atlasweb，发布后回查两包 latest、dist.integrity 和安装后的 atlasweb --version。若仅部分成功，记录待补发的组织和版本，核对已发布包的完整性后再续发，避免重复升版。
+
 ## 1. F2 — web-host 测试面（宿主 HTTP API 面权威形）
 
 - **canonical = web-host 全包**：`bun test packages/web-host` 全量绿。

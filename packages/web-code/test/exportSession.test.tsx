@@ -86,9 +86,9 @@ describe('W-SHARE-1 T1 renderSessionSnapshotHtml', () => {
     const html = renderSessionSnapshotHtml(seededConversation())
     expect(html).toContain('AtlasWeb 导出 · sid-1234 · ')
     expect(html).toMatch(/\d{4}-\d{2}-\d{2}/)
-    // 版本字面随波 bump（W-START-1 T3 四点契约 0.1.21；契约腿 e2e/scripts/
+    // 版本字面随波 bump（工作台四点契约 0.1.22；契约腿 e2e/scripts/
     // version-contract.test.ts 守 EXPORT_VERSION 恒等，此钉 = footer 渲染随行）。
-    expect(html).toContain('Exported from AtlasWeb 0.1.21')
+    expect(html).toContain('Exported from AtlasWeb 0.1.22')
   })
 
   test('collectStyles: injected sheets join cssText; poison entry (cross-origin-shaped) skips without breaking', () => {
