@@ -1,0 +1,68 @@
+import { constants } from 'node:fs'
+import { open, realpath } from 'node:fs/promises'
+import { join, relative, resolve, sep } from 'node:path'
+import { createInterface } from 'node:readline'
+import { EXT_TEXT } from '../workspaceFile'
+
+type Change = { path: string; before: string; after: string; truncated: boolean }
+type Check = { command: string; exitCode: number }
+const testCommand = /^(?:node --test|bun test|npm test|pnpm test|yarn test|pytest|python3? -m pytest|go test|cargo test|npx (?:vitest run|jest))(?: [\w./-]+)*$/
+
+export async function readDelivery(storage: string, workspace: string, id: string) {
+  if (!/^[a-zA-Z0-9][\w.-]{0,127}$/.test(id)) throw new Error('invalid session')
+  const root = await realpath(workspace)
+  const workspacePaths = new Set([root, resolve(workspace)])
+  const file = await open(join(storage, id + '.jsonl'), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+  const edits: Change[] = []
+  const checks: Check[] = []
+  const uses = new Map<string, Record<string, unknown>>()
+  let limited = false
+  let matchesWorkspace = false
+  try {
+    const stat = await file.stat()
+    if (!stat.isFile()) throw new Error('invalid transcript')
+    if (stat.size > 16 * 1024 * 1024) return { edits, checks, limited: true }
+    if (stat.size === 0) throw new Error('empty transcript')
+    const lines = createInterface({ input: file.createReadStream({ end: stat.size - 1, autoClose: false }), crlfDelay: Infinity })
+    for await (const line of lines) {
+      let row
+      try { row = JSON.parse(line) } catch { continue }
+      if (row?.sessionId !== id || row.isSidechain || !workspacePaths.has(row.cwd)) continue
+      matchesWorkspace = true
+      if (!Array.isArray(row.message?.content)) continue
+      for (const block of row.message.content) {
+        if (row.type === 'assistant' && block?.type === 'tool_use' && typeof block.id === 'string') {
+          if (block.name === 'Edit' || block.name === 'Bash') uses.set(block.id, block)
+          continue
+        }
+        if (row.type !== 'user' || block?.type !== 'tool_result') continue
+        const use = uses.get(block.tool_use_id)
+        uses.delete(block.tool_use_id)
+        if (!use || typeof block.content !== 'string') continue
+        const input = use.input as Record<string, unknown> | undefined
+        if (use.name === 'Bash') {
+          const command = input?.command
+          const code = /^\[exit code: (\d{1,3})\](?:\r?\n|$)/.exec(block.content)
+          if (typeof command === 'string' && command.length <= 240 && testCommand.test(command) && code) {
+            if (Number(code[1]) === 0 && block.is_error) continue
+            checks.push({ command, exitCode: Number(code[1]) })
+            if (checks.length > 20) { limited = true; checks.shift() }
+          }
+          continue
+        }
+        const { file_path: target, old_string: before, new_string: after } = input ?? {}
+        if (typeof target !== 'string' || typeof before !== 'string' || typeof after !== 'string') continue
+        if (block.is_error || block.content !== `The file ${target} has been updated successfully.`) continue
+        const path = relative(root, resolve(root, target))
+        if (!path || path.split(sep).some(part => part.startsWith('.')) || !EXT_TEXT.has(path.split('.').pop()!.toLowerCase())) continue
+        if (/(?:credential|secret|password|\.env$)/i.test(path)) continue
+        const actual = await realpath(join(root, path)).catch(() => null)
+        if (!actual?.startsWith(root + sep)) continue
+        edits.push({ path, before: before.slice(0, 4096), after: after.slice(0, 4096), truncated: before.length > 4096 || after.length > 4096 })
+        if (edits.length > 20) { limited = true; edits.shift() }
+      }
+    }
+    if (!matchesWorkspace) throw new Error('transcript does not belong to workspace')
+    return { edits, checks, limited }
+  } finally { await file.close() }
+}

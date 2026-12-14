@@ -254,6 +254,7 @@ export async function main(argv: string[]): Promise<void> {
     execution = {
       upstream,
       workspaceAuth,
+      deliveryStorage: args.scopes.find(s => s.scopeId === 'main')?.storageDir,
       // W-DLV-1 T1 L8 裁定（引擎 `-p --resume <miss> --fork-session` 实勘
       // 容忍 miss = 200 假派生，fence 收 host 侧）+ W-MAINT-1 T3 域化
       // （工单 v1.4 @8a8c9a2）：store-membership 判据（listSessions 平铺

@@ -38,7 +38,7 @@ const EXT_CONTENT_TYPES: Readonly<Record<string, string>> = {
  * 点分形天然命中；真无 ext（README/Dockerfile 形）恒 415 '.(none)'）。
  */
 const TEXT_PLAIN = 'text/plain; charset=utf-8'
-const EXT_TEXT: ReadonlySet<string> = new Set([
+export const EXT_TEXT: ReadonlySet<string> = new Set([
   // 文/数据/配
   'txt', 'md', 'markdown', 'json', 'jsonc', 'csv', 'tsv', 'log', 'xml', 'yml', 'yaml', 'toml',
   'ini', 'cfg', 'conf', 'env', 'properties',

@@ -637,7 +637,8 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
             upload={uploadAttachment}
           />
         )}
-        <DeliverablesCard conversation={conversation} />
+        <DeliverablesCard key={'delivery:' + draftKey} conversation={conversation} workspace={fileApiWsId}
+          revision={exec?.terminal?.id} openFile={openFile} />
       </>
     )
   })

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { djb2Base36, probe, sanitizeWorkspacePath } from '../src/execution/forkTargetProbe'
@@ -108,7 +108,7 @@ describe('probe · T3 域判纯叶', () => {
       const link = join(root, 'ws-link')
       mkdirSync(real, { recursive: true })
       symlinkSync(real, link)
-      const realLeaf = sanitizeWorkspacePath(real)
+      const realLeaf = sanitizeWorkspacePath(realpathSync(real))
       mkdirSync(join(root, realLeaf), { recursive: true })
       writeFileSync(join(root, realLeaf, 'sess-r.jsonl'), '{}')
       expect(probe({ storageRoot: root, workspaceDir: link, sessionId: 'sess-r', deletedIds: NO_DELETED })).toBe(true)

@@ -1564,3 +1564,24 @@ body:has([data-sessions-toggle]):not(:has(.web-code-workspaces)) .web-code-conve
 }
 .webcode-cli-health code { user-select: all; }
 .webcode-cli-health button { cursor: pointer; padding: 4px 12px; }
+
+.web-code-deliverables .delivery-edit,
+.web-code-deliverables .delivery-check {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  margin-block: 10px;
+  overflow-wrap: anywhere;
+}
+.delivery-edit pre {
+  flex: 0 0 100%;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 6px 10px;
+  white-space: pre-wrap;
+  background: rgba(213, 69, 65, .12);
+}
+.delivery-edit pre + pre { background: rgba(32, 167, 106, .14); }
+.delivery-edit button { color: inherit; background: transparent; border: 0; cursor: pointer; text-decoration: underline; }

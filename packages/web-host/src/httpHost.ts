@@ -21,6 +21,7 @@ import { pumpFollowEvents, SlowConsumerError } from './followPump'
 import type { LaunchAuth } from './auth'
 import type { SessionHost } from './sessionHost'
 import { createExecutionRoutes } from './execution/executionRoutes'
+import { readDelivery } from './execution/delivery'
 import { handleUpload } from './uploadRoute'
 import { serveWorkspaceFile } from './workspaceFile'
 
@@ -48,6 +49,7 @@ export interface HttpHostOptions {
    */
   execution?: {
     upstream: import('./execution/upstream').ExecutionUpstream
+    deliveryStorage?: string
     workspaceAuth: import('./execution/workspaceAuth').WorkspaceAuthorizer
     /** W-DLV-1 T1 L8 裁定 + W-MAINT-1 T3 域化：fork 目标 workspace 域判
      *  （见 ExecutionRoutesOptions.forkTargetInDomain）。 */
@@ -444,6 +446,21 @@ export function createHttpHost(options: HttpHostOptions): Server {
           }
           if (!workspaceAuth.isGranted(ws)) {
             sendJson(res, 403, { error: 'workspace not granted', code: 'workspaceNotGranted' })
+            return
+          }
+          if (sub === 'delivery') {
+            res.setHeader('Cache-Control', 'no-store')
+            const id = url.searchParams.get('sessionId') ?? ''
+            const storage = options.execution!.deliveryStorage
+            const root = workspaceAuth.workspaceDir(ws)
+            try {
+              if (root && storage && /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(id)
+                && await options.execution!.forkTargetInDomain?.(ws, id)) {
+                sendJson(res, 200, await readDelivery(storage, root, id))
+                return
+              }
+            } catch { /* Missing or inaccessible transcript. */ }
+            sendJson(res, 404, { error: 'delivery unavailable' })
             return
           }
           if (sub === 'queue') {

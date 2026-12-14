@@ -1,17 +1,42 @@
-// B3（工单 §R-B3-2，F8 不造假条款）——交付物卡：只基于 ConversationModel
-// 真实内核输出（activity 块计数 + 最近 assistant 文本尾部）的「转录推导」面。
-// 载体无 files/deliverables 读取 API（工单 §4 差异登记）——卡面自陈推导来源，
-// 不虚构文件清单；文件级交付面登记后续波候选。
+import { useEffect, useState } from 'react'
 import type { ConversationModel } from '../projection.ts'
 
 export interface DeliverablesCardProps {
   conversation: ConversationModel
+  workspace?: string | null
+  revision?: string
+  openFile?: (path: string) => void
 }
 
 /** Summary excerpt cap（尾部截取，避免长终端文本撑爆卡面）。 */
 const SUMMARY_TAIL_CHARS = 240
 
-export function DeliverablesCard({ conversation }: DeliverablesCardProps) {
+type Delivery = {
+  edits: { path: string; before: string; after: string; truncated: boolean }[]
+  checks: { command: string; exitCode: number }[]
+  limited: boolean
+}
+
+export function DeliverablesCard({ conversation, workspace, revision, openFile }: DeliverablesCardProps) {
+  const [report, setReport] = useState<Delivery>()
+  const [failed, setFailed] = useState(false)
+  const [retry, setRetry] = useState(0)
+  const id = conversation.sessionId
+  const ready = conversation.messages.length > 0
+  useEffect(() => {
+    if (!id || !workspace || !ready) return
+    const abort = new AbortController()
+    setFailed(false)
+    setReport(undefined)
+    const query = new URLSearchParams({ workspaceId: workspace, sessionId: id })
+    void fetch('/execution/delivery?' + query, { signal: abort.signal, cache: 'no-store' })
+      .then(async res => {
+        if (!res.ok) throw new Error('unavailable')
+        const data = await res.json()
+        if (!abort.signal.aborted) setReport(data)
+      }).catch(() => { if (!abort.signal.aborted) setFailed(true) })
+    return () => abort.abort()
+  }, [id, workspace, revision, ready, retry])
   if (conversation.messages.length === 0) return null
   let activityCount = 0
   let lastAssistantText: string | null = null
@@ -28,9 +53,33 @@ export function DeliverablesCard({ conversation }: DeliverablesCardProps) {
     : lastAssistantText.length > SUMMARY_TAIL_CHARS
       ? '…' + lastAssistantText.slice(-SUMMARY_TAIL_CHARS)
       : lastAssistantText
+  const paths = new Set(report?.edits.map(e => e.path))
+  const latest = report?.checks.at(-1)
   return (
     <details className='web-code-deliverables' data-deliverables data-session-id={conversation.sessionId}>
-      <summary className='web-code-deliverables-title'>会话摘要</summary>
+      <summary className='web-code-deliverables-title'>
+        {paths.size || latest ? '任务交付' : '会话摘要'}
+        {paths.size > 0 && <span> · {paths.size} 个文件</span>}
+        {latest && <span> · 最近测试{latest.exitCode === 0 ? '通过' : '失败'}</span>}
+      </summary>
+      {failed && <div>交付记录暂时无法读取。<button onClick={() => setRetry(n => n + 1)}>重试</button></div>}
+      {report?.limited && <p>记录过长，部分内容未显示。</p>}
+      {report?.edits.map((edit, index) => (
+        <section key={index} className="delivery-edit" data-delivery-edit>
+          <strong>{edit.path}</strong>
+          {openFile && <button type="button" onClick={() => openFile(edit.path)}>查看当前文件</button>}
+          <pre aria-label="修改前">{'− ' + edit.before}</pre>
+          <pre aria-label="修改后">{'+ ' + edit.after}</pre>
+          {edit.truncated && <small>仅显示片段开头</small>}
+        </section>
+      ))}
+      {report?.checks.map((check, index) => (
+        <div className="delivery-check" data-delivery-check={check.exitCode} key={index}>
+          <code>{check.command}</code>
+          <strong>{check.exitCode === 0 ? '通过' : '失败'} · 退出码 {check.exitCode}</strong>
+        </div>
+      ))}
+      {(paths.size > 0 || latest) && <p>以上为会话中的编辑与测试记录，按发生顺序分组显示。</p>}
       <div data-deliverables-activities={activityCount}>工具调用记录 · {activityCount}</div>
       {summary !== null && (
         <div className='web-code-deliverables-summary' data-deliverables-summary>{summary}</div>
