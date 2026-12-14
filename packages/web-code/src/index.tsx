@@ -27,7 +27,7 @@ import { displayStream, ExecutionController,
 import { NavigationColumnView } from './views/NavigationColumnView.tsx'
 import { SidebarColumnView } from './views/SidebarColumnView.tsx'
 import { ConversationView } from './views/ConversationView.tsx'
-import { Composer } from './views/Composer.tsx'
+import { Composer, type TaskDraft } from './views/Composer.tsx'
 import { StatusStrip } from './views/StatusStrip.tsx'
 import { DeliverablesCard } from './views/DeliverablesCard.tsx'
 import { WorkspaceListPanel } from './views/WorkspaceListPanel.tsx'
@@ -294,14 +294,19 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
     hooks: { sessions: controller.titleState },
   })
 
-  async function createAndOpen(workspaceId: string, text: string, forkFromSessionId?: string, attachments?: string[]) {
+  const firstTurns = new Map<string, TaskDraft>()
+  async function createAndOpen(workspaceId: string, text: string, forkFromSessionId?: string, attachments?: string[], submitted?: TaskDraft) {
     if (!execution) throw new Error('当前工作区无法执行任务')
     const selection = workspaceSelection?.getSnapshot()
-    const { sessionId } = await execution.createSession({ workspaceId, text, forkFromSessionId, attachments })
-    await controller.refreshSessions()
+    const { sessionId, live } = await execution.createSession({ live: !forkFromSessionId, workspaceId, text, forkFromSessionId, attachments })
+    if (!live) await controller.refreshSessions()
     if (controller.sessionId.getSnapshot() !== null || workspaceSelection?.getSnapshot() !== selection) return
     workspaceSelection?.select(workspaceId)
-    await controller.openSession(sessionId)
+    if (live) {
+      firstTurns.set(sessionId, submitted ?? { text })
+      controller.openPending(sessionId)
+    }
+    else await controller.openSession(sessionId)
   }
 
   const disposeNav = ctx.slots.register({
@@ -409,9 +414,10 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
     const conversation = standard.useConversation(snapshot => snapshot)
     const title = standard.useSessionList(list => list.rows.find(row => row.id === conversation.sessionId)?.title)
     const [derive, setDerive] = useState<{ sessionId: string; title: string; workspaceId: string } | null>(null)
-    const [drafts] = useState(() => new Map<string, { text: string }>())
+    const [drafts] = useState(() => new Map<string, TaskDraft>())
     const target = standard.useTargetMessage(snapshot => snapshot)
     const exec = standard.useExecution !== undefined ? standard.useExecution(snapshot => snapshot) : null
+    const [startupError, setStartupError] = useState<string>()
     const wsSelected = standard.useWorkspaceSelection !== undefined ? standard.useWorkspaceSelection(snapshot => snapshot) : null
     // W-USE-3 T4（S4）：编辑预填代际态（编辑钮 → 代际递增 → Composer 输入
     // 覆写 + 聚焦；同代际重渲染不覆写用户编辑）。
@@ -440,6 +446,21 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
       drafts.set(draftKey, value)
       return value
     }, [draftKey, drafts])
+    useEffect(() => {
+      const id = conversation.sessionId
+      if (!exec?.terminal || !id || controller.sessionId.getSnapshot() !== id) return
+      const original = firstTurns.get(id)
+      firstTurns.delete(id)
+      void controller.refreshSessions()
+      if (original && exec.terminal.type !== 'turn.completed') {
+        const key = JSON.stringify([fileApiWsId, null])
+        if (!drafts.get(key)?.text && !drafts.get(key)?.attachments?.length) drafts.set(key, original)
+        setStartupError(exec.terminal.type === 'turn.cancelled' ? 'cancelled' : exec.terminal.message ?? 'failed')
+        controller.startNewSession()
+      } else if (exec.terminal.type === 'turn.completed' && (original || conversation.status === 'error')) {
+        void controller.openSession(id)
+      }
+    }, [exec?.terminal?.id])
     const fileImages = useMemo(() => {
       if (fileApiWsId === null) return undefined
       return {
@@ -553,9 +574,12 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
                   upload={uploadAttachment}
                   workspaces={config.execution.workspaces}
                   selectedWorkspaceId={wsSelected}
-                  createError={exec.error?.operation === 'createSession' ? exec.error : undefined}
+                  createError={exec.error?.operation === 'createSession' ? exec.error : startupError ? {code: startupError, message: startupError, httpStatus: 502} : undefined}
                   transport={config.execution.transport}
-                  onCreate={createAndOpen}
+                  onCreate={(ws, text, fork, files) => {
+                    setStartupError(undefined)
+                    return createAndOpen(ws, text, fork, files, { ...draft, text })
+                  }}
                 />
               : undefined}
             targetMessageId={bound ? target.messageId : undefined}
@@ -588,6 +612,9 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
             onClose={() => { setFileText(null) }}
           />
         )}
+        {exec?.streamError && <div role="alert">执行连接已断开。<button onClick={() => execution?.reconnect()}>重新连接</button></div>}
+        {exec?.terminal?.type === 'turn.cancelled' && <div role="status">任务已取消</div>}
+        {exec?.terminal?.type === 'turn.failed' && <div role="alert">{exec.terminal.message === 'atlasModelRequired' ? '模型尚未配置。请配置 Atlas 后重新发起任务。' : exec.terminal.message === 'atlasAuthRequired' ? '认证失败，请更新 Atlas 登录配置后重新发起任务。' : '任务执行失败。'}</div>}
         {execution !== null && exec !== null && (
           <Composer
             key={draftKey}

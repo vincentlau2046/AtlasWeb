@@ -369,6 +369,7 @@ export function createHttpHost(options: HttpHostOptions): Server {
               // W-UPLOAD-1 T2：首发回合同组——attachments 裸值透传（校验/
               // 组装单点在 routes 层 composeAttachmentsPrompt，违者 400）。
               rec.attachments,
+              rec.live === true,
             )
             sendJson(res, result.status, result.body)
             return
@@ -551,7 +552,9 @@ export function createHttpHost(options: HttpHostOptions): Server {
             // type 字段区分，两形零歧义）。勿包裹改名：ExecutionReplay 自带
             // kind，展开在后会覆盖任何外层标记。
             const replay = executionRoutes.replay(ws, sessionId, cursor)
-            enqueue(replay)
+            enqueue(replay.kind === 'delta' ? replay : {
+              ...replay, terminal: executionRoutes.terminalSnapshot(ws, sessionId), queue: executionRoutes.queueSnapshot(ws, sessionId), pending: executionRoutes.pendingSnapshot(ws, sessionId),
+            })
             const seen = new Set<string>()
             for (const event of replay.events) {
               const id = (event as { id?: unknown }).id

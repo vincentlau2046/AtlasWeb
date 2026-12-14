@@ -38,6 +38,7 @@ interface Chip {
 
 export interface TaskDraft {
   text: string
+  attachments?: Pick<Chip, "key" | "name" | "size" | "rel">[]
 }
 
 export interface ComposerProps {
@@ -109,7 +110,7 @@ export function ComposerInput({ onSubmit, prefill, upload, first = false, disabl
   // 挂载初值 = prefill 本体（SSR renderToString 无 effect 路径——初值形让
   // 预填在首渲染即真）；后续代际由 effect 续写。
   const [text, setText] = useState(prefill?.text ?? draft?.text ?? '')
-  const [chips, setChips] = useState<Chip[]>([])
+  const [chips, setChips] = useState<Chip[]>(() => draft?.attachments?.map(item => ({ ...item, status: 'ready' })) ?? [])
   const inputRef = useRef<HTMLTextAreaElement | null>(null)
   const [pending, setPending] = useState(false)
   const composition = useRef<ReturnType<typeof observeComposition> | null>(null)
@@ -125,8 +126,10 @@ export function ComposerInput({ onSubmit, prefill, upload, first = false, disabl
     }
   }, [])
   useEffect(() => {
-    if (draft) draft.text = text
-  }, [draft, text])
+    if (!draft) return
+    draft.text = text
+    draft.attachments = chips.filter(c => c.status === 'ready').map(({key, name, size, rel}) => ({key, name, size, rel}))
+  }, [draft, text, chips])
   const fileRef = useRef<HTMLInputElement | null>(null)
   // W-USE-3 T4（S4）：代际键控——仅新 prefill 代际覆写输入 + 聚焦；同代际
   // 重渲染不进本 effect（用户编辑不被无关重渲染抹除）。
@@ -219,7 +222,7 @@ export function ComposerInput({ onSubmit, prefill, upload, first = false, disabl
         setPending(true)
         void (async () => {
           await onSubmit(text, readyRels.length ? readyRels : undefined)
-          if (draft && draft.text === text) draft.text = ''
+          if (draft && draft.text === text) { draft.text = ''; draft.attachments = [] }
           setText('')
           clearChips()
         })().catch(() => { /* The controller reports the failure. Keep the draft. */ })

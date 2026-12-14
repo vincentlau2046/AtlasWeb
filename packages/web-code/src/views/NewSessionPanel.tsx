@@ -57,7 +57,7 @@ export function NewSessionPanel({ transport, draft, upload, workspaces, selected
       )}
       {!health && !pending && createError !== undefined && (
         <div className='webcode-new-session-error' data-new-session-error role='alert'>
-          {createError.message.endsWith('atlasAuthRequired')
+          {createError.code === 'cancelled' ? '任务已取消。' : createError.message.endsWith('atlasAuthRequired')
             ? '认证失败。请在终端运行 atlas，重新登录或更新模型服务的 API 密钥后再次发送。'
             : createError.message.endsWith('atlasModelRequired')
             ? '模型尚未配置。请在终端运行 atlas 完成模型设置，确认可以对话后再次发送。'

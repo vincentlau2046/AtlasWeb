@@ -346,6 +346,13 @@ export class WebCodeController {
    * live; stream events keep converging into the model in the background
    * (the pump runs detached under the generation guard).
    */
+  openPending(sessionId: string): void {
+    this.startNewSession()
+    this.currentSessionId = sessionId
+    this.sessionIdSource.set(sessionId)
+    this.model.set({ ...emptyConversation(), sessionId, status: 'replay', loading: true })
+  }
+
   async openSession(sessionId: string): Promise<void> {
     this.currentHandle?.abort()
     this.currentHandle = undefined
@@ -353,7 +360,7 @@ export class WebCodeController {
     this.handleStateUnsub = undefined
     const generation = ++this.pumpGeneration
     this.currentSessionId = sessionId
-    this.sessionIdSource.set(sessionId)
+    if (this.sessionIdSource.getSnapshot() !== sessionId) this.sessionIdSource.set(sessionId)
     this.targetMessageSource.set(null) // A2：换会话即清定位目标（不跨会话泄露）
     this.republishTitles()
     // S5：过渡面带 loading 在途标记（replay 载荷落地/错误/分页行进即清——

@@ -578,3 +578,21 @@ describe('W-USE-2 T6 S1 装配缝：displayStream（空闲流不渲染 in-flight
     expect(displayStream(running)).toBe(running)
   })
 })
+
+test('首轮晚订阅和游标过期均恢复同一审批，重连不重发任务', async () => {
+  const { controller, transport } = makeController()
+  const approval = event('approval.requested', { payload: { approvalId: 'a1', toolName: 'Bash' } })
+  const snapshot = { queue: { runningTurnId: 'turn-1', queuedTurnIds: [] }, pending: [approval], events: [] }
+  transport.frames = [
+    [{ ...snapshot, kind: 'baseline', headCursor: '1' }],
+    [{ ...snapshot, kind: 'expired', headCursor: '2' }],
+  ]
+  await controller.attach()
+  await waitFor(() => controller.status.getSnapshot().lastCursor === '1')
+  expect(controller.status.getSnapshot().queue.runningTurnId).toBe('turn-1')
+  controller.reconnect()
+  await waitFor(() => controller.status.getSnapshot().lastCursor === '2')
+  expect(controller.status.getSnapshot().pendingApprovals.map(a => a.approvalId)).toEqual(['a1'])
+  await controller.decide('a1', 'denied')
+  expect(transport.posts.map(p => p.path)).toEqual(['/execution/probe', '/execution/approval.decide'])
+})

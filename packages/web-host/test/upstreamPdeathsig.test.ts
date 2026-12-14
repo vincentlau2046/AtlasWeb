@@ -9,6 +9,8 @@ import { resolveSpawnTarget } from '../src/execution/spawnTarget'
 // config pdeathsig?: 'auto'|'off'（缺省 auto）双工厂（runTurn + creator）。
 // 平台门/可达性以注入形钉决策表（hermetic）；接线腿 pin argv 形。
 
+const wrapped = process.platform === 'linux' && Bun.which('setpriv') !== null
+const prefix = wrapped ? ['--pdeathsig', 'TERM', '--', '/fake/atlas'] : []
 const line = (obj: unknown): string => `${JSON.stringify(obj)}\n`
 
 describe('resolveSpawnTarget · T5 决策表（注入平台/可达性 hermetic）', () => {
@@ -91,13 +93,11 @@ async function runRunner(over: { pdeathsig?: 'auto' | 'off' }): Promise<Array<{ 
 }
 
 describe('T5 wiring · createSpawnCliTurnRunner argv pin', () => {
-  test('缺省 auto（本机 linux ∧ setpriv 在）：argv = setpriv --pdeathsig TERM -- <cli> 原形', async () => {
+  test('缺省 auto 按当前平台选择命令并保留完整参数', async () => {
     const calls = await runRunner({})
     expect(calls.length).toBe(1)
-    expect(calls[0]!.command).toBe('setpriv')
-    expect(calls[0]!.args.slice(0, 3)).toEqual(['--pdeathsig', 'TERM', '--'])
-    expect(calls[0]!.args[3]).toBe('/fake/atlas')
-    expect(calls[0]!.args.slice(4)).toEqual(['-p', 'hi', '--resume', 'sess1', '--output-format', 'stream-json', '--verbose', '--approval-channel', 'stream-json'])
+    expect(calls[0]!.command).toBe(wrapped ? 'setpriv' : '/fake/atlas')
+    expect(calls[0]!.args).toEqual([...prefix, '-p', 'hi', '--resume', 'sess1', '--output-format', 'stream-json', '--verbose', '--approval-channel', 'stream-json'])
   })
 
   test('off：argv = <cli> 原形（零 setpriv 面，原形逐字）', async () => {
@@ -132,14 +132,13 @@ describe('T5 wiring · createSpawnCliSessionCreator argv pin', () => {
     return { seam, calls }
   }
 
-  test('缺省 auto：fork 形 argv = setpriv --pdeathsig TERM -- <cli> -p … --resume --fork-session', async () => {
+  test('缺省 auto 按当前平台选择命令并保留完整参数', async () => {
     const { seam, calls } = creatorCapture()
     const creator = createSpawnCliSessionCreator({ workspaceDir: () => '/tmp/ws1', spawn: seam, cliPath: '/fake/atlas' })
     const sid = await creator({ workspaceId: 'ws1', text: '首发', forkFromSessionId: 'parent-1' })
     expect(sid).toBe('t5-sess')
-    expect(calls[0]!.command).toBe('setpriv')
-    expect(calls[0]!.args.slice(0, 4)).toEqual(['--pdeathsig', 'TERM', '--', '/fake/atlas'])
-    expect(calls[0]!.args.slice(4)).toEqual(['-p', '首发', '--resume', 'parent-1', '--fork-session', '--output-format', 'stream-json', '--verbose', '--approval-channel', 'stream-json'])
+    expect(calls[0]!.command).toBe(wrapped ? 'setpriv' : '/fake/atlas')
+    expect(calls[0]!.args).toEqual([...prefix, '-p', '首发', '--resume', 'parent-1', '--fork-session', '--output-format', 'stream-json', '--verbose', '--approval-channel', 'stream-json'])
   })
 
   test('off：argv = <cli> 原形（fork 三元组原位）', async () => {

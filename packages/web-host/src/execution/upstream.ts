@@ -70,10 +70,12 @@ export type SpawnSeam = (
   options: { cwd: string; signal?: AbortSignal; stdio?: ['pipe', 'pipe', 'pipe']; detached?: boolean },
 ) => Pick<ChildProcess, 'stdout' | 'stderr' | 'stdin' | 'on' | 'kill'>
 
+import { randomUUID } from 'node:crypto'
 import { refreshPersonalConfig } from '../personalMode'
 import { checkCli, startupIssue } from './cliHealth'
 
 export interface ExecutionUpstream {
+  startSession?(workspaceId: string, text: string): Promise<{ sessionId: string }>
   checkCli?: () => ReturnType<typeof checkCli>
   /** 合同 §2 六命令一一对应（capability.probe 由 routes 域承载，不经 kernel）。 */
   handleCommand(command: WebExecutionCommand): Promise<ExecutionResult>
@@ -125,6 +127,7 @@ const mountedAuthorizers = new WeakSet<object>()
  * createExecutionComposition 注入。
  */
 export function createSpawnCliTurnRunner(options: {
+  takeNewSession?: (id: string) => boolean
   workspaceDir: (workspaceId: string) => string | undefined
   spawn?: SpawnSeam
   cliPath?: string
@@ -155,7 +158,7 @@ export function createSpawnCliTurnRunner(options: {
         ...spawnTarget.argsPrefix,
         '-p',
         deps.text,
-        '--resume',
+        options.takeNewSession?.(deps.bind.sessionId) ? '--session-id' : '--resume',
         deps.bind.sessionId,
         '--output-format',
         'stream-json',
@@ -198,6 +201,9 @@ export function createSpawnCliTurnRunner(options: {
       })
       child.stdin?.write(`${decisionLine}\n`)
     }
+    let issue: string | undefined
+    let failedResult = false
+    let diagnostics = ''
     let lineBuf = ''
     child.stdout?.on('data', (chunk: Buffer | string) => {
       lineBuf += typeof chunk === 'string' ? chunk : chunk.toString('utf8')
@@ -217,7 +223,11 @@ export function createSpawnCliTurnRunner(options: {
         // close 永不 fire、回合悬挂（r-20261122 悬挂同形第二犯）；end()
         // 后引擎 ~7s 自然退 code=0，stdio 'ignore' 形同。0.1.128 时代
         // stdin='ignore' 无此面。
-        if (streamJsonResult(line)) child.stdin?.end()
+        if (streamJsonResult(line)) {
+          failedResult = JSON.parse(line).is_error === true
+          if (failedResult) issue = startupIssue(line.slice(0, 8192))
+          child.stdin?.end()
+        }
         const text = streamJsonTextDelta(line)
         if (text !== null) deps.emitDelta(text)
       }
@@ -226,7 +236,7 @@ export function createSpawnCliTurnRunner(options: {
     // node 运行时 >64KiB 产出塞满管道 → 子进程写阻塞 → close 永不 firing
     // → 回合悬挂（stdin 事故同形）。消费丢弃（协议面在 stdout；诊断转发
     // 候后续日志面切片）。
-    child.stderr?.on('data', () => {})
+    child.stderr?.on('data', chunk => { diagnostics = (diagnostics + String(chunk)).slice(-8192) })
     // signal → kill（引擎真中止）；runner 返回 'cancelled'（终态以 kernel
     // settleTurn 为准，恰一个）。W-DLV-1 T3：组杀单点并列（TERM→宽限→KILL
     // 达工具孙树；child.kill 直子面保留——fake 子无 pid 形零破坏）。
@@ -242,7 +252,9 @@ export function createSpawnCliTurnRunner(options: {
     deps.signal.removeEventListener('abort', onAbort)
     rider.unregister(child.pid)
     if (deps.signal.aborted) return 'cancelled'
-    return exitCode === 0 ? 'completed' : 'failed'
+    if (exitCode !== 0) issue ??= startupIssue(diagnostics)
+    if (issue) throw new Error(issue)
+    return exitCode === 0 && !failedResult ? 'completed' : 'failed'
   }
 }
 
@@ -498,7 +510,9 @@ export function createExecutionUpstream(options: ExecutionUpstreamOptions): Exec
   // W-DLV-1 T3 收尸 rider：组合根显式注入（launchCli 持宿主退出钩子）或内部
   // 自建（abort 面单飞也组杀——runTurn/creator 共享同实例，注册表单一真源）。
   const reapRider = options.reapRider ?? createReapRider()
+  const newSessions = new Set<string>()
   const runTurn = options.runTurn ?? createSpawnCliTurnRunner({
+    takeNewSession: id => newSessions.delete(id),
     workspaceDir: options.workspaceDir,
     ...(options.spawn !== undefined ? { spawn: options.spawn } : {}),
     ...(options.cliPath !== undefined ? { cliPath: options.cliPath } : {}),
@@ -519,6 +533,18 @@ export function createExecutionUpstream(options: ExecutionUpstreamOptions): Exec
     ...(options.now !== undefined ? { now: options.now } : {}),
   })
   return {
+    startSession: async (workspaceId, text) => {
+      const dir = options.workspaceDir(workspaceId)
+      if (!dir) throw new Error('workspaceNotGranted')
+      refreshPersonalConfig(dir)
+      const sessionId = randomUUID()
+      newSessions.add(sessionId)
+      try {
+        const result = await composition.kernel.handleCommand({ v: 0, ts: Date.now(), id: randomUUID(), type: 'turn.submit', bind: { workspaceId, sessionId }, payload: { text, submitId: randomUUID() } })
+        if (!('type' in result)) throw new Error(result.message)
+        return { sessionId }
+      } finally { newSessions.delete(sessionId) }
+    },
     checkCli: () => checkCli(options.cliPath),
     handleCommand: (command) => composition.kernel.handleCommand(command),
     onEvent: (cb) => composition.kernel.onEvent(cb),

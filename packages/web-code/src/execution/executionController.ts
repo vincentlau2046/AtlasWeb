@@ -76,6 +76,7 @@ export interface ExecutionStatusModel {
    */
   stream: { turnId: string | null; text: string }
   /** 事件 cursor（单调；reconnect 续传源）。 */
+  terminal?: { id: string; type: string; message?: string }
   lastCursor: string | null
 }
 
@@ -152,6 +153,8 @@ export class ExecutionController {
    * 后所有状态写与 startStream 仅当仍为最新代——陈旧 attach 的 probe 后到
    * 不得开流（否则取代新流：队列/审批投影落错绑定）、不得覆写 phase。 */
   async attach(): Promise<void> {
+    this.seenEventIds.clear()
+    this.lastSubmit = undefined
     const gen = ++this.attachGen
     this.streamAbort?.abort()
     this.streamAbort = undefined
@@ -268,11 +271,12 @@ export class ExecutionController {
    * 面——config.execution 缺则控制器不构造，见 index.tsx）。transport.post
    * 网络拒 → commandRejected 明示 + throw（终审 Important 2：不静默）。
    */
-  async createSession(input: { workspaceId: string; text: string; forkFromSessionId?: string; attachments?: string[] }): Promise<{ sessionId: string }> {
+  async createSession(input: { live?: boolean; workspaceId: string; text: string; forkFromSessionId?: string; attachments?: string[] }): Promise<{ sessionId: string; live?: boolean }> {
     let res: { status: number; body: unknown }
     try {
       // W-DLV-1 T1：forkFromSessionId 透传（派生面；undefined 键不落 wire）。
       res = await this.transport.post('/execution/sessions', {
+        ...(input.live ? { live: true } : {}),
         workspaceId: input.workspaceId,
         text: input.text,
         ...(input.attachments?.length ? { attachments: input.attachments } : {}),
@@ -297,7 +301,7 @@ export class ExecutionController {
       throw new Error(message)
     }
     if (this.model.getSnapshot().error !== undefined) this.patch({ error: undefined })
-    return { sessionId }
+    return { sessionId, ...(res.status === 202 ? { live: true } : {}) }
   }
 
   /** 断线手动重连：以 lastCursor 续传（恰一次语义由服务端 cursor 权威）。 */
@@ -361,7 +365,14 @@ export class ExecutionController {
       // W-USE-2 T1 撕裂腿②：重同步帧（baseline/expired——重连/锚漂移重放）
       // → 展示缓冲重置：权威面由重放重建，旧缓冲防残显/双拼。delta 帧
       // （增量）不清，累积面不受帧边界打扰。
+      if (this.model.getSnapshot().streamError) this.patch({ streamError: undefined })
       if (rec.kind !== 'delta') {
+        if (rec.queue && Array.isArray(rec.pending)) {
+          this.seenEventIds.clear()
+          this.patch({ queue: rec.queue as ExecutionQueueVM, pendingApprovals: [], streamError: undefined })
+          if (rec.terminal) this.applyEvent(rec.terminal, binding)
+          for (const event of rec.pending) this.applyEvent(event, binding)
+        }
         const s0 = this.model.getSnapshot()
         if (s0.stream.turnId !== null || s0.stream.text !== '') {
           this.model.set({ ...s0, stream: { turnId: null, text: '' } })
@@ -485,6 +496,8 @@ export class ExecutionController {
       queue,
       pendingApprovals: pending,
       settledApprovals: settled,
+      ...(rec.type === 'turn.started' ? { terminal: undefined } : {}),
+      ...(['turn.completed', 'turn.cancelled', 'turn.failed'].includes(rec.type) ? { terminal: { id, type: rec.type, message: (rec.payload as {message?: string})?.message } } : {}),
       stream,
       ...(cursor !== null ? { lastCursor: cursor } : {}),
     })

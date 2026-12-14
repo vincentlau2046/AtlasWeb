@@ -70,8 +70,10 @@ export interface ExecutionRoutes {
    * 注入钉，§5-3）→ 违 400 {code:'invalidRequest'} 且 engine 零触达。
    * v1.2/v1.3 类型钉：签名 unknown（拆包裸值透传）——键在场非 string
    * 静默降 undefined = 200 假新会话缺口，预验在此 fail-closed。 */
-  createSession(workspaceId: string, text: string, forkFromSessionId?: unknown, attachments?: unknown): Promise<ExecutionDispatchResult>
+  createSession(workspaceId: string, text: string, forkFromSessionId?: unknown, attachments?: unknown, live?: boolean): Promise<ExecutionDispatchResult>
   /** B2 队列读投影（纯投影，零执法）。 */
+  terminalSnapshot: (ws: string, session: string) => WebExecutionEvent | undefined
+  pendingSnapshot: (ws: string, session: string) => WebExecutionEvent[]
   queueSnapshot: (workspaceId: string, sessionId: string) => ExecutionQueueSnapshot
   /** B2 审批证据查询（服务端面；workspace 强制限定）。 */
   approvalEvidence: (workspaceId: string, filter?: { sessionId?: string; turnId?: string }) => ApprovalEvidence[]
@@ -110,10 +112,20 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
 
   const queue = options.queue ?? createQueueProjection()
   const evidence = options.evidence ?? createApprovalEvidenceStore()
+  const terminals = new Map<string, WebExecutionEvent>()
+  const pending = new Map<string, WebExecutionEvent>()
   const listeners = new Set<(event: WebExecutionEvent) => void>()
   // 事件单 tap：投影/证据/订阅者全部经此扇出（kernel 订阅恰一个）。
   const offKernel = options.upstream.onEvent((event) => {
+    if (event.type === 'approval.requested') pending.set(JSON.stringify([event.bind.workspaceId, event.bind.sessionId, event.payload.approvalId]), event)
+    if (event.type === 'approval.settled') pending.delete(JSON.stringify([event.bind.workspaceId, event.bind.sessionId, event.payload.approvalId]))
     queue.apply(event)
+    const { workspaceId, sessionId } = event.bind
+    const key = JSON.stringify([workspaceId, sessionId])
+    if (event.type === 'turn.started') terminals.delete(key)
+    if (['turn.completed', 'turn.cancelled', 'turn.failed'].includes(event.type) && !queue.snapshot(workspaceId, sessionId).runningTurnId) {
+      terminals.set(key, event)
+    }
     evidence.apply(event)
     for (const listener of [...listeners]) {
       try {
@@ -182,7 +194,7 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
     // 格 5（④ 新建会话）：host 侧预校验同族（E1 授权对表 + 首发 turn 必携
     // 文本），拒且 upstream 零触达；引擎失败 → 502（上游面，非客户端错形
     // 4xx）——message 透传（诊断面），code=engineSessionCreateFailed。
-    createSession: async (workspaceId, text, forkFromSessionId, attachments) => {
+    createSession: async (workspaceId, text, forkFromSessionId, attachments, live) => {
       if (typeof workspaceId !== 'string' || workspaceId.length === 0 || !options.workspaceAuth.isGranted(workspaceId)) {
         return {
           status: 403,
@@ -250,6 +262,9 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
       // （禁静默放宽缺省形）。
       // （membership 检查并入上方 forkFrom 预验块。）
       try {
+        if (live && forkFromSessionId === undefined && options.upstream.startSession) {
+          return { status: 202, body: await options.upstream.startSession(workspaceId, effectiveText) }
+        }
         const { sessionId } = await options.upstream.createSession(
           forkFromSessionId === undefined ? { workspaceId, text: effectiveText } : { workspaceId, text: effectiveText, forkFromSessionId },
         )
@@ -261,6 +276,8 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
         }
       }
     },
+    terminalSnapshot: (ws, session) => terminals.get(JSON.stringify([ws, session])),
+    pendingSnapshot: (ws, session) => [...pending.values()].filter(e => e.bind.workspaceId === ws && e.bind.sessionId === session),
     queueSnapshot: (workspaceId, sessionId) => queue.snapshot(workspaceId, sessionId),
     approvalEvidence: (workspaceId, filter) => evidence.query(workspaceId, filter),
     replay: (workspaceId, sessionId, cursor) => options.upstream.replaySince(workspaceId, sessionId, cursor),
