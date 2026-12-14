@@ -105,18 +105,7 @@ export function personalArgv(args: { dataDir: string; port: number; actorId: str
   ]
 }
 
-/** 自举序（审计必改 4）。返回告警行（cfg 源缺席非致命）。 */
-export function bootstrapPersonalData(
-  dataDir: string,
-  home: string,
-): { warnings: string[]; paths: ReturnType<typeof personalPaths> } {
-  const paths = personalPaths(dataDir)
-  mkdirSync(dataDir, { recursive: true, mode: 0o700 })
-  mkdirSync(paths.wsDir, { recursive: true, mode: 0o700 })
-  mkdirSync(join(paths.cfgDir, 'projects', sanitizePathLikeEngine(paths.wsDir)), {
-    recursive: true,
-    mode: 0o700,
-  })
+function copyPersonalConfig(home: string, paths: ReturnType<typeof personalPaths>) {
   const warnings: string[] = []
   const atlasSrc = join(home, '.atlas')
   for (const name of ['settings.json', '.credentials.json']) {
@@ -131,6 +120,31 @@ export function bootstrapPersonalData(
       )
     }
   }
+  return warnings
+}
+
+export function refreshPersonalConfig(workspace: string) {
+  const home = process.env.HOME
+  if (!home) return
+  const paths = personalPaths(personalDataDir(home))
+  if (workspace === paths.wsDir && process.env.ATLAS_CONFIG_DIR === paths.cfgDir) {
+    copyPersonalConfig(home, paths)
+  }
+}
+
+/** 自举序（审计必改 4）。返回告警行（cfg 源缺席非致命）。 */
+export function bootstrapPersonalData(
+  dataDir: string,
+  home: string,
+): { warnings: string[]; paths: ReturnType<typeof personalPaths> } {
+  const paths = personalPaths(dataDir)
+  mkdirSync(dataDir, { recursive: true, mode: 0o700 })
+  mkdirSync(paths.wsDir, { recursive: true, mode: 0o700 })
+  mkdirSync(join(paths.cfgDir, 'projects', sanitizePathLikeEngine(paths.wsDir)), {
+    recursive: true,
+    mode: 0o700,
+  })
+  const warnings = copyPersonalConfig(home, paths)
   // secret-file：O_EXCL 'wx' 0600；已存在永不重写（重写 = 轮换 HMAC 杀并行 cookie）。
   if (!existsSync(paths.secretPath)) {
     const fd = openSync(paths.secretPath, 'wx', 0o600)

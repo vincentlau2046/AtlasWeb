@@ -1553,3 +1553,14 @@ body:has([data-sessions-toggle]):not(:has(.web-code-workspaces)) .web-code-conve
 }
 .web-code-settings > button[data-settings-toggle]:hover { background: var(--surface-active); }
 .web-code-nav-list > [data-empty-state] { padding: 12px; color: var(--text-secondary); }
+
+.webcode-cli-health {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  color: var(--text-secondary);
+}
+.webcode-cli-health code { user-select: all; }
+.webcode-cli-health button { cursor: pointer; padding: 4px 12px; }

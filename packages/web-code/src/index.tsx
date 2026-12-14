@@ -554,6 +554,7 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
                   workspaces={config.execution.workspaces}
                   selectedWorkspaceId={wsSelected}
                   createError={exec.error?.operation === 'createSession' ? exec.error : undefined}
+                  transport={config.execution.transport}
                   onCreate={createAndOpen}
                 />
               : undefined}

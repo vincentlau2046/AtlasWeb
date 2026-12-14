@@ -333,6 +333,10 @@ export function createHttpHost(options: HttpHostOptions): Server {
             return
           }
           const sub = path.slice('/execution/'.length)
+          if (sub === 'cli-health') {
+            sendJson(res, 200, await options.execution!.upstream.checkCli?.() ?? { state: 'unknown' })
+            return
+          }
           if (sub === 'probe') {
             sendJson(res, 200, executionRoutes.probe())
             return

@@ -70,7 +70,11 @@ export type SpawnSeam = (
   options: { cwd: string; signal?: AbortSignal; stdio?: ['pipe', 'pipe', 'pipe']; detached?: boolean },
 ) => Pick<ChildProcess, 'stdout' | 'stderr' | 'stdin' | 'on' | 'kill'>
 
+import { refreshPersonalConfig } from '../personalMode'
+import { checkCli, startupIssue } from './cliHealth'
+
 export interface ExecutionUpstream {
+  checkCli?: () => ReturnType<typeof checkCli>
   /** 合同 §2 六命令一一对应（capability.probe 由 routes 域承载，不经 kernel）。 */
   handleCommand(command: WebExecutionCommand): Promise<ExecutionResult>
   /** 事件流订阅（kernel onEvent 权威透传）。 */
@@ -375,10 +379,15 @@ export function createSpawnCliSessionCreator(options: {
   const rider = options.reapRider ?? createReapRider()
   // W-MAINT-1 T5：单点解析（同 runTurn 面）。
   const spawnTarget = resolveSpawnTarget(cliPath, { mode: options.pdeathsig ?? 'auto' })
+  let refreshOnRetry = false
   return async (input): Promise<string> => {
     const dir = options.workspaceDir(input.workspaceId)
     if (dir === undefined) {
       throw new Error(`workspace "${input.workspaceId}" not granted (session creation cwd unresolvable)`)
+    }
+    if (refreshOnRetry) {
+      try { refreshPersonalConfig(dir) } catch { throw new Error('atlasConfigRefreshFailed') }
+      refreshOnRetry = false
     }
     const child = doSpawn(
       spawnTarget.command,
@@ -402,6 +411,8 @@ export function createSpawnCliSessionCreator(options: {
     rider.register(child.pid)
     child.stdin?.on('error', () => {})
     let sessionId: string | null = null
+    let diagnostics = ''
+    let issue: string | undefined
     const handleApprovalRequest = (req: StreamJsonApprovalRequest): void => {
       // 创建回合无 kernel 审批链（会话尚不存在，kernel bind.sessionId 无从
       // 绑）→ 一律 fail-closed deny（引擎侧零工具放行；EOF 同向兜底）。
@@ -431,15 +442,24 @@ export function createSpawnCliSessionCreator(options: {
         // 终审 S1：end 若只在 id 分支，无 id result 后 stdin 永持 → close
         // 不 fire → no-session_id 拒面不可达、POST 悬挂。first-wins（终审
         // 4）：首个带 id 的 result 行定谳，后到 id 不覆写。
-        if (streamJsonResult(line)) child.stdin?.end()
+        if (streamJsonResult(line)) {
+          const result = JSON.parse(line)
+          if (result.is_error === true) issue ??= startupIssue(line.slice(0, 8192))
+          child.stdin?.end()
+        }
       }
     })
-    child.stderr?.on('data', () => {})
+    child.stderr?.on('data', chunk => { diagnostics = (diagnostics + String(chunk)).slice(-8192) })
     const exitCode = await new Promise<number | null>((resolve) => {
       child.on('close', (code) => resolve(code))
       child.on('error', () => resolve(-1))
     })
     rider.unregister(child.pid)
+    if (exitCode !== 0) issue ??= startupIssue(diagnostics)
+    if (issue) {
+      refreshOnRetry = true
+      throw new Error(issue)
+    }
     if (exitCode !== 0) {
       throw new Error(`engine session creation failed: exit ${exitCode ?? 'null'}`)
     }
@@ -499,6 +519,7 @@ export function createExecutionUpstream(options: ExecutionUpstreamOptions): Exec
     ...(options.now !== undefined ? { now: options.now } : {}),
   })
   return {
+    checkCli: () => checkCli(options.cliPath),
     handleCommand: (command) => composition.kernel.handleCommand(command),
     onEvent: (cb) => composition.kernel.onEvent(cb),
     replaySince: (ws, sess, cursor) => composition.kernel.replaySince(ws, sess, cursor),
