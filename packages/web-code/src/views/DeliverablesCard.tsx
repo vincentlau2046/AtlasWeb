@@ -45,6 +45,7 @@ type Delivery = {
   turns?: Turn[]
   edits: { path: string; before: string; after: string; truncated: boolean }[]
   checks: { command: string; exitCode: number }[]
+  tools?: { name: string; outcome: 'reported' | 'error' | 'unknown' }[]
   limited: boolean
 }
 
@@ -123,6 +124,12 @@ export function DeliverablesCard({ conversation, workspace, revision, openFile }
       </summary>
       {failed && <div>交付记录暂时无法读取。<button onClick={() => setRetry(n => n + 1)}>重试</button></div>}
       {report?.limited && <p>记录过长，部分内容未显示。</p>}
+      {!!report?.tools?.length && <details className="delivery-tools">
+        <summary>工具过程 · 最近 {report.tools.length} 项</summary>
+        <ol>{report.tools.map((tool, index) => (
+          <li key={index}><strong>{tool.name}</strong> · {{ reported: '已返回结果', error: '返回错误', unknown: '未见执行结果' }[tool.outcome]}</li>
+        ))}</ol>
+      </details>}
       {turns.length > 0 && <>
         <p>工作区文本差异 · 最近 {turns.length} 轮，按执行前后比较，可能包含同期其他写入。</p>
         {turns.map((turn, index) => <TurnChanges key={turn.started + '-' + index} turn={turn} openFile={openFile} />)}

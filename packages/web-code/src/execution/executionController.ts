@@ -43,13 +43,8 @@ export interface ExecutionQueueVM {
 export interface PendingApprovalVM {
   approvalId: string
   turnId: string
-  /**
-   * W-SEARCH-1 T2：工具名富化——自 approval.requested 七字段载荷类型守卫
-   * 直取（非空字符串且 ≠ 'unknown' 才上 VM）；缺失/空/unknown/非字符串
-   * → 键不落（原卡形零变）。摘要内容（actionDigest）本波零投影——VM 面
-   * 无 digest 字段（数据边界：内容渲染候白名单波，digest 不进 DOM/日志）。
-   */
   toolName?: string
+  path?: string
 }
 
 export interface SettledApprovalVM {
@@ -58,11 +53,14 @@ export interface SettledApprovalVM {
   decision: SettledDecision
   actorId: string
   timestamp: number
+  toolName?: string
+  path?: string
 }
 
 export interface ExecutionStatusModel {
   phase: ExecutionPhase
   error?: { code: string; message: string; operation?: 'createSession'; httpStatus?: number }
+  reconnecting?: boolean
   /** 流级错误（流断线/error 事件）。命令面拒绝经 `error`（probe 失败同域）。 */
   streamError?: { code: string; message: string }
   queue: ExecutionQueueVM
@@ -308,6 +306,8 @@ export class ExecutionController {
   reconnect(): void {
     const binding = this.options.binding()
     if (binding === null || this.model.getSnapshot().phase !== 'ready') return
+    if (this.model.getSnapshot().reconnecting) return
+    this.patch({ reconnecting: true })
     this.streamAbort?.abort()
     this.startStream(binding)
   }
@@ -348,12 +348,12 @@ export class ExecutionController {
       if (ac === this.streamAbort && !ac.signal.aborted) {
         // 服务端正常关流：明示断流面（不静默假活）。
         const s = this.model.getSnapshot()
-        this.model.set({ ...s, streamError: { code: 'streamClosed', message: 'execution event stream closed' } })
+        this.model.set({ ...s, reconnecting: false, streamError: { code: 'streamClosed', message: 'execution event stream closed' } })
       }
     } catch (error) {
       if (ac.signal.aborted || ac !== this.streamAbort) return
       const s = this.model.getSnapshot()
-      this.model.set({ ...s, streamError: { code: 'streamFailed', message: String(error) } })
+      this.model.set({ ...s, reconnecting: false, streamError: { code: 'streamFailed', message: String(error) } })
     }
   }
 
@@ -365,7 +365,9 @@ export class ExecutionController {
       // W-USE-2 T1 撕裂腿②：重同步帧（baseline/expired——重连/锚漂移重放）
       // → 展示缓冲重置：权威面由重放重建，旧缓冲防残显/双拼。delta 帧
       // （增量）不清，累积面不受帧边界打扰。
-      if (this.model.getSnapshot().streamError) this.patch({ streamError: undefined })
+      if (this.model.getSnapshot().streamError || this.model.getSnapshot().reconnecting) {
+        this.patch({ streamError: undefined, reconnecting: false })
+      }
       if (rec.kind !== 'delta') {
         if (rec.queue && Array.isArray(rec.pending)) {
           this.seenEventIds.clear()
@@ -428,12 +430,12 @@ export class ExecutionController {
         const payload = rec.payload as Record<string, unknown> | undefined
         const approvalId = payload?.approvalId
         if (typeof approvalId === 'string' && turnId !== null && !pending.some(p => p.approvalId === approvalId)) {
-          // W-SEARCH-1 T2：toolName 类型守卫直取（§0.6 丢字段点修复——七字段
-          // 载荷只取工具名；actionDigest 零投影，见 PendingApprovalVM 注记）。
           const toolName = payload?.toolName
+          const path = (payload?.actionDigest as { path?: unknown } | undefined)?.path
           pending = [...pending, {
             approvalId,
             turnId,
+            ...(typeof path === 'string' && path.length <= 240 ? { path } : {}),
             ...(typeof toolName === 'string' && toolName.length > 0 && toolName !== 'unknown' ? { toolName } : {}),
           }]
         }
@@ -446,12 +448,15 @@ export class ExecutionController {
         const actorId = payload?.actorId
         const timestamp = payload?.timestamp
         if (typeof approvalId === 'string') {
+          const request = pending.find(p => p.approvalId === approvalId)
           pending = pending.filter(p => p.approvalId !== approvalId)
           if (
             (decision === 'approved' || decision === 'denied' || decision === 'expired' || decision === 'voidedByCancel')
             && typeof actorId === 'string' && typeof timestamp === 'number'
           ) {
-            settled = [...settled, { approvalId, turnId: turnId ?? '', decision, actorId, timestamp }]
+            if (!settled.some(entry => entry.approvalId === approvalId)) {
+              settled = [...settled, { ...request, approvalId, turnId: turnId ?? '', decision, actorId, timestamp }].slice(-50)
+            }
           }
         }
         break

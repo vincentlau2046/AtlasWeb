@@ -1793,3 +1793,12 @@ body:has([data-sessions-toggle]):not(:has(.web-code-workspaces)) .web-code-conve
 @media (max-width: 1099px) {
   body:has(.web-code-deliverables[open]) [data-sessions-toggle] { visibility: hidden; }
 }
+
+.webcode-approval-path,
+.webcode-exec-settled code {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.delivery-tools li {
+  margin-block: 0.3rem;
+}

@@ -617,7 +617,7 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
             onClose={() => { setFileText(null) }}
           />
         )}
-        {exec?.streamError && <div role="alert">执行连接已断开。<button onClick={() => execution?.reconnect()}>重新连接</button></div>}
+        {exec?.streamError && <div role="alert">执行连接已断开。<button type="button" disabled={exec.reconnecting} onClick={() => execution?.reconnect()}>{exec.reconnecting ? '正在重新连接…' : '重新连接'}</button></div>}
         {exec?.terminal?.type === 'turn.cancelled' && <div role="status">任务已取消</div>}
         {exec?.terminal?.type === 'turn.failed' && <div role="alert">{exec.terminal.message === 'atlasModelRequired' ? '模型尚未配置。请配置 Atlas 后重新发起任务。' : exec.terminal.message === 'atlasAuthRequired' ? '认证失败，请更新 Atlas 登录配置后重新发起任务。' : '任务执行失败。'}</div>}
         {execution !== null && exec !== null && (
@@ -626,6 +626,7 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
             draft={draft}
             phase={exec.phase}
             queue={exec.queue}
+            disconnected={!!exec.streamError || exec.reconnecting}
             pendingApprovals={exec.pendingApprovals}
             settledApprovals={exec.settledApprovals}
             commandError={exec.error?.operation === 'createSession' ? undefined : exec.error}

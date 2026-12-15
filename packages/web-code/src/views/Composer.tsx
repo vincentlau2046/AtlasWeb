@@ -45,6 +45,7 @@ export interface ComposerProps {
   draft?: TaskDraft
   phase: ExecutionPhase
   queue: ExecutionStatusModel['queue']
+  disconnected?: boolean
   pendingApprovals: ExecutionStatusModel['pendingApprovals']
   settledApprovals: ExecutionStatusModel['settledApprovals']
   /** 命令面拒绝明示（status.error；probe 失败走 phase='error' 零渲染，不可达此处）。 */
@@ -63,21 +64,20 @@ export interface ComposerProps {
   upload?: AttachmentUploader
 }
 
-export function Composer({ draft, phase, queue, pendingApprovals, settledApprovals, commandError, prefill, onSubmit, onCancel, onRemove, onDecide, upload }: ComposerProps) {
+export function Composer({ draft, phase, queue, disconnected, pendingApprovals, settledApprovals, commandError, prefill, onSubmit, onCancel, onRemove, onDecide, upload }: ComposerProps) {
   // probe=off / disabled / error / probing → 零渲染（执行面不存在，非禁用态）。
   if (phase !== 'ready') return null
   return (
     <div className='webcode-exec-composer' data-exec-composer>
       <QueueList runningTurnId={queue.runningTurnId} queuedTurnIds={queue.queuedTurnIds} onCancel={onCancel} onRemove={onRemove} />
       {pendingApprovals.map(approval => (
-        // W-SEARCH-1 T2：toolName 转发（§0.6 两字段面扩三字段——守卫在
-        // controller 投影 + 卡双保险；摘要内容不经此面）。
-        <ApprovalCard key={approval.approvalId} approvalId={approval.approvalId} turnId={approval.turnId} toolName={approval.toolName} onDecide={onDecide} />
+        <ApprovalCard key={approval.approvalId} approvalId={approval.approvalId} turnId={approval.turnId} toolName={approval.toolName} path={approval.path} disabled={disconnected} onDecide={onDecide} />
       ))}
       {settledApprovals.length > 0 && <details className="approval-history">
         <summary>审批记录 · {settledApprovals.length} 项</summary>
         {settledApprovals.map(entry => (
         <div className='webcode-exec-settled' key={entry.approvalId} data-exec-settled={entry.approvalId}>
+          {entry.toolName && <>{entry.toolName} · </>}{entry.path && <><code>{entry.path}</code> · </>}
           {{ approved: '已允许执行', denied: '已拒绝', expired: '已过期', voidedByCancel: '已取消' }[entry.decision]}
           <small> · {entry.actorId} · {new Date(entry.timestamp).toLocaleTimeString()}</small>
         </div>
@@ -88,7 +88,7 @@ export function Composer({ draft, phase, queue, pendingApprovals, settledApprova
           <details><summary>错误详情</summary>{commandError.message}</details>
         </div>
       )}
-      <ComposerInput draft={draft} onSubmit={onSubmit} prefill={prefill} upload={upload} />
+      <ComposerInput disabled={disconnected} draft={draft} onSubmit={onSubmit} prefill={prefill} upload={upload} />
     </div>
   )
 }

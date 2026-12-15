@@ -5,6 +5,8 @@ export interface ApprovalCardProps {
   turnId: string
   /** W-SEARCH-1 T2：工具名（类型守卫后展示值；undefined = 原卡形）。 */
   toolName?: string
+  path?: string
+  disabled?: boolean
   onDecide: (approvalId: string, decision: ApprovalCardDecision) => void
 }
 
@@ -13,7 +15,7 @@ const approvalActions = new Map([
   ['Write', '写入文件'], ['WebSearch', '搜索网页'],
 ])
 
-export function ApprovalCard({ approvalId, turnId, toolName, onDecide }: ApprovalCardProps) {
+export function ApprovalCard({ approvalId, turnId, toolName, path, disabled, onDecide }: ApprovalCardProps) {
   const named = typeof toolName === 'string' && toolName.length > 0 && toolName !== 'unknown'
   const action = named ? approvalActions.get(toolName) ?? '使用 ' + toolName : '执行操作'
   return (
@@ -24,8 +26,9 @@ export function ApprovalCard({ approvalId, turnId, toolName, onDecide }: Approva
       >
         {'Atlas 请求' + action}
       </span>
-      <button type='button' data-exec-approve={approvalId} onClick={() => onDecide(approvalId, 'approved')}>批准</button>
-      <button type='button' data-exec-deny={approvalId} onClick={() => onDecide(approvalId, 'denied')}>拒绝</button>
+      {path && <code className="webcode-approval-path">{path}</code>}
+      <button disabled={disabled} type='button' data-exec-approve={approvalId} onClick={() => onDecide(approvalId, 'approved')}>批准</button>
+      <button disabled={disabled} type='button' data-exec-deny={approvalId} onClick={() => onDecide(approvalId, 'denied')}>拒绝</button>
     </div>
   )
 }

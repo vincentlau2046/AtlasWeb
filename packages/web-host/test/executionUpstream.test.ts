@@ -323,7 +323,7 @@ describe('W1 审批通道接线（0.1.129 呈批书 §2 形 A，批复 @af5684e9
     await tick()
     await tick()
     expect(calls.length).toBe(1)
-    expect(calls[0]).toEqual({ toolName: 'Write', actionDigest: { file_path: '/tmp/ws1/out.txt' } })
+    expect(calls[0]).toEqual({ toolName: 'Write', actionDigest: { path: 'out.txt' } })
     // W1-a 预注册形：spawn args 追加审批通道 flag + stdio 三 pipe（仅本 lane）。
     expect(f.args()).toContain('--approval-channel')
     expect(f.args()).toContain('stream-json')

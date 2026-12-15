@@ -27,6 +27,7 @@ test('delivery pairs successful edits and actual test exit codes within the sess
       ...edit('add.cjs', true, { isSidechain: true }),
       ...bash('green', 'node --test add.test.cjs', '[exit code: 0]\nraw output'),
       ...bash('foreign', 'npm test', '[exit code: 3]', { cwd: foreign }),
+      { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'unresolved', name: 'Read', input: { file_path: 'secret.txt' } }] } },
       ...bash('compound', 'npm test; echo ignored', '[exit code: 0]'),
     ]
     const transcript = rows.map(row => JSON.stringify({ cwd: workspace, sessionId: 'sample', ...row })).join('\n')
@@ -34,6 +35,14 @@ test('delivery pairs successful edits and actual test exit codes within the sess
     expect(await readDelivery(workspace, workspace, 'sample')).toEqual({
       edits: [{ path: 'add.cjs', before: 'a-b', after: 'a+b', truncated: false }],
       checks: [{ command: 'node --test add.test.cjs', exitCode: 1 }, { command: 'node --test add.test.cjs', exitCode: 0 }],
+      tools: [
+        { name: 'Bash', outcome: 'reported' },
+        { name: 'Edit', outcome: 'reported' },
+        { name: 'Edit', outcome: 'reported' },
+        { name: 'Bash', outcome: 'reported' },
+        { name: 'Read', outcome: 'unknown' },
+        { name: 'Bash', outcome: 'reported' },
+      ],
       limited: false,
     })
     await expect(readDelivery(workspace, join(foreign, '..'), 'sample')).rejects.toThrow('does not belong')

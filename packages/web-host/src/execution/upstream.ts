@@ -71,7 +71,8 @@ export type SpawnSeam = (
   options: { cwd: string; signal?: AbortSignal; stdio?: ['pipe', 'pipe', 'pipe']; detached?: boolean },
 ) => Pick<ChildProcess, 'stdout' | 'stderr' | 'stdin' | 'on' | 'kill'>
 
-import { withTurnDiff } from './turnDiff'
+import { relative, resolve } from 'node:path'
+import { deliveryPath, withTurnDiff } from './turnDiff'
 import { randomUUID } from 'node:crypto'
 import { refreshPersonalConfig } from '../personalMode'
 import { checkCli, startupIssue } from './cliHealth'
@@ -190,9 +191,11 @@ export function createSpawnCliTurnRunner(options: {
     // → kernel 审批链（W1-b：decide 经 kernel requestApproval 权威，runner
     // 只做 wire ↔ kernel 双向翻译，零 host 直通旁路）。
     const handleApprovalRequest = async (req: StreamJsonApprovalRequest): Promise<void> => {
+      const target = ['Read', 'Write', 'Edit', 'MultiEdit'].includes(req.toolName) ? req.inputDigest.file_path : undefined
+      const path = typeof target === 'string' ? relative(dir, resolve(dir, target)) : ''
       const decision = await deps.requestApproval({
         toolName: req.toolName,
-        actionDigest: req.inputDigest,
+        actionDigest: path.length <= 240 && deliveryPath(path) ? { path: path.replaceAll('\\', '/') } : {},
       })
       // voidedByCancel（回合取消）不走 wire（C1-e）：零写入——引擎 abort→kill
       // 收口，EOF 即 fail-closed deny。
