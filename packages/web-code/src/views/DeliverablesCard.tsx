@@ -1,3 +1,5 @@
+import { PatchView } from './PatchView'
+import { WorkspaceFiles, WorkspaceGit } from './WorkspaceFiles'
 import { useEffect, useRef, useState } from 'react'
 import type { ConversationModel } from '../projection.ts'
 
@@ -33,7 +35,7 @@ function TurnChanges({ turn, openFile }: { turn: Turn; openFile?: (path: string)
           {change.kind !== 'deleted' && openFile &&
             <button type="button" onClick={() => openFile(change.path)}>查看当前文件</button>}
           {change.patch
-            ? <pre tabIndex={0} aria-label={change.path + ' Git diff'}>{change.patch}</pre>
+            ? <PatchView patch={change.patch} />
             : <p>无法生成完整差异。</p>}
         </details>
       ))}
@@ -52,6 +54,12 @@ type Delivery = {
 export function DeliverablesCard({ conversation, workspace, revision, openFile }: DeliverablesCardProps) {
   const panel = useRef<HTMLDetailsElement>(null)
   const [expanded, setExpanded] = useState(false)
+  const [tab, setTab] = useState<'files' | 'delivery' | 'git' | 'attachments'>('delivery')
+  const [attachments, setAttachments] = useState<{ id: string; files: { name: string; path: string; size: number; state: string }[] }[]>()
+  const [attachmentError, setAttachmentError] = useState(false)
+  const [selectedTurn, setSelectedTurn] = useState(0)
+  const [wide, setWide] = useState(false)
+  const [width, setWidth] = useState(420)
   useEffect(() => {
     const element = panel.current
     if (!expanded || !element) return
@@ -93,7 +101,21 @@ export function DeliverablesCard({ conversation, workspace, revision, openFile }
       }).catch(() => { if (!abort.signal.aborted) setFailed(true) })
     return () => abort.abort()
   }, [id, workspace, revision, ready, retry])
-  if (conversation.messages.length === 0) return null
+  useEffect(() => {
+    if (!expanded || tab !== 'attachments' || !id || !workspace) return
+    const abort = new AbortController()
+    setAttachments(undefined)
+    setAttachmentError(false)
+    const query = new URLSearchParams({ workspaceId: workspace, sessionId: id })
+    void fetch('/execution/attachments?' + query, { signal: abort.signal })
+      .then(async response => {
+        if (!response.ok) throw new Error()
+        const data = await response.json()
+        if (!abort.signal.aborted) setAttachments(data)
+      }).catch(() => { if (!abort.signal.aborted) setAttachmentError(true) })
+    return () => abort.abort()
+  }, [id, workspace, expanded, tab, revision, retry])
+  if (conversation.messages.length === 0 && !workspace) return null
   let activityCount = 0
   let lastAssistantText: string | null = null
   for (const message of conversation.messages) {
@@ -115,13 +137,29 @@ export function DeliverablesCard({ conversation, workspace, revision, openFile }
   const latest = report?.checks.at(-1)
   return (
     <details ref={panel} onToggle={event => setExpanded(event.currentTarget.open)}
-      className='web-code-deliverables' data-deliverables data-session-id={conversation.sessionId}>
+      className='web-code-deliverables' data-wide={wide || undefined} style={{ '--file-panel-width': width + 'px' } as React.CSSProperties} data-deliverables data-session-id={conversation.sessionId}>
       <summary className='web-code-deliverables-title'>
-        <strong>{turns.length || paths.size || latest ? '任务交付' : '会话摘要'}</strong>
+        <strong>{turns.length || paths.size || latest ? '任务交付' : workspace ? '文件与交付' : '会话摘要'}</strong>
         {files > 0 && <span> · {turns.length ? '本轮 ' : ''}{files} 个文件</span>}
         {latest && <span> · 最近测试{latest.exitCode === 0 ? '通过' : '失败'}</span>}
         <span className="delivery-toggle">{expanded ? '收起' : '查看'}</span>
       </summary>
+      {workspace && <div className="file-actions" aria-label="工作台视图">
+        {([['files', '文件'], ['delivery', '本轮与历史'], ['git', 'Git 状态'], ['attachments', '附件']] as const).map(([id, label]) =>
+          <button key={id} aria-pressed={tab === id} onClick={() => setTab(id)}>{label}</button>)}
+        <button onClick={() => setWide(value => !value)}>{wide ? '还原' : '最大化'}</button>
+        <input className="file-panel-width" type="range" aria-label="文件面板宽度" min="340" max="720" value={width} onChange={event => setWidth(Number(event.target.value))} />
+      </div>}
+      {expanded && workspace && tab === 'files' && <WorkspaceFiles workspace={workspace} revision={revision} openFile={openFile} />}
+      {expanded && workspace && tab === 'git' && <WorkspaceGit workspace={workspace} revision={revision} openFile={openFile} />}
+      {tab === 'attachments' && <ul className="file-entries">
+        {attachments?.flatMap(turn => turn.files.map(file =>
+          <li key={turn.id + ':' + file.path}><button onClick={() => openFile?.(file.path)}>{file.name}</button> {file.size} B {file.state === 'missing' ? '· 文件已失效' : file.state === 'changed' ? '· 内容已变化' : ''}</li>))}
+        {attachmentError ? <li>无法读取附件记录。<button onClick={() => setRetry(value => value + 1)}>重试</button></li> :
+          !id || attachments?.length === 0 ? <li>暂无可回查附件。</li> :
+          !attachments ? <li>正在读取附件…</li> : null}
+      </ul>}
+      {tab === 'delivery' && <div>
       {failed && <div>交付记录暂时无法读取。<button onClick={() => setRetry(n => n + 1)}>重试</button></div>}
       {report?.limited && <p>记录过长，部分内容未显示。</p>}
       {!!report?.tools?.length && <details className="delivery-tools">
@@ -132,7 +170,11 @@ export function DeliverablesCard({ conversation, workspace, revision, openFile }
       </details>}
       {turns.length > 0 && <>
         <p>工作区文本差异 · 最近 {turns.length} 轮，按执行前后比较，可能包含同期其他写入。</p>
-        {turns.map((turn, index) => <TurnChanges key={turn.started + '-' + index} turn={turn} openFile={openFile} />)}
+        <select aria-label="选择轮次" value={Math.min(selectedTurn, turns.length - 1)}
+          onChange={event => setSelectedTurn(Number(event.target.value))}>
+          {turns.map((turn, index) => <option key={index} value={index}>{index === 0 ? '最近一轮 · ' : ''}{new Date(turn.started).toLocaleString('zh-CN')}</option>)}
+        </select>
+        <TurnChanges key={turns[Math.min(selectedTurn, turns.length - 1)]!.started} turn={turns[Math.min(selectedTurn, turns.length - 1)]!} openFile={openFile} />
         {paths.size > 0 && <strong>会话编辑片段</strong>}
       </>}
       {report?.edits.map((edit, index) => (
@@ -158,6 +200,7 @@ export function DeliverablesCard({ conversation, workspace, revision, openFile }
       <div className='web-code-deliverables-note' data-deliverables-derived>
         摘自本次会话的最后一条助手回复
       </div>
+      </div>}
     </details>
   )
 }

@@ -1,3 +1,4 @@
+import { FilePreviewDialog } from './views/WorkspaceFiles'
 import { LightConeMark } from './views/brandMark.tsx'
 // T6-A Task 8: web-code entry 模块面——loader entry（apply 插件形）+ 接线。
 // 职责：① 连接引导（config.connection → AtlasConnection）；② 根 runtime 供给
@@ -15,7 +16,7 @@ import type { ThemeSettingsLike } from './settings/settingsPanel.tsx'
 import type { ObservableSnapshot } from '@atlasweb/web-store'
 import type { SlotScopeAdapter } from '@atlasweb/web-slots'
 import type { FileDragActions, FileDragSource, PreparedFileDrag } from '@atlasweb/web-primitives'
-import { FileTextDialog, MarkdownDelegateProvider } from '@atlasweb/web-primitives'
+import { MarkdownDelegateProvider } from '@atlasweb/web-primitives'
 import { connect, type AtlasConnection, type AtlasConnectionConfig } from '@atlasweb/web-connection'
 import { WebCodeController,
   type OpenTarget, type SearchModel, type SessionListModel,
@@ -145,7 +146,6 @@ const urlPassthroughFileDrag: FileDragActions = {
 }
 
 /** W-FILE-1 T1：图片族 ext = 服务端 EXT_CONTENT_TYPES 图片 8 键（§5-5 no-op 面）。 */
-const IMAGE_EXTENSIONS: ReadonlySet<string> = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'svg', 'bmp'])
 
 /** Slot-injected standard hooks for the sidebar component. */
 interface NavStandardProps {
@@ -299,7 +299,7 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
   async function createAndOpen(workspaceId: string, text: string, forkFromSessionId?: string, attachments?: string[], submitted?: TaskDraft) {
     if (!execution) throw new Error('当前工作区无法执行任务')
     const selection = workspaceSelection?.getSnapshot()
-    const { sessionId, live } = await execution.createSession({ live: !forkFromSessionId, workspaceId, text, forkFromSessionId, attachments })
+    const { sessionId, live } = await execution.createSession({ live: !forkFromSessionId, workspaceId, text, forkFromSessionId, attachments, references: submitted?.references })
     if (!live) await controller.refreshSessions()
     if (controller.sessionId.getSnapshot() !== null || workspaceSelection?.getSnapshot() !== selection) return
     workspaceSelection?.select(workspaceId)
@@ -442,7 +442,7 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
     // W-DLV-1 T2：fileImages 装配（工单 §2 verbatim）——resolve 映射 workspace
     // 相对路径 → /api/file 查询（双层 encodeURIComponent = id 与 path 各自编码）。
     const draftKey = JSON.stringify([fileApiWsId, conversation.sessionId])
-    useEffect(() => setEditPrefill(null), [draftKey])
+    useEffect(() => { setEditPrefill(null); setFileText(null) }, [draftKey])
     const draft = useMemo(() => {
       const value = drafts.get(draftKey) ?? { text: '' }
       drafts.set(draftKey, value)
@@ -516,12 +516,10 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
     const openFile = useMemo(() => {
       if (fileApiWsId === null) return undefined
       return (path: string, options?: { line?: number }): void => {
-        const ext = path.includes('.') ? (path.split('.').pop() ?? '').toLowerCase() : ''
         // W-MAINT-1 T2 约定耦合（consumer 侧互引）：此 IMAGE_EXTENSIONS
         // no-op 白名单与 renderer 标记面（web-primitives markdown/render.tsx
         // MarkdownFileLink aria-disabled 谓词 = classifyLinkPath image 分支）
         // 为约定耦合——本白名单变更须同步 renderer 谓词，两侧注释互引钉。
-        if (IMAGE_EXTENSIONS.has(ext)) return
         setFileText({ path, line: options?.line })
       }
     }, [fileApiWsId])
@@ -583,7 +581,7 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
                   transport={config.execution.transport}
                   onCreate={(ws, text, fork, files) => {
                     setStartupError(undefined)
-                    return createAndOpen(ws, text, fork, files, { ...draft, text })
+                    return createAndOpen(ws, text, fork, files, { ...draft, text }).then(() => { draft.references = [] })
                   }}
                 />
               : undefined}
@@ -605,18 +603,19 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
         </MarkdownDelegateProvider>
         {/* W-FILE-1 T1：文本查看对话框（Provider 同层；openFile 派发 → 挂，
             onClose → 撤。图片 no-op 不落此态；只读宿主 openFile 缺省零挂）。 */}
-        {fileText !== null && fileApiWsId !== null && (
-          <FileTextDialog
-            url={`/api/file?workspaceId=${encodeURIComponent(fileApiWsId)}&path=${encodeURIComponent(fileText.path)}`}
-            path={fileText.path}
-            line={fileText.line}
-            labels={{
-              dialog: '文件内容', close: '关闭', loading: '正在加载文件…',
-              failed: '无法读取文件', truncated: '文件较大，仅显示前 1 MiB。',
-            }}
-            onClose={() => { setFileText(null) }}
-          />
-        )}
+        {fileText && fileApiWsId && <FilePreviewDialog key={fileText.path}
+          workspace={fileApiWsId} path={fileText.path} line={fileText.line}
+          close={() => setFileText(null)}
+          reference={path => {
+            draft.references = [...new Set([...(draft.references ?? []), path])].slice(0, 24)
+            setFileText(null)
+          }} />}
+        {!!draft.references?.length && <div className="file-actions" aria-label="引用文件">
+          {draft.references.map(path => <button key={path} aria-label={'移除引用 ' + path} onClick={() => {
+            draft.references = draft.references?.filter(item => item !== path)
+            setSent(current => ({ key: draftKey, generation: current?.generation ?? 0 }))
+          }}>{path} ×</button>)}
+        </div>}
         {exec?.streamError && <div role="alert">执行连接已断开。<button type="button" disabled={exec.reconnecting} onClick={() => execution?.reconnect()}>{exec.reconnecting ? '正在重新连接…' : '重新连接'}</button></div>}
         {exec?.terminal?.type === 'turn.cancelled' && <div role="status">任务已取消</div>}
         {exec?.terminal?.type === 'turn.failed' && <div role="alert">{exec.terminal.message === 'atlasModelRequired' ? '模型尚未配置。请配置 Atlas 后重新发起任务。' : exec.terminal.message === 'atlasAuthRequired' ? '认证失败，请更新 Atlas 登录配置后重新发起任务。' : '任务执行失败。'}</div>}
@@ -634,7 +633,8 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
             // submit 拒绝透传给 Composer（保输入 + status.error 明示面）；
             // 其余命令错误面由 status.error 承载，此处防 unhandled rejection。
             onSubmit={async (text, attachments) => {
-              await execution!.submit(text, attachments !== undefined ? { attachments } : undefined)
+              await execution!.submit(text, { attachments, references: draft.references })
+              draft.references = []
               setSent(prev => ({ key: draftKey, generation: (prev?.generation ?? 0) + 1 }))
             }}
             onCancel={turnId => { void execution!.cancel(turnId).catch(() => {}) }}

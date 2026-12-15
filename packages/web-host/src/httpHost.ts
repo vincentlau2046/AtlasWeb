@@ -1,3 +1,5 @@
+import { readAttachments } from './workspaceAttachments'
+import { browseWorkspace, desktopApps, openWorkspaceFile, workspaceGit } from './workspaceBrowse'
 /**
  * Loopback HTTP carrier for the read-only session faces (G2, 格 D+H).
  *
@@ -372,6 +374,7 @@ export function createHttpHost(options: HttpHostOptions): Server {
               // 组装单点在 routes 层 composeAttachmentsPrompt，违者 400）。
               rec.attachments,
               rec.live === true,
+              rec.references,
             )
             sendJson(res, result.status, result.body)
             return
@@ -396,6 +399,46 @@ export function createHttpHost(options: HttpHostOptions): Server {
         // fence 之后、workspaceAuth 同实例 E1 同形）。execution 缺省 = 404
         // 零披露（E1 同族）。判据面全在 serveWorkspaceFile（401 归上方
         // auth fence 既有面——函数零 auth 自证，v1.1 必改 1-a）。
+        if ((req.method === 'GET' || req.method === 'POST') && path.startsWith('/api/workspace/')) {
+          res.setHeader('Cache-Control', 'no-store')
+          const ws = url.searchParams.get('workspaceId') ?? ''
+          const root = options.execution?.workspaceAuth.workspaceDir(ws)
+          if (!root) { sendJson(res, 403, { error: 'workspace unavailable' }); return }
+          const target = url.searchParams.get('path') ?? ''
+          try {
+            if (req.method === 'GET' && (path === '/api/workspace/tree' || path === '/api/workspace/search')) {
+              const offset = Number(url.searchParams.get('offset') ?? 0)
+              if (!Number.isSafeInteger(offset) || offset < 0 || offset > 20000) throw new Error('invalid offset')
+              const query = path.endsWith('/search') ? (url.searchParams.get('q') ?? '').trim().toLowerCase().slice(0, 128) : ''
+              sendJson(res, 200, await browseWorkspace(root, target, query, offset))
+              return
+            }
+            if (req.method === 'GET' && path === '/api/workspace/git') {
+              sendJson(res, 200, { entries: await workspaceGit(root) })
+              return
+            }
+            if (req.method === 'GET' && path === '/api/workspace/apps') {
+              sendJson(res, 200, { apps: desktopApps(target) })
+              return
+            }
+            if (req.method === 'POST' && path === '/api/workspace/open') {
+              if (!origin || !isLoopbackRequest({ host: req.headers.host, origin })) {
+                sendJson(res, 403, { error: 'desktop opening requires a local browser' })
+                return
+              }
+              const body = await readJsonBody(req) as { app?: unknown } | null
+              if (typeof body?.app !== 'string') throw new Error('invalid application')
+              await openWorkspaceFile(root, target, body.app)
+              sendJson(res, 200, { opened: true })
+              return
+            }
+          } catch {
+            sendJson(res, 404, { error: 'file or operation unavailable' })
+            return
+          }
+          sendJson(res, 404, { error: 'not found' })
+          return
+        }
         if ((req.method === 'GET' || req.method === 'HEAD') && path === '/api/file') {
           if (options.execution === undefined) {
             sendJson(res, 404, { error: 'not found' })
@@ -448,7 +491,7 @@ export function createHttpHost(options: HttpHostOptions): Server {
             sendJson(res, 403, { error: 'workspace not granted', code: 'workspaceNotGranted' })
             return
           }
-          if (sub === 'delivery') {
+          if (sub === 'delivery' || sub === 'attachments') {
             res.setHeader('Cache-Control', 'no-store')
             const id = url.searchParams.get('sessionId') ?? ''
             const storage = options.execution!.deliveryStorage
@@ -456,7 +499,7 @@ export function createHttpHost(options: HttpHostOptions): Server {
             try {
               if (root && storage && /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(id)
                 && await options.execution!.forkTargetInDomain?.(ws, id)) {
-                sendJson(res, 200, await readDelivery(storage, root, id))
+                sendJson(res, 200, sub === 'attachments' ? await readAttachments(storage, root, id) : await readDelivery(storage, root, id))
                 return
               }
             } catch { /* Missing or inaccessible transcript. */ }

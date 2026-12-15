@@ -214,7 +214,7 @@ export class ExecutionController {
   /** 提交回合：submitId 客户端产一次（UUID）；reuse=true 复用上一次（E3 幂等重试）。
    *  W-UPLOAD-1 T3：attachments 透传（host 组 prompt 面；空数组 = 键不落
    *  wire 与零附件同形——wire 协议零新增回归守）。 */
-  async submit(text: string, opts?: { reuseLastSubmitId?: boolean; attachments?: string[] }): Promise<{ submitId: string }> {
+  async submit(text: string, opts?: { reuseLastSubmitId?: boolean; attachments?: string[]; references?: string[] }): Promise<{ submitId: string }> {
     const binding = this.requireReady()
     const reuse = opts?.reuseLastSubmitId === true && this.lastSubmit !== undefined
     const submitId = reuse ? this.lastSubmit!.submitId : crypto.randomUUID()
@@ -222,7 +222,7 @@ export class ExecutionController {
     const attachments = opts?.attachments
     await this.postCommand('turn.submit', '/execution/turn.submit',
       { workspaceId: binding.workspaceId, sessionId: binding.sessionId },
-      { submitId, text, ...(attachments !== undefined && attachments.length > 0 ? { attachments } : {}) })
+      { submitId, text, ...(opts?.references?.length ? { references: opts.references } : {}), ...(attachments !== undefined && attachments.length > 0 ? { attachments } : {}) })
     return { submitId }
   }
 
@@ -269,7 +269,7 @@ export class ExecutionController {
    * 面——config.execution 缺则控制器不构造，见 index.tsx）。transport.post
    * 网络拒 → commandRejected 明示 + throw（终审 Important 2：不静默）。
    */
-  async createSession(input: { live?: boolean; workspaceId: string; text: string; forkFromSessionId?: string; attachments?: string[] }): Promise<{ sessionId: string; live?: boolean }> {
+  async createSession(input: { live?: boolean; workspaceId: string; text: string; forkFromSessionId?: string; attachments?: string[]; references?: string[] }): Promise<{ sessionId: string; live?: boolean }> {
     let res: { status: number; body: unknown }
     try {
       // W-DLV-1 T1：forkFromSessionId 透传（派生面；undefined 键不落 wire）。
@@ -277,6 +277,7 @@ export class ExecutionController {
         ...(input.live ? { live: true } : {}),
         workspaceId: input.workspaceId,
         text: input.text,
+        ...(input.references?.length ? { references: input.references } : {}),
         ...(input.attachments?.length ? { attachments: input.attachments } : {}),
         ...(input.forkFromSessionId === undefined ? {} : { forkFromSessionId: input.forkFromSessionId }),
       })

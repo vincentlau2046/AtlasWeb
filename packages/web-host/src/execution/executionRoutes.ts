@@ -1,3 +1,4 @@
+import { captureAttachments, referencePrompt, saveAttachments } from '../workspaceAttachments'
 /**
  * B 附表 §3 —— executionRoutes（POST 路由域，auth fence 之后由 httpHost
  * 挂载；bind 三元组 host 侧先校验再入 upstream，E2）。
@@ -37,6 +38,7 @@ const WRITE_COMMAND_TYPES = ['turn.submit', 'turn.cancel', 'queue.remove', 'appr
 export type WriteCommandType = (typeof WRITE_COMMAND_TYPES)[number]
 
 export interface ExecutionRoutesOptions {
+  deliveryStorage?: string
   upstream: ExecutionUpstream
   workspaceAuth: WorkspaceAuthorizer
   /**
@@ -70,7 +72,7 @@ export interface ExecutionRoutes {
    * 注入钉，§5-3）→ 违 400 {code:'invalidRequest'} 且 engine 零触达。
    * v1.2/v1.3 类型钉：签名 unknown（拆包裸值透传）——键在场非 string
    * 静默降 undefined = 200 假新会话缺口，预验在此 fail-closed。 */
-  createSession(workspaceId: string, text: string, forkFromSessionId?: unknown, attachments?: unknown, live?: boolean): Promise<ExecutionDispatchResult>
+  createSession(workspaceId: string, text: string, forkFromSessionId?: unknown, attachments?: unknown, live?: boolean, references?: unknown): Promise<ExecutionDispatchResult>
   /** B2 队列读投影（纯投影，零执法）。 */
   terminalSnapshot: (ws: string, session: string) => WebExecutionEvent | undefined
   pendingSnapshot: (ws: string, session: string) => WebExecutionEvent[]
@@ -168,9 +170,12 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
       // 纯净 payload）；原 command 对象零变异（调用方复用面安全）。
       // 非 turn.submit 命令 attachments 零语义（仅首发/续回合携件）。
       let forwarded = command
+      let attachmentFiles: Awaited<ReturnType<typeof captureAttachments>> = []
+      let attachmentRoot: string | undefined
+      let submitId: string | undefined
       if (command.type === 'turn.submit') {
-        const payload = command.payload as { text?: unknown; attachments?: unknown } | undefined
-        if (payload !== null && typeof payload === 'object' && payload.attachments !== undefined) {
+        const payload = command.payload as { text?: unknown; attachments?: unknown; references?: unknown; submitId?: unknown } | undefined
+        if (payload !== null && typeof payload === 'object' && (payload.attachments !== undefined || payload.references !== undefined)) {
           const wsDir = options.workspaceAuth.workspaceDir(command.bind.workspaceId)
           if (wsDir === undefined) {
             return { status: 403, body: { code: 'workspaceNotGranted', message: `workspace "${command.bind.workspaceId}" is not granted for execution`, retryable: false } }
@@ -183,18 +188,30 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
           if (!composed.ok) {
             return { status: 400, body: { code: 'invalidAttachment', message: composed.error, retryable: false } }
           }
-          const { attachments: _stripped, ...rest } = payload as Record<string, unknown>
-          forwarded = { ...command, payload: { ...rest, text: composed.prompt } } as typeof command
+          let references = ''
+          try {
+            if (payload.references !== undefined) references = await referencePrompt(wsDir, payload.references)
+          } catch {
+            return { status: 400, body: { code: 'invalidReference', message: '引用的工作区文件不可访问', retryable: false } }
+          }
+          if (options.deliveryStorage && typeof payload.submitId === 'string') {
+            attachmentRoot = wsDir
+            submitId = payload.submitId
+            attachmentFiles = await captureAttachments(wsDir, payload.attachments)
+          }
+          const { attachments: _stripped, references: _references, ...rest } = payload
+          forwarded = { ...command, payload: { ...rest, text: composed.prompt + references } } as typeof command
         }
       }
       const result = await options.upstream.handleCommand(forwarded)
+      if ('type' in result && submitId && attachmentRoot) saveAttachments(options.deliveryStorage, attachmentRoot, command.bind.sessionId, submitId, attachmentFiles)
       if ('type' in result) return { status: 200, body: result } // WebExecutionEvent
       return { status: errorStatus(result.code), body: result } // WebExecutionError
     },
     // 格 5（④ 新建会话）：host 侧预校验同族（E1 授权对表 + 首发 turn 必携
     // 文本），拒且 upstream 零触达；引擎失败 → 502（上游面，非客户端错形
     // 4xx）——message 透传（诊断面），code=engineSessionCreateFailed。
-    createSession: async (workspaceId, text, forkFromSessionId, attachments, live) => {
+    createSession: async (workspaceId, text, forkFromSessionId, attachments, live, references) => {
       if (typeof workspaceId !== 'string' || workspaceId.length === 0 || !options.workspaceAuth.isGranted(workspaceId)) {
         return {
           status: 403,
@@ -217,6 +234,13 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
           return { status: 400, body: { code: 'invalidAttachment', message: composed.error, retryable: false } }
         }
         effectiveText = composed.prompt
+      }
+      if (references !== undefined) {
+        try {
+          effectiveText += await referencePrompt(options.workspaceAuth.workspaceDir(workspaceId) ?? '', references)
+        } catch {
+          return { status: 400, body: { code: 'invalidReference', message: '引用的工作区文件不可访问', retryable: false } }
+        }
       }
       if (typeof effectiveText !== 'string' || effectiveText.trim().length === 0) {
         return {
@@ -262,12 +286,18 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
       // （禁静默放宽缺省形）。
       // （membership 检查并入上方 forkFrom 预验块。）
       try {
+        const root = options.workspaceAuth.workspaceDir(workspaceId)
+        const files = root && options.deliveryStorage ? await captureAttachments(root, attachments) : []
+        const save = (id: string) => { if (root) saveAttachments(options.deliveryStorage, root, id, 'initial', files) }
         if (live && forkFromSessionId === undefined && options.upstream.startSession) {
-          return { status: 202, body: await options.upstream.startSession(workspaceId, effectiveText) }
+          const body = await options.upstream.startSession(workspaceId, effectiveText)
+          save(body.sessionId)
+          return { status: 202, body }
         }
         const { sessionId } = await options.upstream.createSession(
           forkFromSessionId === undefined ? { workspaceId, text: effectiveText } : { workspaceId, text: effectiveText, forkFromSessionId },
         )
+        save(sessionId)
         return { status: 200, body: { sessionId } }
       } catch (error) {
         return {

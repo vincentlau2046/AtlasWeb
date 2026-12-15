@@ -1802,3 +1802,30 @@ body:has([data-sessions-toggle]):not(:has(.web-code-workspaces)) .web-code-conve
 .delivery-tools li {
   margin-block: 0.3rem;
 }
+
+.file-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-block: 8px; }
+.file-actions button[aria-pressed=true] { color: var(--accent); border-color: var(--accent); }
+.file-entries { padding-inline-start: 0; list-style: none; }
+.file-entries li { padding: 4px 0; border-bottom: 1px solid var(--border); }
+.file-entries button { max-width: 100%; overflow-wrap: anywhere; text-align: start; }
+.workspace-preview { color: var(--text); background: var(--surface-raised); border: 1px solid var(--border); border-radius: var(--radius-md); width: min(1000px, 94vw); max-height: 88dvh; box-sizing: border-box; }
+.workspace-preview::backdrop { background: var(--scrim); }
+.workspace-preview header { display: flex; align-items: start; justify-content: space-between; gap: 12px; overflow-wrap: anywhere; }
+.workspace-preview-content { overflow: auto; max-height: 63dvh; }
+.workspace-preview-content .cm-editor { min-height: 8rem; max-height: 60dvh; }
+.workspace-preview-content img { display: block; max-width: none; }
+.workspace-preview-content canvas { display: block; background: white; }
+@media (min-width: 1100px) {
+  .atlas-workbench .web-code-deliverables[open] { width: min(var(--file-panel-width, 420px), 55%); }
+  .atlas-workbench .web-code-deliverables[open][data-wide] { position: absolute; inset: 0; width: 100%; z-index: 40; }
+}
+@media (max-width: 1099px) {
+  .file-panel-width { display: none; }
+  .atlas-workbench .web-code-deliverables[open] { width: 100%; }
+}
+.patch-view { overflow: auto; max-height: 50vh; }
+.patch-view details { min-width: max-content; }
+.patch-row { display: grid; grid-template-columns: 3.5em 3.5em minmax(min-content, 1fr); gap: 5px; font-family: monospace; white-space: pre; }
+.patch-view[data-split] .patch-row { grid-template-columns: 3.5em 3.5em repeat(2, minmax(20ch, 1fr)); }
+.patch-row[data-kind=added] { background: color-mix(in srgb, var(--accent) 13%, transparent); }
+.patch-row[data-kind=deleted] { background: color-mix(in srgb, var(--danger-strong) 13%, transparent); }

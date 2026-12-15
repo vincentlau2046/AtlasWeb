@@ -37,6 +37,7 @@ interface Chip {
 }
 
 export interface TaskDraft {
+  references?: string[]
   text: string
   attachments?: Pick<Chip, "key" | "name" | "size" | "rel">[]
 }

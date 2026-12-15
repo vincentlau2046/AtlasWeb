@@ -17,6 +17,7 @@ import { join, sep } from 'node:path'
 
 /** ext 白名单（v0 图片面——§5-1 裁定：新读取面红线最小化）。 */
 const EXT_CONTENT_TYPES: Readonly<Record<string, string>> = {
+  pdf: 'application/pdf',
   png: 'image/png',
   jpg: 'image/jpeg',
   jpeg: 'image/jpeg',
