@@ -14,7 +14,7 @@
  * - T0 触发词面（bare / --no-open / 任一 flag = false）。
  */
 import { afterAll, describe, expect, test } from 'bun:test'
-import { spawn, type ChildProcess } from 'node:child_process'
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import {
   closeSync,
   existsSync,
@@ -464,6 +464,11 @@ function exited(child: ChildProcess): Promise<{ code: number | null; signal: str
 
 /** /proc 邻接观测：直接子 pid 列表（内核事实，无 pgrep 依赖）。 */
 function childPids(ppid: number): number[] {
+  if (process.platform === 'darwin') {
+    const rows = execFileSync('/bin/ps', ['-axo', 'ppid=,pid='], { encoding: 'utf8' })
+    return rows.trim().split('\n').map(row => row.trim().split(/\s+/).map(Number))
+      .filter(([parent]) => parent === ppid).map(([, pid]) => pid!)
+  }
   try {
     const raw = readFileSync(`/proc/${ppid}/task/${ppid}/children`, 'utf8')
     return raw.trim().split(/\s+/).filter(Boolean).map(Number)
@@ -590,7 +595,9 @@ describe('T2⑤ actor 兜底 + 引擎/cfg 缺席告警臂', () => {
       // 净 PATH 消除面 spawn——此处以引擎告警行 + 就绪可达直证缺席非致命。
       const kids = childPids(proc.pid)
       expect(kids.length).toBe(1)
-      const cmdline = readFileSync(`/proc/${kids[0]!}/cmdline`, 'utf8')
+      const cmdline = process.platform === 'darwin'
+        ? execFileSync('/bin/ps', ['-ww', '-p', String(kids[0]), '-o', 'command='], { encoding: 'utf8' })
+        : readFileSync(`/proc/${kids[0]!}/cmdline`, 'utf8')
       expect(cmdline).toContain('--actor-id')
       expect(cmdline).toContain('--execution')
       // cfg 缺席告警变体：HOME 去 ~/.atlas → settings.json 告警行在场

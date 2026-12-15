@@ -55,6 +55,7 @@ import { resolveSpawnTarget } from './spawnTarget'
 export type ExecutionResult = WebExecutionEvent | WebExecutionError
 /** 单接触点纪律（§1）：仓内其余域的类型面一律经本薄适配取（re-export），子路径 specifier 不外溢。 */
 export type {
+  ExecutionTurnRunner,
   ExecutionReplay,
   WebExecutionCommand,
   WebExecutionEvent,
@@ -70,6 +71,7 @@ export type SpawnSeam = (
   options: { cwd: string; signal?: AbortSignal; stdio?: ['pipe', 'pipe', 'pipe']; detached?: boolean },
 ) => Pick<ChildProcess, 'stdout' | 'stderr' | 'stdin' | 'on' | 'kill'>
 
+import { withTurnDiff } from './turnDiff'
 import { randomUUID } from 'node:crypto'
 import { refreshPersonalConfig } from '../personalMode'
 import { checkCli, startupIssue } from './cliHealth'
@@ -98,6 +100,7 @@ export interface ExecutionUpstream {
 export type SessionCreator = (input: { workspaceId: string; text: string; forkFromSessionId?: string }) => Promise<string>
 
 export interface ExecutionUpstreamOptions {
+  deliveryStorage?: string
   /** 已认证连接身份真源（§5：actorId 服务端解析）——必填 fail-closed（F2）。 */
   actorId: () => string
   /** 授权工作区目录解析（runTurn cwd 消费面；workspaceAuth.workspaceDir）。 */
@@ -511,8 +514,8 @@ export function createExecutionUpstream(options: ExecutionUpstreamOptions): Exec
   // 自建（abort 面单飞也组杀——runTurn/creator 共享同实例，注册表单一真源）。
   const reapRider = options.reapRider ?? createReapRider()
   const newSessions = new Set<string>()
-  const runTurn = options.runTurn ?? createSpawnCliTurnRunner({
-    takeNewSession: id => newSessions.delete(id),
+  const makeRunner = (first: boolean) => createSpawnCliTurnRunner({
+    takeNewSession: () => first,
     workspaceDir: options.workspaceDir,
     ...(options.spawn !== undefined ? { spawn: options.spawn } : {}),
     ...(options.cliPath !== undefined ? { cliPath: options.cliPath } : {}),
@@ -527,8 +530,15 @@ export function createExecutionUpstream(options: ExecutionUpstreamOptions): Exec
     ...(options.pdeathsig !== undefined ? { pdeathsig: options.pdeathsig } : {}),
     reapRider,
   })
+  const prepare = (first: boolean) => {
+    const runner = options.runTurn ?? makeRunner(first)
+    return options.deliveryStorage ? withTurnDiff(runner, options.deliveryStorage, options.workspaceDir) : runner
+  }
+  const firstTurn = prepare(true)
+  const resumeTurn = prepare(false)
   const composition: ExecutionComposition = createExecutionComposition({
-    runTurn,
+    // Consume the first-turn marker before asynchronous file capture and submit cleanup.
+    runTurn: deps => newSessions.delete(deps.bind.sessionId) ? firstTurn(deps) : resumeTurn(deps),
     actorId: options.actorId,
     ...(options.now !== undefined ? { now: options.now } : {}),
   })

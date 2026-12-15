@@ -11,7 +11,38 @@ export interface DeliverablesCardProps {
 /** Summary excerpt cap（尾部截取，避免长终端文本撑爆卡面）。 */
 const SUMMARY_TAIL_CHARS = 240
 
+const labels = { added: '新建', modified: '修改', deleted: '删除' }
+type Turn = {
+  started: number
+  ended: number
+  changes: { path: string; kind: keyof typeof labels; patch?: string }[]
+  limited: boolean
+  unavailable?: boolean
+}
+
+function TurnChanges({ turn, openFile }: { turn: Turn; openFile?: (path: string) => void }) {
+  return (
+    <section className="delivery-turn">
+      <strong>{new Date(turn.started).toLocaleString()} – {new Date(turn.ended).toLocaleTimeString()}</strong>
+      {turn.unavailable && <p>本轮未能采集文件差异。</p>}
+      {turn.limited && <p>部分文件或差异超出显示范围。</p>}
+      {!turn.unavailable && !turn.limited && !turn.changes.length && <p>本轮未检测到可展示的文本变化。</p>}
+      {turn.changes.map(change => (
+        <details key={change.path} data-delivery-kind={change.kind}>
+          <summary><b>{labels[change.kind]}</b> {change.path}</summary>
+          {change.kind !== 'deleted' && openFile &&
+            <button type="button" onClick={() => openFile(change.path)}>查看当前文件</button>}
+          {change.patch
+            ? <pre tabIndex={0} aria-label={change.path + ' Git diff'}>{change.patch}</pre>
+            : <p>无法生成完整差异。</p>}
+        </details>
+      ))}
+    </section>
+  )
+}
+
 type Delivery = {
+  turns?: Turn[]
   edits: { path: string; before: string; after: string; truncated: boolean }[]
   checks: { command: string; exitCode: number }[]
   limited: boolean
@@ -54,16 +85,23 @@ export function DeliverablesCard({ conversation, workspace, revision, openFile }
       ? '…' + lastAssistantText.slice(-SUMMARY_TAIL_CHARS)
       : lastAssistantText
   const paths = new Set(report?.edits.map(e => e.path))
+  const turns = report?.turns ?? []
+  const files = turns[0]?.changes.length ?? paths.size
   const latest = report?.checks.at(-1)
   return (
     <details className='web-code-deliverables' data-deliverables data-session-id={conversation.sessionId}>
       <summary className='web-code-deliverables-title'>
-        {paths.size || latest ? '任务交付' : '会话摘要'}
-        {paths.size > 0 && <span> · {paths.size} 个文件</span>}
+        {turns.length || paths.size || latest ? '任务交付' : '会话摘要'}
+        {files > 0 && <span> · {turns.length ? '本轮 ' : ''}{files} 个文件</span>}
         {latest && <span> · 最近测试{latest.exitCode === 0 ? '通过' : '失败'}</span>}
       </summary>
       {failed && <div>交付记录暂时无法读取。<button onClick={() => setRetry(n => n + 1)}>重试</button></div>}
       {report?.limited && <p>记录过长，部分内容未显示。</p>}
+      {turns.length > 0 && <>
+        <p>工作区文本差异 · 最近 {turns.length} 轮，按执行前后比较。包含同期其他写入，跳过忽略项、隐藏文件和敏感路径。</p>
+        {turns.map((turn, index) => <TurnChanges key={turn.started + '-' + index} turn={turn} openFile={openFile} />)}
+        {paths.size > 0 && <strong>会话编辑片段</strong>}
+      </>}
       {report?.edits.map((edit, index) => (
         <section key={index} className="delivery-edit" data-delivery-edit>
           <strong>{edit.path}</strong>

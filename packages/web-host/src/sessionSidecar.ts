@@ -30,7 +30,7 @@ function sidecarPath(scopeDir: string, file: string): string {
 }
 
 /** 读 sidecar JSON：缺席 → null（静默）；存在但不可解析 → null + stderr 注记。 */
-function readSidecarJson(scopeDir: string, file: string): unknown {
+export function readSidecarJson(scopeDir: string, file: string): unknown {
   let raw: string
   try {
     raw = readFileSync(sidecarPath(scopeDir, file), 'utf8')
@@ -78,7 +78,7 @@ export function readTitleOverrides(scopeDir: string): Map<string, string> {
 /** 原子写：同目录 tmp + rename（进程内串行调用面；崩溃窗 ≤ 单文件 rename）。
  * 0600 化 2026-12-07 W-FILE-1 T2——tmp 恒新建（mode 必生效），rename 保持 →
  * 终件 0600；存量 0644 件随下次重写归化，不扫陈件（工单 §2 钉 8 / §5-6）。 */
-function writeSidecarJson(scopeDir: string, file: string, value: unknown): void {
+export function writeSidecarJson(scopeDir: string, file: string, value: unknown): void {
   const dir = join(scopeDir, SIDECAR_DIR)
   mkdirSync(dir, { recursive: true })
   const tmp = join(dir, `${file}.tmp-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`)

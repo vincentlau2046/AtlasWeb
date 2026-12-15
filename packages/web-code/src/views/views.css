@@ -1585,3 +1585,18 @@ body:has([data-sessions-toggle]):not(:has(.web-code-workspaces)) .web-code-conve
 }
 .delivery-edit pre + pre { background: rgba(32, 167, 106, .14); }
 .delivery-edit button { color: inherit; background: transparent; border: 0; cursor: pointer; text-decoration: underline; }
+
+.web-code-deliverables[open] { max-height: 48vh; }
+.delivery-turn { margin: 12px 0; overflow-wrap: anywhere; }
+.delivery-turn details { border-top: 1px solid color-mix(in srgb, currentColor 16%, transparent); }
+.delivery-turn summary { padding: 9px 0; }
+.delivery-turn pre {
+  overflow: auto;
+  max-height: 30vh;
+  white-space: pre;
+  padding: 12px;
+  background: color-mix(in srgb, currentColor 6%, transparent);
+  font: 13px/1.55 ui-monospace, monospace;
+  tab-size: 4;
+}
+.delivery-turn button { color: inherit; background: transparent; border: 0; cursor: pointer; text-decoration: underline; }

@@ -2,7 +2,7 @@ import { constants } from 'node:fs'
 import { open, realpath } from 'node:fs/promises'
 import { join, relative, resolve, sep } from 'node:path'
 import { createInterface } from 'node:readline'
-import { EXT_TEXT } from '../workspaceFile'
+import { deliveryPath, readTurns } from './turnDiff'
 
 type Change = { path: string; before: string; after: string; truncated: boolean }
 type Check = { command: string; exitCode: number }
@@ -54,15 +54,15 @@ export async function readDelivery(storage: string, workspace: string, id: strin
         if (typeof target !== 'string' || typeof before !== 'string' || typeof after !== 'string') continue
         if (block.is_error || block.content !== `The file ${target} has been updated successfully.`) continue
         const path = relative(root, resolve(root, target))
-        if (!path || path.split(sep).some(part => part.startsWith('.')) || !EXT_TEXT.has(path.split('.').pop()!.toLowerCase())) continue
-        if (/(?:credential|secret|password|\.env$)/i.test(path)) continue
+        if (!deliveryPath(path)) continue
         const actual = await realpath(join(root, path)).catch(() => null)
-        if (!actual?.startsWith(root + sep)) continue
+        if (actual !== join(root, path)) continue
         edits.push({ path, before: before.slice(0, 4096), after: after.slice(0, 4096), truncated: before.length > 4096 || after.length > 4096 })
         if (edits.length > 20) { limited = true; edits.shift() }
       }
     }
     if (!matchesWorkspace) throw new Error('transcript does not belong to workspace')
-    return { edits, checks, limited }
+    const turns = readTurns(storage, root, id)
+    return { edits, checks, limited, ...(turns.length ? { turns } : {}) }
   } finally { await file.close() }
 }

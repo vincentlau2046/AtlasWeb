@@ -113,6 +113,33 @@ describe('createSpawnCliTurnRunner · e429130 真体形（spawn seam 注入）',
     return { seam, child }
   }
 
+  test('异步采集差异后首轮仍使用宿主分配的会话 ID', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'atlasweb-first-'))
+    try {
+      let argv: readonly string[] = []
+      const { seam } = fakeSpawn([], 0)
+      const upstream = createExecutionUpstream({
+        actorId: () => 'tester',
+        workspaceDir: () => dir,
+        deliveryStorage: dir,
+        spawn: (command, args, opts) => {
+          argv = args
+          return seam(command, args, opts)
+        },
+      })
+      const done = new Promise<void>((resolve, reject) => {
+        upstream.onEvent(event => {
+          if (event.type === 'turn.completed') resolve()
+          if (event.type === 'turn.failed') reject(new Error('turn failed'))
+        })
+      })
+      const { sessionId } = await upstream.startSession!('ws1', 'hello')
+      await done
+      expect(argv).toContain('--session-id')
+      expect(argv[argv.indexOf('--session-id') + 1]).toBe(sessionId)
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
+
   test('stdout stream-json 增量 → emitDelta；exit 0 → completed', async () => {
     const deltas: string[] = []
     const { seam } = fakeSpawn([
