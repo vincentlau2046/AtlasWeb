@@ -79,14 +79,18 @@ async function boot(): Promise<() => void> {
     // B3 增量① discovery 预取：GET /execution/workspaces（已授权集，launch
     // 期冻结）。执行面未启用（404）/网络错误 → 空列表 fail-closed（不阻塞
     // 首屏，不猜测授权）。无 ambient 凭据的失败同走空列表——hint 深链仍在。
+    let projectId: string | undefined
     let workspaces: Array<{ workspaceId: string }> = []
     try {
-      workspaces = (await connection.listWorkspaces()).workspaces
+      const discovery = await connection.listWorkspaces()
+      workspaces = discovery.workspaces
+      projectId = discovery.projectId
     } catch { /* fail-closed：空列表 = 零列表选择面 */ }
     const execution = hasExecutionHint || workspaces.length > 0
       ? {
           transport: createHttpExecutionTransport({ baseUrl: window.location.origin }),
           binding: () => (hasExecutionHint ? { workspaceId: executionWorkspace as string } : null),
+          ...(projectId ? {projectId} : {}),
           ...(workspaces.length > 0 ? { workspaces } : {}),
         }
       : undefined

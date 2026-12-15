@@ -1,3 +1,5 @@
+import { projectAction } from './projectActions'
+import { projectKey } from './projectRegistry'
 import { readAttachments } from './workspaceAttachments'
 import { browseWorkspace, desktopApps, openWorkspaceFile, workspaceGit } from './workspaceBrowse'
 /**
@@ -17,7 +19,7 @@ import { browseWorkspace, desktopApps, openWorkspaceFile, workspaceGit } from '.
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { randomUUID, timingSafeEqual } from 'node:crypto'
 import { lstatSync, readFileSync, realpathSync, statSync } from 'node:fs'
-import { extname, join } from 'node:path'
+import { extname, join, isAbsolute, sep } from 'node:path'
 import { isLoopbackRequest } from './fence'
 import { pumpFollowEvents, SlowConsumerError } from './followPump'
 import type { LaunchAuth } from './auth'
@@ -31,6 +33,7 @@ export const SESSION_COOKIE = 'atlas_session'
 
 export interface HttpHostOptions {
   sessionHost: SessionHost
+  personal?: boolean
   auth: LaunchAuth
   /** follow 流单次背压暂停超限（ms）→ fail-closed 强断（默认 30000；测试注入用）。 */
   followSlowConsumerMs?: number
@@ -144,12 +147,12 @@ async function readJsonBody(req: IncomingMessage): Promise<unknown | null> {
   }
 }
 
-function readCookie(req: IncomingMessage): string | undefined {
+function readCookie(req: IncomingMessage, cookieName: string): string | undefined {
   const header = req.headers.cookie
   if (!header) return undefined
   for (const part of header.split(';')) {
     const [name, ...rest] = part.trim().split('=')
-    if (name === SESSION_COOKIE) return rest.join('=')
+    if (name === cookieName) return rest.join('=')
   }
   return undefined
 }
@@ -159,8 +162,8 @@ function readCookie(req: IncomingMessage): string | undefined {
  * RFC 为 host 作用域不分端口，浏览器侧控制 = fence 严格 Host/Origin 相等；
  * E2E/CLI 客户端走 Authorization: Bearer 零 cookie jar 跨端口暴露）。
  */
-function readCredential(req: IncomingMessage): string | undefined {
-  const cookie = readCookie(req)
+function readCredential(req: IncomingMessage, cookieName: string): string | undefined {
+  const cookie = readCookie(req, cookieName)
   if (cookie) return cookie
   const authz = req.headers.authorization
   if (authz?.startsWith('Bearer ')) return authz.slice('Bearer '.length) || undefined
@@ -212,7 +215,7 @@ function tryServeStatic(res: ServerResponse, pathname: string, staticRoot: strin
     return true
   }
   const real = realpathSync(fsPath)
-  if (real !== staticRoot && !real.startsWith(`${staticRoot}/`)) {
+  if (real !== staticRoot && !real.startsWith(staticRoot + sep)) {
     sendJson(res, 403, { error: 'forbidden', code: 'scopeDenied' })
     return true
   }
@@ -243,7 +246,7 @@ export function createHttpHost(options: HttpHostOptions): Server {
   // realpath 收口为 containment 基准）。
   let staticRoot: string | null = null
   if (options.staticDir !== undefined) {
-    if (!options.staticDir.startsWith('/')) throw new Error('staticDir must be an absolute path')
+    if (!isAbsolute(options.staticDir)) throw new Error('staticDir must be an absolute path')
     const st = statSync(options.staticDir)
     if (!st.isDirectory()) throw new Error('staticDir must be a directory')
     staticRoot = realpathSync(options.staticDir)
@@ -255,6 +258,8 @@ export function createHttpHost(options: HttpHostOptions): Server {
     : null
   // W-WEB-1 mint 面 key（未配置 = null → 端点恒 401 缺 control 面）。
   const controlToken = typeof options.controlToken === 'string' ? options.controlToken : null
+  const project = options.personal && options.execution?.workspaceAuth.workspaceDir('main')
+  const cookieName = project ? SESSION_COOKIE + '_' + projectKey(project).slice(0, 20) : SESSION_COOKIE
   return createServer((req, res) => {
     void (async () => {
       try {
@@ -276,7 +281,7 @@ export function createHttpHost(options: HttpHostOptions): Server {
             sendJson(res, 401, { error: 'invalid or already-redeemed token' })
             return
           }
-          res.setHeader('set-cookie', `${SESSION_COOKIE}=${cookie}; HttpOnly; SameSite=Strict; Path=/`)
+          res.setHeader('set-cookie', `${cookieName}=${cookie}; HttpOnly; SameSite=Strict; Path=/`)
           res.setHeader('cache-control', 'no-store')
           // The personal launcher opens this URL as a document. API clients
           // (including the app's own token exchange) still receive JSON.
@@ -322,7 +327,7 @@ export function createHttpHost(options: HttpHostOptions): Server {
           return
         }
         // 2b. auth（ambient cookie 或非环境型 Bearer 凭据等价验证）
-        if (!auth.verifySessionCookie(readCredential(req))) {
+        if (!auth.verifySessionCookie(readCredential(req, cookieName))) {
           sendJson(res, 401, { error: 'unauthorized' })
           return
         }
@@ -399,6 +404,17 @@ export function createHttpHost(options: HttpHostOptions): Server {
         // fence 之后、workspaceAuth 同实例 E1 同形）。execution 缺省 = 404
         // 零披露（E1 同族）。判据面全在 serveWorkspaceFile（401 归上方
         // auth fence 既有面——函数零 auth 自证，v1.1 必改 1-a）。
+        if (path === '/api/projects' && project) {
+          res.setHeader('Cache-Control', 'no-store')
+          if (req.method !== 'POST' || !origin || origin !== 'http://' + req.headers.host ||
+              !req.headers['content-type']?.startsWith('application/json')) {
+            sendJson(res, 403, { error: 'local browser required' })
+            return
+          }
+          try { sendJson(res, 200, await projectAction(project, await readJsonBody(req))) }
+          catch { sendJson(res, 400, { error: 'operation unavailable' }) }
+          return
+        }
         if ((req.method === 'GET' || req.method === 'POST') && path.startsWith('/api/workspace/')) {
           res.setHeader('Cache-Control', 'no-store')
           const ws = url.searchParams.get('workspaceId') ?? ''
@@ -418,11 +434,11 @@ export function createHttpHost(options: HttpHostOptions): Server {
               return
             }
             if (req.method === 'GET' && path === '/api/workspace/apps') {
-              sendJson(res, 200, { apps: desktopApps(target) })
+              sendJson(res, 200, { apps: project ? desktopApps(target) : [] })
               return
             }
             if (req.method === 'POST' && path === '/api/workspace/open') {
-              if (!origin || !isLoopbackRequest({ host: req.headers.host, origin })) {
+              if (!project || !origin || origin !== 'http://' + req.headers.host || !isLoopbackRequest({ host: req.headers.host, origin })) {
                 sendJson(res, 403, { error: 'desktop opening requires a local browser' })
                 return
               }
@@ -477,6 +493,7 @@ export function createHttpHost(options: HttpHostOptions): Server {
           // （零目录内容/零凭据）；执行面未启用 → 404 零披露（E1）。可见性
           // ≠ 授权：服务端逐命令 workspaceAuth（E1）对表语义不变。
           if (sub === 'workspaces') {
+            if (project) res.setHeader('X-AtlasWeb-Project', projectKey(project))
             sendJson(res, 200, {
               workspaces: workspaceAuth.listGranted().map(id => ({ workspaceId: id })),
             })

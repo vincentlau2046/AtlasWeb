@@ -24,12 +24,11 @@ const packagedStaticDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'd
 
 const argv = process.argv.slice(2)
 
-// W-START-1 T0 词面：argv 严格空 / 恰一 --no-open = 个人模式（自动装配 +
-// 自动开浏览器）；任一其它 flag = 现行为逐字（--no-open 混搭按现行
-// unknown-argument 错误，不特判）。--no-open 为监督器面，永不转发子进程。
-const bare = isBarePersonalMode(argv)
-if (bare) {
-  runPersonalMode({ openBrowser: bare.openBrowser, entryPath: fileURLToPath(import.meta.url) })
+const params = argv.filter(a => a !== '--no-open')
+const workdir = params.length === 1 && !params[0]!.startsWith('-') ? params[0]
+  : params.length === 2 && params[0] === '--workdir' ? params[1] : undefined
+if (isBarePersonalMode(argv) || workdir !== undefined) {
+  runPersonalMode({ workdir, openBrowser: !argv.includes('--no-open'), entryPath: fileURLToPath(import.meta.url) })
     .then((run) => run.exitPromise().then((code) => process.exit(code)))
     .catch((error: unknown) => {
       process.stderr.write(`fatal: ${(error as Error).message}\n`)

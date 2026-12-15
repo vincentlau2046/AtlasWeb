@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { desktop, launchTool } from './desktop'
 import { lstat, opendir, realpath } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
@@ -47,13 +47,10 @@ export async function workspaceGit(root: string) {
     .slice(0, 500).map(row => ({ status: row.slice(0, 2), path: row.slice(3) }))
 }
 
-const apps = { vscode: 'Visual Studio Code', obsidian: 'Obsidian' } as const
 export function desktopApps(path: string) {
-  if (process.platform === 'darwin') return ['default', ...Object.entries(apps).filter(([id, name]) =>
-    (id !== 'obsidian' || /\.md$/i.test(path)) &&
-    ['/Applications', join(process.env.HOME ?? '', 'Applications')].some(dir => existsSync(join(dir, name + '.app')))).map(([id]) => id)]
-  if (process.platform === 'linux' && (process.env.DISPLAY || process.env.WAYLAND_DISPLAY) && existsSync('/usr/bin/xdg-open')) return ['default']
-  return []
+  const caps = desktop()
+  return [...(caps.manager ? ['default'] : []), ...(caps.vscode ? ['vscode'] : []),
+    ...(caps.obsidian && /\.md$/i.test(path) ? ['obsidian'] : [])]
 }
 
 export async function openWorkspaceFile(root: string, path: string, app: string) {
@@ -61,10 +58,5 @@ export async function openWorkspaceFile(root: string, path: string, app: string)
   if (!/\.(?:md|markdown|txt|log|json|ya?ml|toml|tsx?|jsx?|py|go|rs|java|css|html|pdf|png|jpe?g|gif|webp|csv|docx?|xlsx?|pptx?)$/i.test(path)) throw new Error('unsupported type')
   const { absolute, stat } = await workspacePath(root, path)
   if (!stat.isFile() || !desktopApps(path).includes(app)) throw new Error('unavailable')
-  if (process.platform === 'darwin') {
-    const args = app === 'default' ? [absolute] : ['-a', apps[app as keyof typeof apps], absolute]
-    await run('/usr/bin/open', args, { timeout: 5000 })
-  } else {
-    await run('/usr/bin/xdg-open', [absolute], { timeout: 5000 })
-  }
+  await launchTool(absolute, app === 'default' ? 'manager' : app === 'vscode' ? 'vscode' : 'obsidian')
 }

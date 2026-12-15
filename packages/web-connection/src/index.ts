@@ -124,7 +124,7 @@ export interface AtlasConnection {
    * 表外形状（越界字段/缺字段/非串/非数组）fail-closed → invalidRequest。
    * 可见性 ≠ 授权：选择不预授任何提交权（服务端逐命令对表）。
    */
-  listWorkspaces(): Promise<{ workspaces: Array<{ workspaceId: string }> }>
+  listWorkspaces(): Promise<{ projectId?: string; workspaces: Array<{ workspaceId: string }> }>
   close(): Promise<void>
 }
 
@@ -468,7 +468,9 @@ export async function connect(config: AtlasConnectionConfig): Promise<AtlasConne
       ) {
         throw new AtlasConnectionError('listWorkspaces: response shape violates the workspaceId-only contract', 'invalidRequest', res.status)
       }
-      return { workspaces: shape.workspaces as Array<{ workspaceId: string }> }
+      const projectId = res.headers?.get?.('X-AtlasWeb-Project')
+      return { workspaces: shape.workspaces as Array<{ workspaceId: string }>,
+        ...(projectId && /^[0-9a-f]{64}$/.test(projectId) ? { projectId } : {}) }
     },
     async close() {
       for (const controller of controllers) controller.abort()

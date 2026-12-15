@@ -91,6 +91,7 @@ export interface WebCodeConfig {
      * 挂载 + 选中项优先于 binding()（深链 hint 回退）；缺席 → 零列表钩子
      * （行为回到纯 hint 形）。选择 ≠ 授权：服务端逐命令对表不变（E1）。
      */
+    projectId?: string
     workspaces?: Array<{ workspaceId: string }>
   }
   /**
@@ -415,7 +416,32 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
     const conversation = standard.useConversation(snapshot => snapshot)
     const title = standard.useSessionList(list => list.rows.find(row => row.id === conversation.sessionId)?.title)
     const [derive, setDerive] = useState<{ sessionId: string; title: string; workspaceId: string } | null>(null)
-    const [drafts] = useState(() => new Map<string, TaskDraft>())
+    const projectId = config.execution?.projectId
+    const storageKey = projectId && 'atlasweb.drafts.' + projectId
+    const [drafts] = useState(() => {
+      const result = new Map<string, TaskDraft>()
+      if (storageKey) {
+        try {
+          const saved = sessionStorage.getItem(storageKey)
+          if (saved) for (const [key, text] of JSON.parse(saved)) {
+            if (typeof key === 'string' && typeof text === 'string') result.set(key, {text})
+          }
+        } catch { /* Storage may be disabled. */ }
+      }
+      return result
+    })
+    useEffect(() => {
+      if (!storageKey) return
+      function save() {
+        try {
+          const entries = [...drafts].filter(([, draft]) => draft.text).map(([key, draft]) => [key, draft.text])
+          if (entries.length) sessionStorage.setItem(storageKey!, JSON.stringify(entries))
+          else sessionStorage.removeItem(storageKey!)
+        } catch { /* Keep the in-memory draft if the browser refuses storage. */ }
+      }
+      window.addEventListener('pagehide', save)
+      return () => window.removeEventListener('pagehide', save)
+    }, [drafts, storageKey])
     const target = standard.useTargetMessage(snapshot => snapshot)
     const exec = standard.useExecution !== undefined ? standard.useExecution(snapshot => snapshot) : null
     const [startupError, setStartupError] = useState<string>()
@@ -538,6 +564,7 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
           && config.execution.workspaces.length > 0 && (
           <WorkspaceListPanel
             workspaces={config.execution.workspaces}
+            personal={!!projectId}
             selectedId={wsSelected}
             onSelect={workspaceId => {
               setEditPrefill(null)

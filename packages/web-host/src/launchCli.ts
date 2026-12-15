@@ -49,7 +49,7 @@ import { probe as probeForkTargetInDomain, sanitizeWorkspacePath } from './execu
 import { readDeletedSessionIds } from './sessionSidecar'
 import { randomBytes } from 'node:crypto'
 import { existsSync, readFileSync, realpathSync, statSync, unlinkSync } from 'node:fs'
-import { basename, dirname } from 'node:path'
+import { basename, dirname, isAbsolute } from 'node:path'
 import { isIP } from 'node:net'
 
 interface CliArgs {
@@ -177,7 +177,7 @@ function parseArgs(argv: string[]): CliArgs {
     throw new Error('--follow-slow-consumer-ms must be a positive finite number')
   }
   if (args.scopes.length === 0) throw new Error('at least one --scope id=dir required')
-  if (args.staticDir !== undefined && !args.staticDir.startsWith('/')) throw new Error('--static must be an absolute path')
+  if (args.staticDir !== undefined && !isAbsolute(args.staticDir)) throw new Error('--static must be an absolute path')
   // 执行能力（B 附表 §1，默认 off）：显式开启才要求配套（fail-closed：
   // workspace 绑定 ≥1 + actorId 非空——F2 web 车道零 ambient）。
   if (args.execution) {
@@ -309,8 +309,17 @@ export async function main(argv: string[]): Promise<void> {
   // （ready 行单次 launch token 已是敏感面，controlToken 再入 = 双凭据同行）。
   // 分发面 = control.json 0600 落盘（写面见 controlSidecar；AC 侧按 §2 直读）。
   const controlToken = randomBytes(32).toString('base64url')
+  const personal = process.env.ATLASWEB_PERSONAL === '1' && !!process.send && !args.host
+  if (personal) {
+    delete process.env.ATLASWEB_PERSONAL
+    process.on('message', (msg: { mint?: string }) => {
+      if (msg?.mint) process.send?.({ id: msg.mint, token: auth.issueLaunchToken() })
+    })
+    process.once('disconnect', () => process.kill(process.pid, 'SIGTERM'))
+  }
   const server = createHttpHost({
     sessionHost,
+    personal,
     auth,
     controlToken,
     ...(args.followSlowConsumerMs !== undefined ? { followSlowConsumerMs: args.followSlowConsumerMs } : {}),
@@ -333,7 +342,7 @@ export async function main(argv: string[]): Promise<void> {
     try {
       const existing = readControlFile(scope.storageDir)
       const pid = existing?.pid
-      if (existing === null || !Number.isInteger(pid) || pid === process.pid) continue
+      if (existing === null || pid === undefined || !Number.isInteger(pid) || pid === process.pid) continue
       let alive = true
       try {
         process.kill(pid, 0)

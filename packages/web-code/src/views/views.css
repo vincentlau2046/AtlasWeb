@@ -1829,3 +1829,24 @@ body:has([data-sessions-toggle]):not(:has(.web-code-workspaces)) .web-code-conve
 .patch-view[data-split] .patch-row { grid-template-columns: 3.5em 3.5em repeat(2, minmax(20ch, 1fr)); }
 .patch-row[data-kind=added] { background: color-mix(in srgb, var(--accent) 13%, transparent); }
 .patch-row[data-kind=deleted] { background: color-mix(in srgb, var(--danger-strong) 13%, transparent); }
+
+.project-trigger { display: flex; align-items: center; gap: 8px; max-width: min(40vw, 340px); background: var(--tint); font-weight: 600; }
+.project-trigger span:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.project-menu { width: min(380px, 92vw); max-height: 85dvh; background: var(--surface); color: var(--text-primary); padding: 0; border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 12px 50px #0002; }
+.project-menu::backdrop { background: #10172655; }
+.project-menu > div { padding: 14px 18px; overflow-wrap: anywhere; }
+.project-menu header, .project-row, .project-menu form, .project-actions { display: flex; align-items: center; gap: 6px; }
+.project-menu header { justify-content: space-between; font-size: 16px; margin-bottom: 12px; }
+.project-menu fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.project-menu small { display: block; color: var(--text-secondary); font-size: 12px; margin: 5px 0; }
+.project-menu button { display: block; color: inherit; background: transparent; border: none; padding: 8px; min-height: 36px; cursor: pointer; text-align: left; border-radius: 6px; font: inherit; overflow-wrap: anywhere; }
+.project-menu button:disabled { opacity: .6; cursor: default; }
+.project-menu button:hover:not(:disabled), .project-menu .project-pick { background: var(--tint); }
+.project-menu fieldset > button { width: 100%; }
+.project-menu header button, .project-row button:last-child { font-size: 20px; min-width: 36px; text-align: center; }
+.project-menu hr { border: 0; border-top: 1px solid var(--line); margin: 10px 0; }
+.project-menu form input, .project-row button:first-child { flex: 1; min-width: 0; }
+.project-menu form input { padding: 8px; font: inherit; }
+.project-actions { color: var(--text-secondary); font-size: 12px; }
+.project-menu [role=status]:not(:empty) { padding: 10px 0; }
+@media(max-width: 640px) { .project-menu button, .project-trigger { min-height: 44px; } }

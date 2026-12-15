@@ -1,3 +1,4 @@
+import { ProjectRegistry, directory, available, projectKey } from './projectRegistry'
 /**
  * W-START-1 个人模式监督器——`atlasweb` 裸跑（argv 严格空 / 恰一 --no-open）
  * = 自动装配 + 自动开浏览器（工单 v1.2 @2d4fc15；审计必改 1/2/4/5/6 折入形）。
@@ -50,14 +51,16 @@ export function personalDataDir(home: string): string {
 }
 
 /** 数据根内布局单源派生（scope/secret/cfg 全走此函数，禁字面）。 */
-export function personalPaths(dataDir: string): {
+export function personalPaths(dataDir: string, workdir?: string): {
   dataDir: string
   wsDir: string
   cfgDir: string
   scopeDir: string
   secretPath: string
 } {
-  const wsDir = join(dataDir, 'ws')
+  const fallback = join(dataDir, 'ws')
+  const wsDir = workdir ?? fallback
+  if (wsDir !== fallback) dataDir = join(dataDir, 'roots', projectKey(wsDir))
   const cfgDir = join(dataDir, 'cfg')
   const scopeDir = join(cfgDir, 'projects', sanitizePathLikeEngine(wsDir))
   const secretPath = join(dataDir, 'secret-file')
@@ -86,8 +89,8 @@ function defaultUserInfo(): string | undefined {
 
 /** 合成 argv（工单 §T1 序：port/scope/execution/workspace/actor/secret/ttl；
  *  --static 不在此列——子 respawn 走 npmEntry 既有注入形，单一来源）。 */
-export function personalArgv(args: { dataDir: string; port: number; actorId: string }): string[] {
-  const paths = personalPaths(args.dataDir)
+export function personalArgv(args: { dataDir: string; port: number; actorId: string; workdir?: string }): string[] {
+  const paths = personalPaths(args.dataDir, args.workdir)
   return [
     '--port',
     String(args.port),
@@ -126,7 +129,7 @@ function copyPersonalConfig(home: string, paths: ReturnType<typeof personalPaths
 export function refreshPersonalConfig(workspace: string) {
   const home = process.env.HOME
   if (!home) return
-  const paths = personalPaths(personalDataDir(home))
+  const paths = personalPaths(personalDataDir(home), workspace)
   if (workspace === paths.wsDir && process.env.ATLAS_CONFIG_DIR === paths.cfgDir) {
     copyPersonalConfig(home, paths)
   }
@@ -136,10 +139,11 @@ export function refreshPersonalConfig(workspace: string) {
 export function bootstrapPersonalData(
   dataDir: string,
   home: string,
+  workdir?: string,
 ): { warnings: string[]; paths: ReturnType<typeof personalPaths> } {
-  const paths = personalPaths(dataDir)
+  const paths = personalPaths(dataDir, workdir)
   mkdirSync(dataDir, { recursive: true, mode: 0o700 })
-  mkdirSync(paths.wsDir, { recursive: true, mode: 0o700 })
+  if (!workdir) mkdirSync(paths.wsDir, { recursive: true, mode: 0o700 })
   mkdirSync(join(paths.cfgDir, 'projects', sanitizePathLikeEngine(paths.wsDir)), {
     recursive: true,
     mode: 0o700,
@@ -324,7 +328,8 @@ export function openInBrowser(
   platform: NodeJS.Platform = process.platform,
   env: NodeJS.ProcessEnv = process.env,
 ): void {
-  const cmd = platform === 'darwin' ? 'open' : 'xdg-open'
+  if (env.SSH_CONNECTION || (platform === 'linux' && !env.DISPLAY && !env.WAYLAND_DISPLAY)) return
+  const cmd = platform === 'darwin' ? 'open' : platform === 'win32' ? 'explorer.exe' : 'xdg-open'
   try {
     const child = spawn(cmd, [url], { stdio: 'ignore', env })
     child.once('error', () => {}) // 缺席 ENOENT：链接已打印，非致命
@@ -336,6 +341,8 @@ export function openInBrowser(
 
 export interface PersonalModeOptions {
   /** 隔离 HOME（审计必改 5）：默认 env.HOME → os.homedir()；贯通监督器及其子。 */
+  workdir?: string
+  supervise?: (path: string) => Promise<string>
   home?: string
   /** 子入口（默认本模块文件所在入口 = bundle server/atlasweb.js 自 respawn；测试注假子）。 */
   entryPath?: string
@@ -371,8 +378,8 @@ export async function runPersonalMode(options: PersonalModeOptions = {}): Promis
   // handler 迟于这些窗 = 默认死 + 孤儿子，判别腿实证）。子未 spawn 时按
   // 自身信号 128+N 映射退；spawn 后 reap 子并透传其映射码。
   let childRef: ChildProcess | null = null
+  let signaled = false
   if (options.installSignals !== false) {
-    let signaled = false
     const forward = (signal: NodeJS.Signals) => {
       if (signaled) {
         childRef?.kill('SIGKILL') // 第二击强制
@@ -383,9 +390,7 @@ export async function runPersonalMode(options: PersonalModeOptions = {}): Promis
       if (childRef === null) {
         process.exit(own)
       }
-      void reapChild(childRef, options.graceMs ?? PERSONAL_REAP_GRACE_MS).then((info) => {
-        process.exit(mapExitToCode(info))
-      })
+      void reapChild(childRef, options.graceMs)
     }
     // bun 语境 process.once 装的处理器不阻默认处置（实测 SIGINT default 仍杀
     // 主进程）→ 必须 on 形；二击强制由 signaled 守卫承担。
@@ -393,12 +398,18 @@ export async function runPersonalMode(options: PersonalModeOptions = {}): Promis
     process.on('SIGTERM', () => forward('SIGTERM'))
   }
 
-  const { warnings, paths } = bootstrapPersonalData(dataDir, home)
+  const registry = new ProjectRegistry(dataDir)
+  const last = registry.read()[0]?.path
+  const workdir = options.workdir !== undefined ? directory(options.workdir) : last && available(last) ? last : undefined
+  if (!workdir && last) streams.err.write('Previous workspace unavailable: ' + last + '\n')
+  const { warnings, paths } = bootstrapPersonalData(dataDir, home, workdir)
   for (const w of warnings) streams.err.write(`warning: ${w}\n`)
 
   const port = await probePort()
   const actorId = resolveActorId()
-  const argv = personalArgv({ dataDir, port, actorId })
+  const argv = personalArgv({ dataDir, port, actorId, workdir })
+  // Windows does not support POSIX file modes. Use the host's ephemeral secret.
+  if (process.platform === 'win32') argv.splice(argv.indexOf('--secret-file'), 2)
 
   // 引擎探测：缺席告警指装（非致命）
   if (!engineProbe().found) {
@@ -408,25 +419,59 @@ export async function runPersonalMode(options: PersonalModeOptions = {}): Promis
   }
 
   const child = spawn(options.execPath ?? process.execPath, [options.entryPath ?? entrySelf(), ...argv], {
-    stdio: ['ignore', 'pipe', 'pipe'],
+    stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
     env: {
       ...process.env,
       HOME: home,
+      ATLASWEB_PERSONAL: '1',
       ATLAS_CONFIG_DIR: paths.cfgDir,
       ...(options.extraChildEnv ?? {}),
     },
   })
   childRef = child
 
-  const ready = await waitForReady(child, options.readyTimeoutMs ?? PERSONAL_READY_TIMEOUT_MS, streams)
+  const ready = await waitForReady(child, options.readyTimeoutMs ?? PERSONAL_READY_TIMEOUT_MS, streams).catch(async error => {
+    if (signaled) process.exit(mapExitToCode(await reapChild(child, options.graceMs)))
+    throw error
+  })
 
   const url = `http://${ready.host}:${ready.port}/auth/redeem?token=${ready.token}`
+  try { registry.update(paths.wsDir, 'visit') }
+  catch (error) { await reapChild(child, options.graceMs); throw error }
+  const projects = new Map<string, PersonalRun>()
+  let opening = false
+  const supervise: (path: string) => Promise<string> = options.supervise ?? (async path => {
+    if (opening || !available(path) || !child.connected) throw new Error('Unavailable')
+    opening = true
+    try {
+      const active = path === paths.wsDir ? {child, ready} : projects.get(path)
+      if (active) {
+        const token = await mint(active.child)
+        registry.update(path, 'visit')
+        return 'http://127.0.0.1:' + active.ready.port + '/auth/redeem?token=' + token
+      }
+      const next = await runPersonalMode({ ...options, workdir: path, supervise, openBrowser: false,
+        installSignals: false, out: {write() {}} })
+      if (!child.connected) { await next.shutdown(); throw new Error('Closing') }
+      projects.set(path, next)
+      void next.exitPromise().then(() => projects.delete(path))
+      return next.url
+    } finally { opening = false }
+  })
+  child.on('message', (msg: {open?: string; id?: string}) => {
+    if (!msg?.open) return
+    const reply = (url?: string) => { if (child.connected) child.send({id: msg.id, url}) }
+    void supervise(msg.open).then(reply, () => reply())
+  })
+  streams.out.write('Workspace: ' + paths.wsDir + '\n')
   streams.out.write(`AtlasWeb is running — open this link to start:\n  ${url}\n`)
   streams.out.write(`Data directory: ${dataDir}\n`)
   if (options.openBrowser !== false) openInBrowser(url)
 
   const exitCode = new Promise<number>((resolve) => {
-    child.once('exit', (code, signal) => resolve(mapExitToCode({ code, signal })))
+    child.once('exit', (code, signal) => {
+      void Promise.all([...projects.values()].map(p => p.shutdown())).then(() => resolve(mapExitToCode({ code, signal })))
+    })
   })
 
   return {
@@ -435,7 +480,7 @@ export async function runPersonalMode(options: PersonalModeOptions = {}): Promis
     url,
     dataDir,
     paths,
-    shutdown: async () => mapExitToCode(await reapChild(child, options.graceMs ?? PERSONAL_REAP_GRACE_MS)),
+    shutdown: async () => { await reapChild(child, options.graceMs); return exitCode },
     exitPromise: () => exitCode,
   }
 }
@@ -443,4 +488,19 @@ export async function runPersonalMode(options: PersonalModeOptions = {}): Promis
 /** 子入口（bundle 语境 = 本文件编译产物自身 → 自 respawn 走既有非 bare 路径）。 */
 function entrySelf(): string {
   return fileURLToPath(import.meta.url)
+}
+
+function mint(child: ChildProcess): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const id = randomBytes(16).toString('hex')
+    const timer = setTimeout(() => { child.off('message', receive); reject(new Error('timeout')) }, 5000)
+    function receive(msg: {id: string; token: string}) {
+      if (msg.id !== id) return
+      clearTimeout(timer)
+      child.off('message', receive)
+      resolve(msg.token)
+    }
+    child.on('message', receive)
+    child.send({ mint: id })
+  })
 }
