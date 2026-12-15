@@ -14,19 +14,19 @@ export function StatusStrip({ status }: StatusStripProps) {
     <div className='webcode-exec-status-strip' data-status-strip data-strip-phase={phase}>
       <span className='webcode-exec-status-phase'>{{ idle: '待命', ready: '已连接', disabled: '尚未连接会话', probing: '正在连接…', error: '连接失败' }[phase]}</span>
       {queue.runningTurnId !== null && (
-        <span data-strip-running={queue.runningTurnId}>running: {queue.runningTurnId}</span>
+        <span data-strip-running={queue.runningTurnId}>执行中</span>
       )}
       {queue.queuedTurnIds.length > 0 && (
-        <span data-strip-queued={queue.queuedTurnIds.length}>queued: {queue.queuedTurnIds.length}</span>
+        <span data-strip-queued={queue.queuedTurnIds.length}>排队 {queue.queuedTurnIds.length} 项</span>
       )}
       {pendingApprovals.length > 0 && (
-        <span data-strip-pending={pendingApprovals.length}>待批: {pendingApprovals.length}</span>
+        <span data-strip-pending={pendingApprovals.length}>待审批 {pendingApprovals.length} 项</span>
       )}
       {streamError !== undefined && (
-        <span data-strip-stream-error={streamError.code}>stream error: {streamError.message}</span>
+        <span data-strip-stream-error={streamError.code}>连接中断</span>
       )}
       {error !== undefined && error.operation !== 'createSession' && (
-        <span data-strip-error={error.code}>error: {error.message}</span>
+        <span data-strip-error={error.code}>操作失败</span>
       )}
     </div>
   )

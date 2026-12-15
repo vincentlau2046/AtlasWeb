@@ -67,7 +67,7 @@ describe('NavigationColumnView', () => {
     expect(html).toContain('unauthorized')
     // 重开指引：指回 atlasweb 命令（与 boot 兑换失败恢复面同词汇族）。
     expect(html).toContain('atlasweb')
-    expect(html).toContain('open link')
+    expect(html).toContain('新链接')
   })
 })
 
@@ -90,8 +90,8 @@ describe('NavigationColumnView — W-USE-2 T2 会话菜单面', () => {
     expect(html).toContain('data-session-menu')
     expect((html.match(/data-session-action="delete"/g) ?? []).length).toBe(2)
     expect((html.match(/data-session-action="rename"/g) ?? []).length).toBe(2)
-    expect(html).toContain('aria-label="Delete session"')
-    expect(html).toContain('aria-label="Rename session"')
+    expect(html).toContain('aria-label="移除会话"')
+    expect(html).toContain('aria-label="重命名会话"')
   })
 
   test('零回归：无删除/重命名 handler（只读宿主）零菜单', () => {
@@ -105,7 +105,7 @@ describe('NavigationColumnView — W-USE-2 T2 会话菜单面', () => {
     expect(html).toContain('data-confirm-delete')
     expect(html).toContain('data-cancel-delete')
     // 如实文案（tombstone 语义：数据保留，仅列表移除）。
-    expect(html).toContain('kept')
+    expect(html).toContain('保留在本地')
     // 零态：无 pending → 无框。
     const idle = renderToString(<NavigationColumnView {...base} />)
     expect(idle).not.toContain('role="dialog"')
@@ -221,7 +221,7 @@ describe('ConversationView', () => {
     const html = renderToString(<ConversationView conversation={model} anchorMissed />)
     expect(html).toContain('data-anchor-missed')
     expect(html).toContain('role="status"')
-    expect(html).toContain('reading position')
+    expect(html).toContain('阅读位置')
   })
 
   test('A3: no notice without a missed anchor', () => {
@@ -241,7 +241,7 @@ describe('ConversationView — F6-PAGE 行进面', () => {
   test('paging-walk renders the progress face with the loaded count', () => {
     const html = renderToString(<ConversationView conversation={pagingModel()} />)
     expect(html).toContain('data-paging-progress')
-    expect(html).toContain('Loading earlier history')
+    expect(html).toContain('正在加载更早的消息')
     expect(html).toContain('data-paging-loaded="42"')
   })
 
@@ -289,7 +289,7 @@ describe('ConversationView — W-FC-2 follow-stream error face', () => {
       <ConversationView conversation={errModel('resourceLimit', 'projection exceeds follow cap', 'follow-stream')} onRetry={() => {}} />,
     )
     expect(html).toContain('data-stream-error="resourceLimit"')
-    expect(html).toContain('Live stream error')
+    expect(html).toContain('实时消息中断')
     expect(html).toContain('projection exceeds follow cap')
     expect(html).toContain('data-conn-retry-kind="follow-stream"')
   })
@@ -341,7 +341,7 @@ describe('ConversationView — W-USE-2 T3 消息复制面', () => {
     const html = renderToString(<ConversationView conversation={model} />)
     // m1 与 m3 各一钮（m2 activity-only 无钮）；标记与行绑定可切片。
     expect((html.match(/data-copy-message="true"/g) ?? []).length).toBe(2)
-    expect((html.match(/aria-label="Copy message"/g) ?? []).length).toBe(2)
+    expect((html.match(/aria-label="复制消息"/g) ?? []).length).toBe(2)
     const m1Row = html.slice(html.indexOf('data-message-id="m1"'), html.indexOf('data-message-id="m2"'))
     expect(m1Row).toContain('data-copy-message="true"')
   })

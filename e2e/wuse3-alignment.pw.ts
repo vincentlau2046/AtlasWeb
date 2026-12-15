@@ -240,11 +240,11 @@ test('S1 copy zero-leak: clipboard equals text-only message source (thinking + s
     // hover 显钮（wuse2 S4 同形）→ 复制 → Copied 反馈。
     const message = page.locator('[data-message-id="m002"]')
     await message.hover()
-    const button = message.getByRole('button', { name: 'Copy message' })
+    const button = message.getByRole('button', { name: '复制消息' })
     await expect(button).toBeVisible()
     await expect.poll(() => button.evaluate(el => getComputedStyle(el).opacity), { timeout: 5_000 }).toBe('1')
     await button.click()
-    await expect(page.locator('[data-copy-feedback]')).toContainText('Copied')
+    await expect(page.locator('[data-copy-feedback]')).toContainText('已复制')
 
     // clipboard ≡ text 块原文（messagePlainText 契约）：thinking 正文与
     // signature（SIG-CANARY）双双零泄（映射钉 ②）。

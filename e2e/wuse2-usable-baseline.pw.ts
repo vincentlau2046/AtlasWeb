@@ -54,7 +54,7 @@ async function openReadOnlyApp(page: Page): Promise<{ host: InstalledBinHandle; 
   const host = await launchInstalledBin(installed, mainDir)
   await page.goto(host.redeemUrl)
   await page.goto(`${host.baseUrl}/`)
-  await expect(page.getByRole('textbox', { name: 'Search sessions' })).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByRole('textbox', { name: '搜索会话' })).toBeVisible({ timeout: 20_000 })
   return { host, mainDir, baseDir }
 }
 
@@ -159,7 +159,7 @@ test('rename: list updates, survives host restart, transcript byte-zero', async 
     try {
       await page.goto(host2.redeemUrl)
       await page.goto(`${host2.baseUrl}/`)
-      await expect(page.getByRole('textbox', { name: 'Search sessions' })).toBeVisible({ timeout: 20_000 })
+      await expect(page.getByRole('textbox', { name: '搜索会话' })).toBeVisible({ timeout: 20_000 })
       await expect(page.locator('[data-session-id="short-0001"]')).toContainText('Renamed short sample', { timeout: 20_000 })
     } finally {
       host2.close()
@@ -181,7 +181,7 @@ test('message copy: clipboard equals message source with Copied feedback', async
 
     // hover 显钮（opacity reveal）+ aria-label 可达名。
     await message.hover()
-    const button = message.getByRole('button', { name: 'Copy message' })
+    const button = message.getByRole('button', { name: '复制消息' })
     await expect(button).toBeVisible()
     await expect.poll(() => button.evaluate(el => getComputedStyle(el).opacity), { timeout: 5_000 }).toBe('1')
     await button.click()
@@ -190,7 +190,7 @@ test('message copy: clipboard equals message source with Copied feedback', async
     const feedback = page.locator('[data-copy-feedback]')
     await expect(feedback).toBeVisible()
     await expect(feedback).toHaveAttribute('role', 'status')
-    await expect(feedback).toContainText('Copied')
+    await expect(feedback).toContainText('已复制')
 
     // clipboard ≡ 消息原文（text 块 markdown 源）。
     const clipboard = await page.evaluate(() => navigator.clipboard.readText())
@@ -216,7 +216,7 @@ test('code fence renders highlighted spans after lazy grammar load; code copy wo
   try {
     await page.goto(host.redeemUrl)
     await page.goto(`${host.baseUrl}/`)
-    await expect(page.getByRole('textbox', { name: 'Search sessions' })).toBeVisible({ timeout: 20_000 })
+    await expect(page.getByRole('textbox', { name: '搜索会话' })).toBeVisible({ timeout: 20_000 })
     await page.click('[data-session-id="hl-0001"]')
     const message = page.locator('[data-message-id="m002"]')
     await expect(message).toBeVisible({ timeout: 20_000 })
@@ -229,8 +229,8 @@ test('code fence renders highlighted spans after lazy grammar load; code copy wo
     await expect(message.locator('pre.shiki.css-variables')).toHaveCount(1)
 
     // CodeBlock Copy 钮可用（围栏自带复制面；exact 名——'Copy' 是
-    // 'Copy message' 的子串，默认子串匹配会撞双钮 strict 违例）。
-    const codeCopy = message.getByRole('button', { name: 'Copy', exact: true })
+    // '复制消息' 的子串，默认子串匹配会撞双钮 strict 违例）。
+    const codeCopy = message.getByRole('button', { name: '复制', exact: true })
     await expect(codeCopy).toBeVisible()
     await expect(codeCopy).toBeEnabled()
   } finally {

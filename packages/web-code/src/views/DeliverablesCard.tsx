@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ConversationModel } from '../projection.ts'
 
 export interface DeliverablesCardProps {
@@ -23,7 +23,7 @@ type Turn = {
 function TurnChanges({ turn, openFile }: { turn: Turn; openFile?: (path: string) => void }) {
   return (
     <section className="delivery-turn">
-      <strong>{new Date(turn.started).toLocaleString()} – {new Date(turn.ended).toLocaleTimeString()}</strong>
+      <strong>{new Date(turn.started).toLocaleString('zh-CN')} – {new Date(turn.ended).toLocaleTimeString('zh-CN')}</strong>
       {turn.unavailable && <p>本轮未能采集文件差异。</p>}
       {turn.limited && <p>部分文件或差异超出显示范围。</p>}
       {!turn.unavailable && !turn.limited && !turn.changes.length && <p>本轮未检测到可展示的文本变化。</p>}
@@ -49,6 +49,30 @@ type Delivery = {
 }
 
 export function DeliverablesCard({ conversation, workspace, revision, openFile }: DeliverablesCardProps) {
+  const panel = useRef<HTMLDetailsElement>(null)
+  const [expanded, setExpanded] = useState(false)
+  useEffect(() => {
+    const element = panel.current
+    if (!expanded || !element) return
+    const thread = element.previousElementSibling
+    const narrow = window.matchMedia('(max-width: 1099px)')
+    function syncDrawer() {
+      thread?.toggleAttribute('inert', narrow.matches)
+    }
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key !== 'Escape' || document.querySelector('[role="dialog"]')) return
+      if (panel.current) panel.current.open = false
+      panel.current?.querySelector('summary')?.focus()
+    }
+    syncDrawer()
+    narrow.addEventListener('change', syncDrawer)
+    document.addEventListener('keydown', closeOnEscape)
+    return () => {
+      thread?.removeAttribute('inert')
+      narrow.removeEventListener('change', syncDrawer)
+      document.removeEventListener('keydown', closeOnEscape)
+    }
+  }, [expanded, conversation.messages.length > 0])
   const [report, setReport] = useState<Delivery>()
   const [failed, setFailed] = useState(false)
   const [retry, setRetry] = useState(0)
@@ -89,16 +113,18 @@ export function DeliverablesCard({ conversation, workspace, revision, openFile }
   const files = turns[0]?.changes.length ?? paths.size
   const latest = report?.checks.at(-1)
   return (
-    <details className='web-code-deliverables' data-deliverables data-session-id={conversation.sessionId}>
+    <details ref={panel} onToggle={event => setExpanded(event.currentTarget.open)}
+      className='web-code-deliverables' data-deliverables data-session-id={conversation.sessionId}>
       <summary className='web-code-deliverables-title'>
-        {turns.length || paths.size || latest ? '任务交付' : '会话摘要'}
+        <strong>{turns.length || paths.size || latest ? '任务交付' : '会话摘要'}</strong>
         {files > 0 && <span> · {turns.length ? '本轮 ' : ''}{files} 个文件</span>}
         {latest && <span> · 最近测试{latest.exitCode === 0 ? '通过' : '失败'}</span>}
+        <span className="delivery-toggle">{expanded ? '收起' : '查看'}</span>
       </summary>
       {failed && <div>交付记录暂时无法读取。<button onClick={() => setRetry(n => n + 1)}>重试</button></div>}
       {report?.limited && <p>记录过长，部分内容未显示。</p>}
       {turns.length > 0 && <>
-        <p>工作区文本差异 · 最近 {turns.length} 轮，按执行前后比较。包含同期其他写入，跳过忽略项、隐藏文件和敏感路径。</p>
+        <p>工作区文本差异 · 最近 {turns.length} 轮，按执行前后比较，可能包含同期其他写入。</p>
         {turns.map((turn, index) => <TurnChanges key={turn.started + '-' + index} turn={turn} openFile={openFile} />)}
         {paths.size > 0 && <strong>会话编辑片段</strong>}
       </>}
@@ -118,7 +144,7 @@ export function DeliverablesCard({ conversation, workspace, revision, openFile }
         </div>
       ))}
       {(paths.size > 0 || latest) && <p>以上为会话中的编辑与测试记录，按发生顺序分组显示。</p>}
-      <div data-deliverables-activities={activityCount}>工具调用记录 · {activityCount}</div>
+      <div data-deliverables-activities={activityCount}>{activityCount > 0 && <>工具调用 · {activityCount} 次</>}</div>
       {summary !== null && (
         <div className='web-code-deliverables-summary' data-deliverables-summary>{summary}</div>
       )}

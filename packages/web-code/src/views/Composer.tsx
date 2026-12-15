@@ -74,13 +74,19 @@ export function Composer({ draft, phase, queue, pendingApprovals, settledApprova
         // controller 投影 + 卡双保险；摘要内容不经此面）。
         <ApprovalCard key={approval.approvalId} approvalId={approval.approvalId} turnId={approval.turnId} toolName={approval.toolName} onDecide={onDecide} />
       ))}
-      {settledApprovals.map(entry => (
+      {settledApprovals.length > 0 && <details className="approval-history">
+        <summary>审批记录 · {settledApprovals.length} 项</summary>
+        {settledApprovals.map(entry => (
         <div className='webcode-exec-settled' key={entry.approvalId} data-exec-settled={entry.approvalId}>
-          {entry.approvalId} → {entry.decision}（actor {entry.actorId}）
+          {{ approved: '已允许执行', denied: '已拒绝', expired: '已过期', voidedByCancel: '已取消' }[entry.decision]}
+          <small> · {entry.actorId} · {new Date(entry.timestamp).toLocaleTimeString()}</small>
         </div>
-      ))}
+        ))}
+      </details>}
       {commandError !== undefined && (
-        <div className='webcode-exec-command-error' data-exec-error role='alert'>{commandError.message}</div>
+        <div className='webcode-exec-command-error' data-exec-error role='alert'>操作失败，请检查连接后重试。
+          <details><summary>错误详情</summary>{commandError.message}</details>
+        </div>
       )}
       <ComposerInput draft={draft} onSubmit={onSubmit} prefill={prefill} upload={upload} />
     </div>

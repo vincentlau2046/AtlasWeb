@@ -1,3 +1,4 @@
+import { LightConeMark } from './views/brandMark.tsx'
 // T6-A Task 8: web-code entry 模块面——loader entry（apply 插件形）+ 接线。
 // 职责：① 连接引导（config.connection → AtlasConnection）；② 根 runtime 供给
 // （provideRoot hooks.sessions = SessionTitleState 源——web-layout 的
@@ -342,7 +343,7 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
     return (
       <SidebarColumnView
         header={<>
-          <span className='web-code-sidebar-brand'>AtlasWeb</span>
+          <span className='web-code-sidebar-brand'><LightConeMark />AtlasWeb</span>
           <SettingsPanel themeHost={config.settings?.themeHost ?? null} />
         </>}
       >
@@ -421,6 +422,7 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
     const wsSelected = standard.useWorkspaceSelection !== undefined ? standard.useWorkspaceSelection(snapshot => snapshot) : null
     // W-USE-3 T4（S4）：编辑预填代际态（编辑钮 → 代际递增 → Composer 输入
     // 覆写 + 聚焦；同代际重渲染不覆写用户编辑）。
+    const [sent, setSent] = useState<{ key: string; generation: number } | null>(null)
     const [editPrefill, setEditPrefill] = useState<{ text: string; generation: number; draftKey: string } | null>(null)
     // W-FILE-1 T1：文本查看态（openFile 派发落点；null = 关闭。URL 由渲染面
     // 以 fileApiWsId 同款构造——openFile 只存 {path, line}，零 URL 拷贝漂移）。
@@ -468,8 +470,8 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
         resolve: (path: string) =>
           `/api/file?workspaceId=${encodeURIComponent(fileApiWsId)}&path=${encodeURIComponent(path)}`,
         labels: {
-          dialog: 'Image preview', close: 'Close', open: 'Open image',
-          loading: 'Loading image…', failed: 'Image unavailable',
+          dialog: '图片预览', close: '关闭', open: '打开图片',
+          loading: '正在加载图片…', failed: '无法显示图片',
         },
       }
     }, [fileApiWsId])
@@ -530,7 +532,8 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
     const anchorMissed = bound && conversation.messages.length > 0
       && !conversation.messages.some(message => message.id === target.messageId)
     return (
-      <>
+      <div className="atlas-workbench">
+        <div className="atlas-thread">
         {/* B3 增量①：workspace 发现列表选择面——仅列表在场时渲染（无列表
             回归腿 = 零渲染）；选择 ≠ 授权（服务端逐命令对表 E1）。 */}
         {workspaceSelection !== null && config.execution?.workspaces !== undefined
@@ -565,6 +568,8 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
         <MarkdownDelegateProvider fileImages={fileImages} openFile={openFile}>
           <ConversationView
             conversation={conversation}
+            sentGeneration={sent?.key === draftKey ? sent.generation : 0}
+            pendingTask={conversation.sessionId ? firstTurns.get(conversation.sessionId) : undefined}
             sessionTitle={title ?? undefined}
             startPanel={conversation.status === 'idle' && exec && config.execution?.workspaces?.length
               ? <NewSessionPanel
@@ -606,8 +611,8 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
             path={fileText.path}
             line={fileText.line}
             labels={{
-              dialog: 'File text', close: 'Close', loading: 'Loading file…',
-              failed: 'File unavailable', truncated: 'File is large — showing the first 1 MiB.',
+              dialog: '文件内容', close: '关闭', loading: '正在加载文件…',
+              failed: '无法读取文件', truncated: '文件较大，仅显示前 1 MiB。',
             }}
             onClose={() => { setFileText(null) }}
           />
@@ -627,19 +632,20 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
             prefill={editPrefill?.draftKey === draftKey ? editPrefill : undefined}
             // submit 拒绝透传给 Composer（保输入 + status.error 明示面）；
             // 其余命令错误面由 status.error 承载，此处防 unhandled rejection。
-            // W-FC-5 注记：submit 实返 Promise<{submitId}>，Composer 契约面
-            // Promise<void>——await 语义恒等（resolve 时点不变），零运行时变更。
-            onSubmit={(text, attachments): Promise<void> =>
-              execution!.submit(text, attachments !== undefined ? { attachments } : undefined) as unknown as Promise<void>}
+            onSubmit={async (text, attachments) => {
+              await execution!.submit(text, attachments !== undefined ? { attachments } : undefined)
+              setSent(prev => ({ key: draftKey, generation: (prev?.generation ?? 0) + 1 }))
+            }}
             onCancel={turnId => { void execution!.cancel(turnId).catch(() => {}) }}
             onRemove={turnId => { void execution!.remove(turnId).catch(() => {}) }}
             onDecide={(approvalId, decision) => { void execution!.decide(approvalId, decision).catch(() => {}) }}
             upload={uploadAttachment}
           />
         )}
+        </div>
         <DeliverablesCard key={'delivery:' + draftKey} conversation={conversation} workspace={fileApiWsId}
           revision={exec?.terminal?.id} openFile={openFile} />
-      </>
+      </div>
     )
   })
 

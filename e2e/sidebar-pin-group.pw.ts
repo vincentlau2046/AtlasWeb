@@ -61,7 +61,7 @@ const row = (page: import('@playwright/test').Page, id: string, scope = '') =>
 async function openApp(page: import('@playwright/test').Page, baseUrl: string, redeemUrl: string): Promise<void> {
   await page.goto(redeemUrl)
   await page.goto(`${baseUrl}/`)
-  await expect(page.getByRole('textbox', { name: 'Search sessions' })).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByRole('textbox', { name: '搜索会话' })).toBeVisible({ timeout: 20_000 })
 }
 
 /**
@@ -227,7 +227,7 @@ test('S8: 搜索零变——分组态下搜索命中行为不变（data-search-h
   try {
     await openApp(page, host.baseUrl, host.redeemUrl)
     await createGroupAndMoveIn(page, 'short-0001', '搜索共存组')
-    await page.getByLabel('Search sessions').fill('QUAHOG-MID-NEEDLE')
+    await page.getByLabel('搜索会话').fill('QUAHOG-MID-NEEDLE')
     await page.keyboard.press('Enter')
     await expect(page.locator('[data-search-hit]')).toHaveCount(1)
     // 分组面不被搜索面挤出（两区共存）。
@@ -339,7 +339,7 @@ test('S13: 分组行内表单——Esc 取消 + 焦点还原触发钮 + aria-lab
     await (await revealMenuButton(page, 'short-0001', '[data-group-create]')).click()
     const input = page.locator('[data-group-create-input]')
     await expect(input).toBeVisible()
-    await expect(input).toHaveAttribute('aria-label', 'New group name')
+    await expect(input).toHaveAttribute('aria-label', '新分组名称')
     await expect(input).toBeFocused() // autoFocus 画入
     await input.press('Escape')
     await expect(page.locator('[data-group-create-form]')).toHaveCount(0)
@@ -369,7 +369,7 @@ test('S14: 分组行内表单——空值 Enter 关闭零组 + 失焦取消（W-
     const input2 = page.locator('[data-group-create-input]')
     await expect(input2).toBeVisible()
     await input2.fill('弃组')
-    await page.getByLabel('Search sessions').click()
+    await page.getByLabel('搜索会话').click()
     await expect(page.locator('[data-group-create-form]')).toHaveCount(0)
     await expect(page.locator('[data-section="group"]')).toHaveCount(0)
   } finally {

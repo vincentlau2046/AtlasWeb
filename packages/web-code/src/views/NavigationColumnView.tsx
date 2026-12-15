@@ -135,7 +135,7 @@ export function NavigationColumnView(props: NavigationColumnViewProps) {
               className='web-code-session-action'
               data-session-action='pin'
               aria-pressed={pinnedIds.has(session.id)}
-              aria-label={pinnedIds.has(session.id) ? 'Unpin session' : 'Pin session'}
+              aria-label={pinnedIds.has(session.id) ? '取消置顶' : '置顶会话'}
               onClick={() => { props.onTogglePin?.(session.id, !pinnedIds.has(session.id)) }}
             >
               ★
@@ -146,7 +146,7 @@ export function NavigationColumnView(props: NavigationColumnViewProps) {
               type='button'
               className='web-code-session-action'
               data-session-action='rename'
-              aria-label='Rename session'
+              aria-label='重命名会话'
               onClick={() => { props.onRequestRename?.(session.id) }}
             >
               ✎
@@ -157,7 +157,7 @@ export function NavigationColumnView(props: NavigationColumnViewProps) {
               type='button'
               className='web-code-session-action'
               data-session-action='delete'
-              aria-label='Delete session'
+              aria-label='移除会话'
               onClick={() => { props.onRequestDelete?.(session.id) }}
             >
               ✕
@@ -173,7 +173,7 @@ export function NavigationColumnView(props: NavigationColumnViewProps) {
               type='button'
               className='web-code-group-choice'
               data-group-choice={choice.groupId}
-              aria-label={`Move to group ${choice.title}`}
+              aria-label={`移至分组 ${choice.title}`}
               onClick={() => { props.onSetGroup?.(session.id, choice.groupId) }}
             >
               {choice.title}
@@ -185,7 +185,7 @@ export function NavigationColumnView(props: NavigationColumnViewProps) {
               className='web-code-group-choice'
               data-group-choice=''
               data-group-remove
-              aria-label='Move out of group'
+              aria-label='移出分组'
               onClick={() => { props.onSetGroup?.(session.id, null) }}
             >
               ↩
@@ -196,7 +196,7 @@ export function NavigationColumnView(props: NavigationColumnViewProps) {
               type='button'
               className='web-code-group-choice'
               data-group-create
-              aria-label='New group and move in'
+              aria-label='新建分组并移入'
               onClick={event => {
                 // W-FILE-1 T3：触发钮同步入焦点环还原槽（activeElement 在
                 // input autoFocus 挂载前捕获——effect 时点已晚）。
@@ -224,11 +224,11 @@ export function NavigationColumnView(props: NavigationColumnViewProps) {
             className='web-code-rename-input'
             data-rename-input
             defaultValue={session.title ?? ''}
-            aria-label='Session title'
+            aria-label='会话标题'
             onKeyDown={event => { if (event.nativeEvent.isComposing) event.preventDefault() }}
           />
-          <button type='submit' className='web-code-session-action' data-rename-submit aria-label='Save title'>✓</button>
-          <button type='button' className='web-code-session-action' data-rename-cancel aria-label='Cancel rename' onClick={() => { props.onRenameCancel?.() }}>✕</button>
+          <button type='submit' className='web-code-session-action' data-rename-submit aria-label='保存标题'>✓</button>
+          <button type='button' className='web-code-session-action' data-rename-cancel aria-label='取消重命名' onClick={() => { props.onRenameCancel?.() }}>✕</button>
         </form>
       )}
       {/* W-FILE-1 T3：「新建分组并移入」行内输入（window.prompt 拆除形——
@@ -250,7 +250,7 @@ export function NavigationColumnView(props: NavigationColumnViewProps) {
             name='title'
             className='web-code-rename-input'
             data-group-create-input
-            aria-label='New group name'
+            aria-label='新分组名称'
             autoFocus
             onBlur={() => { props.onGroupCreateCancel?.() }}
             onKeyDown={event => {
@@ -272,7 +272,7 @@ export function NavigationColumnView(props: NavigationColumnViewProps) {
         }}
       >
         <Input
-          aria-label='Search sessions'
+          aria-label='搜索会话'
           placeholder='搜索会话…'
           value={draft}
           onChange={event => { setDraft(event.currentTarget.value) }}
@@ -281,7 +281,7 @@ export function NavigationColumnView(props: NavigationColumnViewProps) {
       {showSearch && (
         <div className='web-code-nav-search' data-search-results>
           {props.searchResults.length === 0
-            ? <div data-search-empty>No matches.</div>
+            ? <div data-search-empty>没有匹配的会话</div>
             : props.searchResults.map(result => (
               <button
                 key={`${result.sessionId}:${result.messageId}`}
@@ -297,16 +297,16 @@ export function NavigationColumnView(props: NavigationColumnViewProps) {
       )}
       <div className='web-code-nav-list' data-session-list>
         {props.listStatus === 'error' && (
-          <div data-list-error role='alert'>
-            <Pill className='web-code-error-pill'>{props.listError?.code ?? 'error'}</Pill>
+          <div data-list-error={props.listError?.code ?? 'unknown'} role='alert'>
+            <Pill className='web-code-error-pill'>加载失败</Pill>
             {props.listError?.code === 'unauthorized'
               ? (
                 <span>
-                  Session access unauthorized — your open link has expired or the session cookie is gone.
-                  Re-run the atlasweb command to get a fresh open link.
+                  会话链接已失效。
+                  请在终端重新运行 atlasweb，使用新链接打开工作台。
                 </span>
               )
-              : <span>{props.listError?.message ?? 'session list failed'}</span>}
+              : <details><summary>无法加载会话列表</summary>{props.listError?.message}</details>}
           </div>
         )}
         {props.listStatus !== 'error' && props.sessions.length === 0 && (
@@ -334,7 +334,7 @@ export function NavigationColumnView(props: NavigationColumnViewProps) {
                         type='button'
                         className='web-code-session-action'
                         data-group-rename
-                        aria-label='Rename group'
+                        aria-label='重命名分组'
                         onClick={() => { setRenamingGroup(section.key) }}
                       >
                         ✎
@@ -345,7 +345,7 @@ export function NavigationColumnView(props: NavigationColumnViewProps) {
                         type='button'
                         className='web-code-session-action'
                         data-group-delete
-                        aria-label='Delete group'
+                        aria-label='删除分组'
                         onClick={() => { props.onDeleteGroup?.(section.key) }}
                       >
                         ✕
@@ -369,20 +369,20 @@ export function NavigationColumnView(props: NavigationColumnViewProps) {
                         className='web-code-rename-input'
                         data-group-rename-input
                         defaultValue={section.title ?? ''}
-                        aria-label='Group title'
+                        aria-label='分组名称'
                         onKeyDown={event => { if (event.nativeEvent.isComposing) event.preventDefault() }}
                       />
-                      <button type='submit' className='web-code-session-action' data-group-rename-submit aria-label='Save group title'>✓</button>
-                      <button type='button' className='web-code-session-action' data-group-rename-cancel aria-label='Cancel group rename' onClick={() => { setRenamingGroup(null) }}>✕</button>
+                      <button type='submit' className='web-code-session-action' data-group-rename-submit aria-label='保存分组名称'>✓</button>
+                      <button type='button' className='web-code-session-action' data-group-rename-cancel aria-label='取消分组重命名' onClick={() => { setRenamingGroup(null) }}>✕</button>
                     </form>
                   )}
                   {collapsedGroups.has(section.key) ? null : section.rows.map(renderRow)}
-                  {section.rows.length === 0 && <div className='web-code-group-empty' data-group-empty>No sessions in this group yet.</div>}
+                  {section.rows.length === 0 && <div className='web-code-group-empty' data-group-empty>此分组暂无会话</div>}
                 </div>
               )
               : (
                 <div key={section.key} className='web-code-nav-section' data-section={section.kind} aria-labelledby={`web-code-section-${section.kind}`}>
-                  <span className='web-code-visually-hidden' id={`web-code-section-${section.kind}`}>{section.kind === 'pinned' ? 'Pinned sessions' : 'Sessions'}</span>
+                  <span className='web-code-visually-hidden' id={`web-code-section-${section.kind}`}>{section.kind === 'pinned' ? '已置顶' : '会话'}</span>
                   {section.rows.map(renderRow)}
                 </div>
               ),
@@ -392,11 +392,11 @@ export function NavigationColumnView(props: NavigationColumnViewProps) {
           ——tombstone 语义：数据保留，仅从列表移除）。 */}
       {props.pendingDeleteId != null && (
         <div className='web-code-dialog-backdrop' data-delete-backdrop>
-          <div className='web-code-dialog' ref={deleteDialogRef} role='dialog' aria-modal='true' aria-label='Delete session' data-delete-dialog>
-            <p>Remove this session from the list? Its transcript data is kept on disk.</p>
+          <div className='web-code-dialog' ref={deleteDialogRef} role='dialog' aria-modal='true' aria-label='移除会话' data-delete-dialog>
+            <p>从列表中移除此会话？会话记录将保留在本地。</p>
             <div className='web-code-dialog-actions'>
-              <button type='button' data-cancel-delete onClick={() => { props.onCancelDelete?.() }}>Cancel</button>
-              <button type='button' className='web-code-danger-action' data-confirm-delete onClick={() => { props.onConfirmDelete?.() }}>Remove</button>
+              <button type='button' data-cancel-delete onClick={() => { props.onCancelDelete?.() }}>取消</button>
+              <button type='button' className='web-code-danger-action' data-confirm-delete onClick={() => { props.onConfirmDelete?.() }}>移除</button>
             </div>
           </div>
         </div>

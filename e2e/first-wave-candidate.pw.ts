@@ -60,7 +60,7 @@ async function openInstalledApp(page: Page): Promise<InstalledBinHandle> {
   const host = await launchInstalledBin(installed, mainDir)
   await page.goto(host.redeemUrl) // 单次兑换 → HttpOnly cookie（响应体 {ok:true}）
   await page.goto(`${host.baseUrl}/`) // 兑换后载入 UI（同源 cookie 面随发）
-  await expect(page.getByRole('textbox', { name: 'Search sessions' })).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByRole('textbox', { name: '搜索会话' })).toBeVisible({ timeout: 20_000 })
   return host
 }
 
@@ -108,16 +108,16 @@ test('unauthorized load offers token recovery screen', async ({ page }) => {
     const alert = page.getByRole('alert')
     await expect(alert).toBeVisible({ timeout: 20_000 })
     await expect(alert).toContainText('AtlasWeb')
-    const input = page.getByRole('textbox', { name: 'Launch token' })
+    const input = page.getByRole('textbox', { name: '启动令牌' })
     await expect(input).toBeVisible()
     // 坏 token → invalid 明示（停留恢复屏，不崩、不自动授权）。
     await input.fill('bogus-token-not-in-any-set')
-    await page.getByRole('button', { name: 'Redeem' }).click()
+    await page.getByRole('button', { name: '连接工作台' }).click()
     await expect(page.locator('[data-recovery-invalid]')).toBeVisible({ timeout: 10_000 })
     // 甲自身未兑换 token 重兑换成功 → reload 续 boot（cookie 面）→ 全 UI 可达。
     await input.fill(host.token)
-    await page.getByRole('button', { name: 'Redeem' }).click()
-    await expect(page.getByRole('textbox', { name: 'Search sessions' })).toBeVisible({ timeout: 20_000 })
+    await page.getByRole('button', { name: '连接工作台' }).click()
+    await expect(page.getByRole('textbox', { name: '搜索会话' })).toBeVisible({ timeout: 20_000 })
   } finally {
     host.close()
     other.close()
@@ -179,6 +179,13 @@ test('long conversation reaches head and tail', async ({ page }) => {
     expect(count, '0 < mounted < 360（有界挂载，非全量）').toBeGreaterThan(0)
     expect(count).toBeLessThan(360)
 
+    const latest = page.getByRole('button', { name: /回到最新/ })
+    await latest.click()
+    await expect(page.locator('[data-message-id="m360"]')).toBeInViewport()
+    await expect(latest).toBeHidden()
+    await transcript.evaluate(el => { el.scrollTop = 0 })
+    await expect(page.locator('[data-message-id="m001"]')).toBeInViewport()
+
     // 尾可达：3 轮 wheel 触底（reaudit 用户现实轮次口径）。
     for (let round = 0; round < 3; round++) {
       await transcript.hover()
@@ -194,7 +201,7 @@ test('long conversation reaches head and tail', async ({ page }) => {
 test('search hit opens exact message', async ({ page }) => {
   const host = await openInstalledApp(page)
   try {
-    const search = page.getByRole('textbox', { name: 'Search sessions' })
+    const search = page.getByRole('textbox', { name: '搜索会话' })
     await search.fill('QUAHOG-MID-NEEDLE')
     await search.press('Enter')
     const hit = page.locator('[data-search-hit]').first()
@@ -328,7 +335,7 @@ test('narrow sidebar opens by keyboard', async ({ page }) => {
     await page.keyboard.press('Tab')
     await expect(toggle).toBeFocused()
     await page.keyboard.press('Enter')
-    const search = page.getByRole('textbox', { name: 'Search sessions' })
+    const search = page.getByRole('textbox', { name: '搜索会话' })
     await expect(search).toBeVisible({ timeout: 10_000 })
 
     // 可输入 + Esc 关闭并把焦点还给按钮（收起 = 帧级 data-sidebar-collapsed；
@@ -351,7 +358,7 @@ test('narrow sidebar opens by keyboard', async ({ page }) => {
     const wide = await page.context().newPage()
     await wide.setViewportSize({ width: 1440, height: 800 })
     await wide.goto(page.url())
-    await expect(wide.getByRole('textbox', { name: 'Search sessions' })).toBeVisible({ timeout: 20_000 })
+    await expect(wide.getByRole('textbox', { name: '搜索会话' })).toBeVisible({ timeout: 20_000 })
     await expect(wide.locator('[data-sessions-toggle]')).toHaveCount(0)
     await wide.close()
   } finally {
@@ -409,7 +416,7 @@ test('missing anchor is explicit', async ({ page }) => {
     const banner = page.locator('[data-anchor-missed]')
     await expect(banner).toBeVisible({ timeout: 20_000 })
     await expect(banner).toHaveAttribute('role', 'status')
-    await expect(banner).toContainText('reading position')
+    await expect(banner).toContainText('阅读位置')
     // 会话身份：URL 仍是目标会话 + 转录有挂载行（不钉精确滚位——尾钉后
     // 虚拟化测高收敛可致尾部短暂出视口，属估高工件，非缺席语义）。
     await expect(page.locator('[data-transcript] [data-message-id]').first()).toBeVisible({ timeout: 10_000 })

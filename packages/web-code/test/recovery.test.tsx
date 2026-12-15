@@ -19,20 +19,20 @@ describe('LaunchRecoveryScreen (W-USE-1 格 3)', () => {
 
   test('说明面：boot 失败 detail 在场 + 单次性解释 + 零自动授权显文', () => {
     expect(html).toContain('HTTP 401 unauthorized')
-    expect(html).toContain('single-use')
-    expect(html).toContain('No automatic authorization')
+    expect(html).toContain('仅可使用一次')
+    expect(html).toContain('不会自动授权')
   })
 
   test('token 输入 + Redeem 提交面在场（role/aria 锚）', () => {
-    expect(html).toContain('aria-label="Launch token"')
+    expect(html).toContain('aria-label="启动令牌"')
     expect(html).toContain('data-recovery-token-input')
     expect(html).toContain('data-recovery-redeem')
-    expect(html).toContain('>Redeem<')
+    expect(html).toContain('>连接工作台<')
   })
 
   test('获取新链接指引：重启实例/向运营方索取（token 面唯一正解路径显文）', () => {
-    expect(html).toContain('restart the instance')
-    expect(html).toContain('operator')
+    expect(html).toContain('重启实例')
+    expect(html).toContain('管理员')
   })
 
   test('小写 atlasweb 命令词在场（A1 既有腿 :85 toContainText 大小写敏感兼容钉——终审 Critical 1）', () => {

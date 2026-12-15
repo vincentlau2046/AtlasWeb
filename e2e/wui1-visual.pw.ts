@@ -656,13 +656,13 @@ test('recovery screen: brand mark + gradient CTA + vocabulary continuity', async
     // T4 前基线：恢复屏零品牌零类化 → 徽标缺席 = 预注册红处。
     await expect(page.locator('[data-recovery-notice] [data-brand-mark]')).toHaveCount(1)
     const grad = await page.evaluate(() => {
-      const btn = Array.from(document.querySelectorAll('button')).find(b => b.textContent === 'Redeem')
+      const btn = Array.from(document.querySelectorAll('button')).find(b => b.textContent === '连接工作台')
       return btn !== null ? getComputedStyle(btn).backgroundImage : ''
     })
     expect(grad).toContain('linear-gradient')
     // 词汇族连续（A1 既设面——格 3 语义零漂移）。
-    await expect(page.getByRole('textbox', { name: 'Launch token' })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Redeem' })).toBeVisible()
+    await expect(page.getByRole('textbox', { name: '启动令牌' })).toBeVisible()
+    await expect(page.getByRole('button', { name: '连接工作台' })).toBeVisible()
   } finally {
     await host.close()
   }

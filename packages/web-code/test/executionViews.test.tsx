@@ -113,19 +113,19 @@ describe('ApprovalCard + settled 展示', () => {
     //    + data-exec-approval-tool 独立标记（构建产物逐名核验的源面）。
     const named = renderToString(<ApprovalCard approvalId='ap-1' turnId='turn-A' toolName='WebSearch' onDecide={noop} />)
     expect(named).toContain('data-exec-approval-tool="WebSearch"')
-    expect(named).toContain('待审批 WebSearch（turn turn-A）')
+    expect(named).toContain('Atlas 请求搜索网页')
     expect(named, '卡锚点三件不因富化变形').toContain('data-exec-approval="ap-1"')
     expect(named).toContain('data-exec-approval-turn="turn-A"')
 
     // ② unknown（守卫回落）：原卡形零变——tool 钩子零渲染、文本仍 approvalId 形。
     const unknown = renderToString(<ApprovalCard approvalId='ap-1' turnId='turn-A' toolName='unknown' onDecide={noop} />)
     expect(unknown, 'unknown → 原卡形（tool 钩子零渲染）').not.toContain('data-exec-approval-tool')
-    expect(unknown).toContain('待审批 ap-1（turn turn-A）')
+    expect(unknown).toContain('Atlas 请求执行操作')
 
     // ③ 缺席（旧宿主/守卫回落）：同原卡形。
     const absent = renderToString(<ApprovalCard approvalId='ap-1' turnId='turn-A' onDecide={noop} />)
     expect(absent).not.toContain('data-exec-approval-tool')
-    expect(absent).toContain('待审批 ap-1（turn turn-A）')
+    expect(absent).toContain('Atlas 请求执行操作')
   })
 
   test('W-SEARCH-1 T2 空摘要零行恒：toolName 卡面零摘要行（digest 字段面不存在）', () => {
@@ -170,7 +170,7 @@ describe('ApprovalCard + settled 展示', () => {
       />,
     )
     expect(html).toContain('data-exec-settled="ap-1"')
-    expect(html).toContain('denied')
+    expect(html).toContain('已拒绝')
     expect(html).toContain('conn-1')
     expect(html).toContain('data-exec-approval="ap-2"')
   })

@@ -6,7 +6,10 @@
 // 纯装饰不放读屏）。
 
 /** 光锥徽标：束流锥形（软填充）+ 双缘线 + 底部核心点；消费面控制尺寸/动效。 */
+import { useId } from 'react'
+
 export function LightConeMark(props: { className?: string }) {
+  const gradient = useId()
   return (
     <svg
       className={props.className}
@@ -18,21 +21,21 @@ export function LightConeMark(props: { className?: string }) {
       focusable='false'
     >
       <defs>
-        <linearGradient id='wui1-cone-grad' x1='24' y1='42' x2='24' y2='6' gradientUnits='userSpaceOnUse'>
+        <linearGradient id={gradient} x1='24' y1='42' x2='24' y2='6' gradientUnits='userSpaceOnUse'>
           <stop offset='0' stopColor='var(--accent-strong, #3b5ce0)' />
           <stop offset='1' stopColor='var(--accent-secondary, #5b4bc4)' />
         </linearGradient>
       </defs>
-      <path d='M24 41 L11 9 Q24 4 37 9 Z' fill='url(#wui1-cone-grad)' opacity='0.18' />
+      <path d='M24 41 L11 9 Q24 4 37 9 Z' fill={`url(#${gradient})`} opacity='0.18' />
       <path
         d='M24 41 L15 12 M24 41 L33 12'
-        stroke='url(#wui1-cone-grad)'
+        stroke={`url(#${gradient})`}
         strokeWidth='2'
         strokeLinecap='round'
         fill='none'
         opacity='0.85'
       />
-      <circle cx='24' cy='41' r='3.2' fill='url(#wui1-cone-grad)' />
+      <circle cx='24' cy='41' r='3.2' fill={`url(#${gradient})`} />
     </svg>
   )
 }

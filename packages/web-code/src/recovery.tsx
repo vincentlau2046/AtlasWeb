@@ -42,39 +42,28 @@ export function LaunchRecoveryScreen({ detail, redeem }: LaunchRecoveryScreenPro
   return (
     <div className='web-code-recovery' role='alert' data-recovery-notice=''>
       <LightConeMark className='web-code-recovery-mark' />
-      <h1>AtlasWeb session required</h1>
-      <p>
-        AtlasWeb could not open this link ({detail}). The open link is single-use
-        and may have expired, or the session cookie is gone.
-      </p>
-      {invalid && (
-        <p data-recovery-invalid=''>
-          That launch token was not accepted (invalid or already redeemed).
-        </p>
-      )}
+      <h1>重新连接 AtlasWeb</h1>
+      <p>启动链接仅可使用一次。链接已失效或登录状态已过期，请使用新的链接或启动令牌。</p>
+      {invalid && <p data-recovery-invalid=''>令牌无效或已被使用，请换一个新令牌。</p>}
       <form onSubmit={submit}>
         <input
           type='text'
-          aria-label='Launch token'
+          aria-label='启动令牌'
           data-recovery-token-input=''
           value={token}
           onChange={event => {
             setToken(event.target.value)
             setInvalid(false)
           }}
-          placeholder='Paste a launch token'
+          placeholder='粘贴新的启动令牌'
           autoComplete='off'
         />
         <button type='submit' data-recovery-redeem='' disabled={submitting || trimmed === ''}>
-          Redeem
+          {submitting ? '正在连接…' : '连接工作台'}
         </button>
       </form>
-      <p>
-        No automatic authorization is attempted. Get a fresh open link: re-run
-        the atlasweb command (atlasweb --scope &lt;id&gt;=&lt;dir&gt;) to restart
-        the instance — its ready line prints a fresh single-use launch token —
-        or ask your operator. A consumed or expired token cannot be revived.
-      </p>
+      <p>请在终端重新运行 <code>atlasweb</code> 重启实例，或向管理员索取新链接。页面不会自动授权。</p>
+      <details><summary>连接详情</summary>{detail}</details>
     </div>
   )
 }

@@ -74,7 +74,7 @@ test('F1: settled 文本链接 → FileTextDialog（内容 + 行锚微高亮行�
     await opener.click()
     const dialog = page.locator('[role="dialog"]')
     await expect(dialog).toBeVisible({ timeout: 10_000 })
-    await expect(dialog).toHaveAttribute('aria-label', 'File text: report/notes.md')
+    await expect(dialog).toHaveAttribute('aria-label', '文件内容: report/notes.md')
     // 内容面：目标行文本在屏（fetch → text → 行渲染）。
     await expect(dialog.getByText('QUAHOG-TEXT-NEEDLE-117: anchored target line')).toBeVisible()
     // 行锚：117 行独携微高亮类（css.lineTarget——CSS module 生成名含局名），
@@ -106,7 +106,7 @@ test('F2: 图片族 anchor 点击 no-op——零对话框挂起（同 session �
     await page.getByRole('button', { name: '笔记' }).click()
     const dialog = page.locator('[role="dialog"]')
     await expect(dialog).toBeVisible({ timeout: 10_000 })
-    await expect(dialog).toHaveAttribute('aria-label', 'File text: report/notes.md')
+    await expect(dialog).toHaveAttribute('aria-label', '文件内容: report/notes.md')
   } finally {
     host.close()
   }
@@ -123,7 +123,7 @@ test('F3: FileTextDialog Esc/close 关闭 + 焦点还原触发钮（close 钮初
     const dialog = page.locator('[role="dialog"]')
     await expect(dialog).toBeVisible({ timeout: 10_000 })
     // close 钮初焦（家族镜像：ImageLightbox 同形）。
-    const closeButton = dialog.getByRole('button', { name: 'Close' })
+    const closeButton = dialog.getByRole('button', { name: '关闭' })
     await expect(closeButton).toBeFocused()
     // Esc 关 + 焦点还原。
     await page.keyboard.press('Escape')

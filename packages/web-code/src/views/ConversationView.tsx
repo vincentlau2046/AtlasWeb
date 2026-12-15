@@ -5,7 +5,7 @@
 // windowing 自算切片，冻结清单白名单域、仅 web-code 声明）。RF3：annotation
 // 块/消息可见渲染。A2：目标消息定位（未挂载 → 滚到索引 → 测高后对齐）+
 // data-search-target 标记与稳定 data-message-id 同行绑定。
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { DisclosureRow, IconThinkOutlineRegular, MarkdownText, Pill, TextShimmer, Tooltip, writeClipboard } from '@atlasweb/web-primitives'
 import type { MarkdownLabels } from '@atlasweb/web-primitives'
@@ -15,10 +15,10 @@ import { computeVisibleRange, REPLAY_OVERSCAN, REPLAY_WINDOW_SIZE, type WindowRa
 import { LightConeMark } from './brandMark.tsx'
 import { ShareMenu } from './ShareMenu.tsx'
 
-/** Read-only Code view markdown chrome (English; locale edge lives with the shell host). */
+/** Read-only Code view markdown chrome. */
 const MARKDOWN_LABELS: MarkdownLabels = {
-  code: { copyLabel: 'Copy', copiedLabel: 'Copied' },
-  footnotes: 'Footnotes',
+  code: { copyLabel: '复制', copiedLabel: '已复制' },
+  footnotes: '脚注',
 }
 
 /** Presentation props for the conversation view. */
@@ -26,6 +26,8 @@ export interface ConversationViewProps {
   sessionTitle?: string
   startPanel?: React.ReactNode
   conversation: ConversationModel
+  sentGeneration?: number
+  pendingTask?: { text: string; attachments?: { name: string }[] }
   /** Explicit window override (tests/SSR); default = virtualized window. */
   visibleRange?: WindowRange
   /** A2 定位目标消息 id（与 conversation.sessionId 绑定后由槽位装配传入）。 */
@@ -84,7 +86,7 @@ export function messagePlainText(message: MessageVM): string {
 }
 
 /**
- * W-USE-2 T3（S4）：复制反馈窗口（Copied 显现时长 = 2s，工单验收字面；
+ * W-USE-2 T3（S4）：复制反馈窗口（已复制 显现时长 = 2s，工单验收字面；
  * primitives useClipboardCopy 固定 1s 不改共享面——本视图自有反馈窗）。
  * 写入走 primitives writeClipboard（async Clipboard API + execCommand 兜底）。
  * @param text - the exact message source text to copy.
@@ -104,24 +106,24 @@ function useMessageCopy(text: string): { copied: boolean; onCopy: () => void } {
   return { copied, onCopy }
 }
 
-/** Per-message copy control: icon-only 28×28 + aria-label + Tooltip + 2s Copied face. */
+/** Per-message copy control: icon-only 28×28 + aria-label + Tooltip + 2s 已复制 face. */
 function CopyButton({ text }: { text: string }) {
   const { copied, onCopy } = useMessageCopy(text)
   return (
     <>
-      <Tooltip label={copied ? 'Copied' : 'Copy message'} side='top' delayMs={200}>
+      <Tooltip label={copied ? '已复制' : '复制消息'} side='top' delayMs={200}>
         <button
           type='button'
           className='web-code-copy-btn'
           data-copy-message='true'
           data-copied={copied || undefined}
-          aria-label={copied ? 'Copied' : 'Copy message'}
+          aria-label={copied ? '已复制' : '复制消息'}
           onClick={onCopy}
         >
           ⧉
         </button>
       </Tooltip>
-      {copied && <span className='web-code-copy-feedback' data-copy-feedback role='status'>Copied</span>}
+      {copied && <span className='web-code-copy-feedback' data-copy-feedback role='status'>已复制</span>}
     </>
   )
 }
@@ -248,12 +250,17 @@ export function ThinkingPanel({ text, defaultOpen = false }: { text: string; def
 }
 
 /** One block row inside a message. */
+const toolLabels = new Map([
+  ['Read', '读取文件'], ['Edit', '编辑文件'], ['Write', '写入文件'],
+  ['Bash', '终端命令'], ['WebSearch', '搜索网页'], ['Grep', '搜索内容'], ['Glob', '查找文件'],
+])
+
 function BlockRow({ block, remoteImages }: { block: BlockVM; remoteImages?: boolean }) {
   if (block.kind === 'text') return <div className='web-code-text'><MarkdownText text={block.text} labels={MARKDOWN_LABELS} remoteImages={remoteImages} /></div>
   if (block.kind === 'activity') {
     return (
       <div className='web-code-activity' data-activity>
-        <Pill>{block.label}</Pill>
+        <Pill>{toolLabels.get(block.label) ?? block.label}</Pill>
         {block.status !== undefined && <span data-activity-status>{block.status}</span>}
       </div>
     )
@@ -329,6 +336,7 @@ function currentAnchor(container: HTMLElement): ReadingAnchor | null {
 export function ConversationView(props: ConversationViewProps) {
   const { conversation } = props
   const scrollRef = useRef<HTMLDivElement | null>(null)
+  const [awayFromTail, setAwayFromTail] = useState(false)
   const [scrollTop, setScrollTop] = useState(0)
   const pinnedToTail = useRef(true)
   const alignedRef = useRef<string>('')
@@ -374,14 +382,28 @@ export function ConversationView(props: ConversationViewProps) {
       ? { text: messagePlainText(message), onEditPrefill: editPrefill }
       : undefined
   )
+  useLayoutEffect(() => {
+    pinnedToTail.current = true
+    setAwayFromTail(false)
+  }, [conversation.sessionId, props.sentGeneration])
+  useEffect(() => {
+    const element = scrollRef.current
+    if (!element || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => {
+      if (pinnedToTail.current) element.scrollTop = element.scrollHeight
+    })
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
+  const listHeight = virtualizer.getTotalSize()
   const virtualItems = virtualizer.getVirtualItems()
   const virtualized = props.visibleRange === undefined && virtualItems.length > 0
-  useEffect(() => {
+  useLayoutEffect(() => {
     const element = scrollRef.current
     /* v8 ignore next -- the ref is always attached by effect time: the scroll container renders unconditionally. */
     if (element === null || !pinnedToTail.current) return
     element.scrollTop = element.scrollHeight
-  }, [conversation.messages, virtualized, streaming?.text])
+  }, [conversation.messages, virtualized, streaming?.text, listHeight, props.sentGeneration])
 
   // A2 定位：目标未挂载 → 滚到索引 → 测高收敛对齐（每帧实测 gap，未达
   // 目标偏移继续修正——估高/虚拟化测高多帧才能稳定，单次双 RAF 修正可被
@@ -446,23 +468,24 @@ export function ConversationView(props: ConversationViewProps) {
   return (
     <div className='web-code-conversation' data-conversation>
       <div className='web-code-conversation-header' data-conversation-header>
-        <strong className="web-code-session-title">{props.sessionTitle || (conversation.status === 'idle' ? '会话记录' : '未命名会话')}</strong>
+        <strong className="web-code-session-title">{props.sessionTitle || props.pendingTask?.text || (conversation.status === 'idle' ? '会话记录' : '未命名会话')}</strong>
         <span data-conn-status={conversation.status}>{{
-          idle: '待选择', live: '已连接', replay: '正在加载', 'paging-walk': '加载历史',
+          idle: '待选择', live: '已连接', replay: props.pendingTask ? '任务已提交' : '正在加载', 'paging-walk': '加载历史',
           reconnecting: '重新连接中', reset: '正在恢复', closed: '连接已关闭', error: '连接异常',
         }[conversation.status]}</span>
         {conversation.error !== undefined && (
-          <span data-conn-error role='alert'>
-            {conversation.error.code}: {conversation.error.message}
-          </span>
+          <details data-conn-error>
+            <summary>{conversation.error.code === 'cursorExpired' ? '历史记录已更新' : '连接详情'}</summary>
+            {conversation.error.code} · {conversation.error.message}
+          </details>
         )}
         {conversation.error?.code === 'connectionLost' && props.onRetry !== undefined && (
-          <button type='button' data-conn-retry onClick={props.onRetry}>Retry</button>
+          <button type='button' data-conn-retry onClick={props.onRetry}>重试</button>
         )}
         {/* F6-PAGE 格 4：cursorExpired 显性（换基线重载入口——经 controller.retry()
             重开当前会话，全量首试→分页行进自新 cursor 起，禁静默丢内容）。 */}
         {conversation.error?.code === 'cursorExpired' && props.onRetry !== undefined && (
-          <button type='button' data-conn-retry data-conn-retry-kind='cursorExpired' onClick={props.onRetry}>Reload</button>
+          <button type='button' data-conn-retry data-conn-retry-kind='cursorExpired' onClick={props.onRetry}>重新加载</button>
         )}
         {/* W-FC-2 修形 2（格 4/5，收窄形）：follow 流内引擎错形 source 分面——
             同码异义（流内 resourceLimit ∥ replay 429 分页行进）显性区分
@@ -473,22 +496,22 @@ export function ConversationView(props: ConversationViewProps) {
           && conversation.error.code !== 'connectionLost'
           && conversation.error.code !== 'cursorExpired' && (
           <div className='web-code-stream-error' data-stream-error={conversation.error.code} role='alert'>
-            Live stream error ({conversation.error.code}): {conversation.error.message}
+            实时消息中断
             {props.onRetry !== undefined && (
-              <button type='button' data-conn-retry-kind='follow-stream' onClick={props.onRetry}>Reload</button>
+              <button type='button' data-conn-retry-kind='follow-stream' onClick={props.onRetry}>重新加载</button>
             )}
           </div>
         )}
         {/* F6-PAGE 格 1：超帽分页行进进度面（行进中可见，行进完 follow 接管即隐）。 */}
         {conversation.status === 'paging-walk' && (
           <div className='web-code-paging-progress' data-paging-progress role='status'>
-            Loading earlier history…
+            正在加载更早的消息…
             {conversation.paging !== undefined && <span data-paging-loaded={conversation.paging.loaded} />}
           </div>
         )}
         {props.anchorMissed === true && (
           <div className='web-code-anchor-missed' data-anchor-missed role='status'>
-            Saved reading position is no longer available — the session is shown from a usable position.
+            上次阅读位置已失效，已恢复到可用位置。
           </div>
         )}
         {/* W-SHARE-1 T3：header share 入口（自足零 handler 形——组件自持
@@ -502,10 +525,18 @@ export function ConversationView(props: ConversationViewProps) {
         onScroll={event => {
           const element = event.currentTarget
           pinnedToTail.current = element.scrollHeight - element.scrollTop - element.clientHeight < 40
+          setAwayFromTail(!pinnedToTail.current)
           setScrollTop(element.scrollTop)
         }}
       >
-        {total === 0 && (conversation.loading === true
+        {total === 0 && props.pendingTask && (
+          <div className="web-code-message" data-role="user" data-pending-task>
+            <div className="web-code-message-meta"><strong>你</strong></div>
+            <div className="web-code-message-body">{props.pendingTask.text}</div>
+            {props.pendingTask.attachments?.map((file, index) => <div key={index}>{file.name}</div>)}
+          </div>
+        )}
+        {total === 0 && !props.pendingTask && (conversation.loading === true
           ? <LoadingState />
           : <EmptyState status={conversation.status} startPanel={props.startPanel} />)}
         {total > 0 && virtualized && (
@@ -552,6 +583,15 @@ export function ConversationView(props: ConversationViewProps) {
           </div>
         )}
       </div>
+      {awayFromTail && total > 0 && (
+        <button className="jump-latest" type="button" onClick={() => {
+          const element = scrollRef.current
+          if (!element) return
+          pinnedToTail.current = true
+          element.scrollTop = element.scrollHeight
+          setAwayFromTail(false)
+        }}>↓ 回到最新</button>
+      )}
     </div>
   )
 }

@@ -70,7 +70,7 @@ export function requireCandidateTgz(): string {
 }
 
 function tempRoot(): string {
-  return mkdtempSync(join(tmpdir(), 'atlasweb-e2e-'))
+  return mkdtempSafe('atlasweb-e2e-')
 }
 
 /** 测试侧临时根（会话 fixture 目录等）。 */

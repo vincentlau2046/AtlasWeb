@@ -75,6 +75,7 @@ function makeApprovalShim(): ApprovalShim {
   const cliPath = join(dir, 'atlas')
   writeFileSync(cliPath, [
     '#!/bin/sh',
+    'if [ "$1" = --version ]; then echo 0.1.146; exit 0; fi',
     `HOME='${homeDir}'`,
     'export HOME',
     `prev=''`,
@@ -236,7 +237,7 @@ async function runApprovalLeg(page: Page, host: ExecutionHostHandle, shim: Appro
 
   // pending 时专判可见名称（RED 单变量面；新 hook 仅 GREEN 辅验——文本断言
   // 先行，0.1.18 冻结件红于此 = 名称缺席，非 selector 缺席）。
-  await expect(card, '卡显示工具名（待审批 WebSearch（turn …））').toContainText(`待审批 ${TOOL_NAME}（turn `)
+  await expect(card, '卡显示搜索请求').toContainText('Atlas 请求搜索网页')
   await expect(card.locator('[data-exec-approval-tool]'), 'GREEN 辅验：tool 独立标记在场').toHaveAttribute('data-exec-approval-tool', TOOL_NAME)
 
   // 决策（真 UI 按钮）→ 收口。
@@ -250,7 +251,7 @@ async function runApprovalLeg(page: Page, host: ExecutionHostHandle, shim: Appro
   expect(settled.length, '恰一结算：settled 事件恰一').toBe(1)
   expect(settled[0]!.payload.decision, `settled decision = ${decision}`).toBe(decision)
   expect(settled[0]!.turnId, '①组内：settled bind.turnId ≡ 卡归属 turn').toBe(cardTurn)
-  await expect(page.locator(`[data-exec-settled="${approvalId}"]`), 'UI settled 面 decision 可见').toContainText(decision)
+  await expect(page.locator(`[data-exec-settled="${approvalId}"]`), 'UI 显示审批决定').toContainText(decision === 'approved' ? '已允许执行' : '已拒绝')
 
   // 恰一结算：同 turn 唯一终态且值 = turn.completed（failed/cancelled 不满足）。
   const terminals = events.filter(e => TERMINALS.has(e.type) && e.turnId === cardTurn)

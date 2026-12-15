@@ -14,7 +14,9 @@ export function WorkspaceListPanel({ workspaces, selectedId, onSelect, onNew }: 
   if (workspaces.length === 0) return null
   return (
     <div className='web-code-workspaces' data-workspace-list>
-      <div className='web-code-workspaces-title'>工作区</div>
+      <div className='web-code-workspaces-title'><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+        <path d="M3 7V5a1 1 0 0 1 1-1h6l3 3h7a1 1 0 0 1 1 1v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+      </svg>工作区</div>
       {workspaces.map(({ workspaceId }) => (
         <button
           key={workspaceId}
@@ -25,7 +27,7 @@ export function WorkspaceListPanel({ workspaces, selectedId, onSelect, onNew }: 
           {...(selectedId === workspaceId ? { 'data-workspace-selected': workspaceId } : {})}
           onClick={() => onSelect(workspaceId)}
         >
-          {workspaceId}
+          {workspaceId === 'main' ? '主工作区' : workspaceId}
         </button>
       ))}
       {onNew && <button type="button" className="web-code-new-task" data-new-task onClick={onNew}>
