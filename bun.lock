@@ -5,7 +5,7 @@
     "": {
       "name": "atlasweb",
       "dependencies": {
-        "@atlaswork/atlascode": "0.1.146",
+        "@atlaswork/atlascode": "0.1.147",
       },
       "devDependencies": {
         "@playwright/test": "1.61.1",
@@ -17,12 +17,13 @@
     },
     "apps/atlasweb": {
       "name": "@atlasweb/app",
-      "version": "0.1.29",
+      "version": "0.1.31",
       "dependencies": {
         "@atlasweb/web-brand": "*",
         "@atlasweb/web-code": "*",
         "@atlasweb/web-connection": "*",
         "@atlasweb/web-layout": "*",
+        "@atlasweb/web-mode": "*",
         "@atlasweb/web-renderer": "*",
         "@atlasweb/web-shell": "*",
         "@atlasweb/web-slots": "*",
@@ -80,7 +81,7 @@
       "name": "@atlasweb/web-host",
       "version": "0.0.0",
       "dependencies": {
-        "@atlaswork/atlascode": "0.1.146",
+        "@atlaswork/atlascode": "0.1.147",
       },
     },
     "packages/web-layout": {
@@ -205,7 +206,7 @@
 
     "@atlasweb/web-theme": ["@atlasweb/web-theme@workspace:packages/web-theme"],
 
-    "@atlaswork/atlascode": ["@atlaswork/atlascode@0.1.146", "", { "dependencies": { "@alcalzone/ansi-tokenize": "^0.3.0", "@commander-js/extra-typings": "15", "@modelcontextprotocol/sdk": "^1.30.0", "@opentelemetry/api": "^1.9.1", "@vscode/ripgrep": "1.18.0", "ajv": "^8.20.0", "asciichart": "^1.5.25", "auto-bind": "^5.0.1", "axios": "^1.20.0", "bidi-js": "^1.0.3", "chalk": "^6.0.0", "chokidar": "^5.0.0", "cli-boxes": "^4.0.1", "cli-highlight": "^2.1.11", "code-excerpt": "^4.0.0", "diff": "9.0.0", "emoji-regex": "^10.6.0", "env-paths": "^4.0.0", "execa": "^10.0.1", "fflate": "^0.8.3", "figures": "^6.1.0", "fuse.js": "^7.5.0", "highlight.js": "^10.7.3", "https-proxy-agent": "^9.1.0", "ignore": "^7.0.8", "indent-string": "^5.0.0", "ink": "^7.1.1", "jsonc-parser": "^3.3.1", "lodash-es": "^4.18.1", "lru-cache": "^11.5.2", "marked": "^18.0.11", "openai": "^7.9.0", "p-map": "^7.0.7", "picomatch": "^4.0.7", "proper-lockfile": "^4.1.2", "qrcode": "^1.5.4", "react": "^19.2.8", "react-reconciler": "^0.33.0", "semver": "^7.6.0", "shell-quote": "1.10.0", "strip-ansi": "^7.2.0", "supports-hyperlinks": "^4.5.0", "tree-kill": "^1.2.2", "turndown": "^7.2.4", "undici": "^7.30.1", "usehooks-ts": "^3.1.1", "vscode-jsonrpc": "^9.0.2", "wrap-ansi": "^10.0.1", "ws": "^8.21.3", "xss": "^1.0.15", "yaml": "^2.9.0", "zod": "^4.5.4" }, "optionalDependencies": { "audio-capture-napi": "^0.0.1", "image-processor-napi": "^0.0.1", "modifiers-napi": "^0.0.1", "plist": "^5.0.0", "sharp": "^0.35.5", "url-handler-napi": "^0.0.1" }, "bin": { "atlas": "dist/cli.js", "atlascode": "dist/cli.js" } }, "sha512-LR7LGzLh8HE/dWrnm2ouV44ESehTKwty3zA46y1+vd7eDO5tBIcJlwPv1shKoaY/OpfakxCgWdjW4JNjf7C5Xw=="],
+    "@atlaswork/atlascode": ["@atlaswork/atlascode@0.1.147", "", { "dependencies": { "@alcalzone/ansi-tokenize": "^0.3.0", "@commander-js/extra-typings": "15", "@modelcontextprotocol/sdk": "^1.30.0", "@opentelemetry/api": "^1.9.1", "@vscode/ripgrep": "1.18.0", "ajv": "^8.20.0", "asciichart": "^1.5.25", "auto-bind": "^5.0.1", "axios": "^1.20.0", "bidi-js": "^1.0.3", "chalk": "^6.0.0", "chokidar": "^5.0.0", "cli-boxes": "^4.0.1", "cli-highlight": "^2.1.11", "code-excerpt": "^4.0.0", "diff": "9.0.0", "emoji-regex": "^10.6.0", "env-paths": "^4.0.0", "execa": "^10.0.1", "fflate": "^0.8.3", "figures": "^6.1.0", "fuse.js": "^7.5.0", "highlight.js": "^10.7.3", "https-proxy-agent": "^9.1.0", "ignore": "^7.0.8", "indent-string": "^5.0.0", "ink": "^7.1.1", "jsonc-parser": "^3.3.1", "lodash-es": "^4.18.1", "lru-cache": "^11.5.2", "marked": "^18.0.11", "openai": "^7.9.0", "p-map": "^7.0.7", "picomatch": "^4.0.7", "proper-lockfile": "^4.1.2", "qrcode": "^1.5.4", "react": "^19.2.8", "react-reconciler": "^0.33.0", "semver": "^7.6.0", "shell-quote": "1.10.0", "strip-ansi": "^7.2.0", "supports-hyperlinks": "^4.5.0", "tree-kill": "^1.2.2", "turndown": "^7.2.4", "undici": "^7.30.1", "usehooks-ts": "^3.1.1", "vscode-jsonrpc": "^9.0.2", "wrap-ansi": "^10.0.1", "ws": "^8.21.3", "xss": "^1.0.15", "yaml": "^2.9.0", "zod": "^4.5.4" }, "optionalDependencies": { "audio-capture-napi": "^0.0.1", "image-processor-napi": "^0.0.1", "modifiers-napi": "^0.0.1", "plist": "^5.0.0", "sharp": "^0.35.5", "url-handler-napi": "^0.0.1" }, "bin": { "atlas": "dist/cli.js", "atlascode": "dist/cli.js" } }, "sha512-+DN2C81wpHYkOuN89/bQ8vXb6gTtvhn0+xOOFlPDHmYsjcNStVUirQIyNTC9L6HnfvtIUjVEfrM9BUSLPT+qJA=="],
 
     "@babel/code-frame": ["@babel/code-frame@7.29.7", "https://registry.npmmirror.com/@babel/code-frame/-/code-frame-7.29.7.tgz", { "dependencies": { "@babel/helper-validator-identifier": "^7.29.7", "js-tokens": "^4.0.0", "picocolors": "^1.1.1" } }, "sha512-Aup7aUOfpbAUg2ROOJN6Iw5f9DMBlzu0mIkm/malLQFN/YQgO48wCj0Kxa3sEHJvPVFg7siR+qRInwXd2qhQKw=="],
 
@@ -1274,8 +1275,6 @@
     "zwitch": ["zwitch@2.0.4", "https://registry.npmmirror.com/zwitch/-/zwitch-2.0.4.tgz", {}, "sha512-bXE4cR/kVZhKZX/RjPEflHaKVhUVl85noU3v6b8apfQEc1x4A+zBxjZ4lN8LqGd6WZ3dl98pY4o717VFmoPp+A=="],
 
     "@atlaswork/atlascode/ink": ["ink@7.1.1", "https://registry.npmmirror.com/ink/-/ink-7.1.1.tgz", { "dependencies": { "@alcalzone/ansi-tokenize": "^0.3.0", "ansi-escapes": "^7.3.0", "ansi-styles": "^6.2.3", "auto-bind": "^5.0.1", "chalk": "^5.6.2", "cli-boxes": "^4.0.1", "cli-cursor": "^4.0.0", "cli-truncate": "^6.0.0", "code-excerpt": "^4.0.0", "es-toolkit": "^1.45.1", "indent-string": "^5.0.0", "is-in-ci": "^2.0.0", "patch-console": "^2.0.0", "react-reconciler": "^0.33.0", "scheduler": "^0.27.0", "signal-exit": "^3.0.7", "slice-ansi": "^9.0.0", "stack-utils": "^2.0.6", "string-width": "^8.2.0", "terminal-size": "^4.0.1", "type-fest": "^5.5.0", "widest-line": "^6.0.0", "wrap-ansi": "^10.0.0", "ws": "^8.20.0", "yoga-layout": "~3.2.1" }, "peerDependencies": { "@types/react": ">=19.2.0", "react": ">=19.2.0", "react-devtools-core": ">=6.1.2" }, "optionalPeers": ["@types/react", "react-devtools-core"] }, "sha512-Y43xxa1ZSPvpmfLHcN5o+OdP8Rf8ykkNJEuKYOUNZKT8wXVNLFTtEm1nSDMQkfBH+YANF4Xuu0hhZ4ejqAtN2w=="],
-
-    "@atlaswork/atlascode/marked": ["marked@18.2.0", "https://registry.npmmirror.com/marked/-/marked-18.2.0.tgz", { "bin": "bin/marked.js" }, "sha512-KaeL+tAbtvI930q7HE2PN5lYXYdT8EiSmxHlN6F3rsfb57wd5mp5W5TLazpdj4inTQBJdgjYwbs40W/0VUGU+Q=="],
 
     "@atlaswork/atlascode/react": ["react@19.3.1", "https://registry.npmmirror.com/react/-/react-19.3.1.tgz", {}, "sha512-QNhWdt7nrgVWWQG58QuGsAR3jv3Hbe4mb4vz7w2csnHavciZJgda1CPNaldF6eVxv90ud3jUXpKlHL69gO38yw=="],
 

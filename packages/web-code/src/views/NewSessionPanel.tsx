@@ -12,7 +12,7 @@ export interface NewSessionPanelProps {
   /** W-DLV-1 T1 派生源（在场 → 复选「从「<title>」派生」；null = 零复选，
    *  现状形零回归）。源 = exec ready ∧ 已 attach 会话 ∧ 列表行 title。 */
   derive?: { sessionId: string; title: string } | null
-  onCreate(workspaceId: string, text: string, forkFromSessionId?: string, attachments?: string[]): void | Promise<void>
+  onCreate(workspaceId: string, text: string, forkFromSessionId?: string, attachments?: string[], model?: string): void | Promise<void>
 }
 
 /** 工作区解析（单 auto / 多需选择 / 空或选择不在列表内不杜撰 → null）。 */
@@ -41,6 +41,17 @@ export function NewSessionPanel({ transport, draft, upload, workspaces, selected
     }).catch(() => { if (active) setHealth('无法连接服务，请检查连接后重新检测。') })
     return () => { active = false }
   }, [transport, attempt])
+  const [models, setModels] = useState<string[]>([])
+  const [model, setModel] = useState('')
+  useEffect(() => {
+    if (!transport) return
+    let active = true
+    void transport.post('/execution/models', {}).then(({ status, body }) => {
+      const values = (body as { models?: unknown } | null)?.models
+      if (active && status === 200 && Array.isArray(values)) setModels(values.filter((value): value is string => typeof value === 'string'))
+    }).catch(() => {})
+    return () => { active = false }
+  }, [transport, attempt])
   const [deriveOn, setDeriveOn] = useState(false)
   const [pending, setPending] = useState(false)
   const workspaceId = resolveCreateWorkspace(workspaces, selectedWorkspaceId)
@@ -59,6 +70,8 @@ export function NewSessionPanel({ transport, draft, upload, workspaces, selected
         <div className='webcode-new-session-error' data-new-session-error role='alert'>
           {createError.code === 'cancelled' ? '任务已取消。' : createError.message.endsWith('atlasAuthRequired')
             ? '认证失败。请在终端运行 atlas，重新登录或更新模型服务的 API 密钥后再次发送。'
+            : createError.message.endsWith('invalidModel')
+            ? '所选模型已不可用，请重新检测后选择，或使用 AtlasCode 默认模型。'
             : createError.message.endsWith('atlasModelRequired')
             ? '模型尚未配置。请在终端运行 atlas 完成模型设置，确认可以对话后再次发送。'
             : createError.httpStatus === 502
@@ -85,16 +98,24 @@ export function NewSessionPanel({ transport, draft, upload, workspaces, selected
           <span>从「{derive.title}」派生</span>
         </label>
       )}
+      {(models.length > 0 || model) && <label className='webcode-new-session-derive'>
+        <span>首轮模型</span>
+        <select value={model} disabled={pending} onChange={event => setModel(event.currentTarget.value)}>
+          <option value=''>跟随 AtlasCode 默认</option>
+          {model && !models.includes(model) && <option value={model} disabled>{model}（已不可用）</option>}
+          {models.map(id => <option key={id} value={id}>{id}</option>)}
+        </select>
+      </label>}
       <ComposerInput
         first
-        disabled={workspaceId === null || !!health}
+        disabled={workspaceId === null || !!health || Boolean(model && !models.includes(model))}
         draft={draft}
         upload={upload}
         onSubmit={async (text, attachments) => {
           if (workspaceId === null) return
           setPending(true)
           try {
-            await onCreate(workspaceId, text, deriveOn ? derive?.sessionId : undefined, attachments)
+            await onCreate(workspaceId, text, deriveOn ? derive?.sessionId : undefined, attachments, model || undefined)
           } finally {
             setPending(false)
           }

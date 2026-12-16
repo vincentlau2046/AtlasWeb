@@ -78,7 +78,7 @@ import { refreshPersonalConfig } from '../personalMode'
 import { checkCli, startupIssue } from './cliHealth'
 
 export interface ExecutionUpstream {
-  startSession?(workspaceId: string, text: string): Promise<{ sessionId: string }>
+  startSession?(workspaceId: string, text: string, model?: string): Promise<{ sessionId: string }>
   checkCli?: () => ReturnType<typeof checkCli>
   /** 合同 §2 六命令一一对应（capability.probe 由 routes 域承载，不经 kernel）。 */
   handleCommand(command: WebExecutionCommand): Promise<ExecutionResult>
@@ -90,7 +90,7 @@ export interface ExecutionUpstream {
    *  W-DLV-1 T1：forkFromSessionId 在场 = 派生（spawn `--resume <id>
    *  --fork-session`——引擎语义 restore.ts:131-170：保留新启动 session id，
    *  父转录入上下文，父转录零改写；host 零 transcript 写红线不变）。 */
-  createSession(input: { workspaceId: string; text: string; forkFromSessionId?: string }): Promise<{ sessionId: string }>
+  createSession(input: { workspaceId: string; text: string; forkFromSessionId?: string; model?: string }): Promise<{ sessionId: string }>
   /** W-DLV-1 T3 收尸 rider：活引擎全量组杀（宿主优雅退出钩子消费面——
    *  launchCli shutdown 首步）。C 先验实勘引擎零自收口契约（判定单既记）。 */
   reapAll(): Promise<void>
@@ -98,7 +98,7 @@ export interface ExecutionUpstream {
 
 /** 格 5：会话创建器 seam（缺省 = createSpawnCliSessionCreator 真体；单测注入）。
  *  W-DLV-1 T1：forkFromSessionId 透传（派生面）。 */
-export type SessionCreator = (input: { workspaceId: string; text: string; forkFromSessionId?: string }) => Promise<string>
+export type SessionCreator = (input: { workspaceId: string; text: string; forkFromSessionId?: string; model?: string }) => Promise<string>
 
 export interface ExecutionUpstreamOptions {
   deliveryStorage?: string
@@ -131,6 +131,7 @@ const mountedAuthorizers = new WeakSet<object>()
  * createExecutionComposition 注入。
  */
 export function createSpawnCliTurnRunner(options: {
+  modelForSession?: (id: string) => string | undefined
   takeNewSession?: (id: string) => boolean
   workspaceDir: (workspaceId: string) => string | undefined
   spawn?: SpawnSeam
@@ -151,6 +152,7 @@ export function createSpawnCliTurnRunner(options: {
     if (dir === undefined) {
       throw new Error(`workspace "${deps.bind.workspaceId}" not granted (runTurn cwd unresolvable)`)
     }
+    const model = options.modelForSession?.(deps.bind.sessionId)
     const child = doSpawn(
       spawnTarget.command,
       // W1-a（0.1.129 呈批书 §2，批复 @af5684e9）：追加 --approval-channel=
@@ -164,6 +166,7 @@ export function createSpawnCliTurnRunner(options: {
         deps.text,
         options.takeNewSession?.(deps.bind.sessionId) ? '--session-id' : '--resume',
         deps.bind.sessionId,
+        ...(model ? ['--model', model] : []),
         '--output-format',
         'stream-json',
         '--verbose',
@@ -419,6 +422,7 @@ export function createSpawnCliSessionCreator(options: {
       [
         ...spawnTarget.argsPrefix,
         '-p', input.text,
+        ...(input.model ? ['--model', input.model] : []),
         ...(input.forkFromSessionId !== undefined ? ['--resume', input.forkFromSessionId, '--fork-session'] : []),
         '--output-format', 'stream-json', '--verbose', '--approval-channel', 'stream-json',
       ],
@@ -516,9 +520,11 @@ export function createExecutionUpstream(options: ExecutionUpstreamOptions): Exec
   // W-DLV-1 T3 收尸 rider：组合根显式注入（launchCli 持宿主退出钩子）或内部
   // 自建（abort 面单飞也组杀——runTurn/creator 共享同实例，注册表单一真源）。
   const reapRider = options.reapRider ?? createReapRider()
-  const newSessions = new Set<string>()
+  const newSessions = new Map<string, string | undefined>()
+  const firstTurnModels = new Map<string, string>()
   const makeRunner = (first: boolean) => createSpawnCliTurnRunner({
     takeNewSession: () => first,
+    ...(first ? { modelForSession: id => firstTurnModels.get(id) } : {}),
     workspaceDir: options.workspaceDir,
     ...(options.spawn !== undefined ? { spawn: options.spawn } : {}),
     ...(options.cliPath !== undefined ? { cliPath: options.cliPath } : {}),
@@ -541,17 +547,23 @@ export function createExecutionUpstream(options: ExecutionUpstreamOptions): Exec
   const resumeTurn = prepare(false)
   const composition: ExecutionComposition = createExecutionComposition({
     // Consume the first-turn marker before asynchronous file capture and submit cleanup.
-    runTurn: deps => newSessions.delete(deps.bind.sessionId) ? firstTurn(deps) : resumeTurn(deps),
+    async runTurn(deps) {
+      const id = deps.bind.sessionId
+      const model = newSessions.get(id)
+      if (!newSessions.delete(id)) return resumeTurn(deps)
+      if (model) firstTurnModels.set(id, model)
+      try { return await firstTurn(deps) } finally { firstTurnModels.delete(id) }
+    },
     actorId: options.actorId,
     ...(options.now !== undefined ? { now: options.now } : {}),
   })
   return {
-    startSession: async (workspaceId, text) => {
+    startSession: async (workspaceId, text, model) => {
       const dir = options.workspaceDir(workspaceId)
       if (!dir) throw new Error('workspaceNotGranted')
       refreshPersonalConfig(dir)
       const sessionId = randomUUID()
-      newSessions.add(sessionId)
+      newSessions.set(sessionId, model)
       try {
         const result = await composition.kernel.handleCommand({ v: 0, ts: Date.now(), id: randomUUID(), type: 'turn.submit', bind: { workspaceId, sessionId }, payload: { text, submitId: randomUUID() } })
         if (!('type' in result)) throw new Error(result.message)

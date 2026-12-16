@@ -113,7 +113,7 @@ describe('createSpawnCliTurnRunner · e429130 真体形（spawn seam 注入）',
     return { seam, child }
   }
 
-  test('异步采集差异后首轮仍使用宿主分配的会话 ID', async () => {
+  test('异步采集差异后首轮仍使用宿主分配的会话 ID 和指定模型', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'atlasweb-first-'))
     try {
       let argv: readonly string[] = []
@@ -133,10 +133,11 @@ describe('createSpawnCliTurnRunner · e429130 真体形（spawn seam 注入）',
           if (event.type === 'turn.failed') reject(new Error('turn failed'))
         })
       })
-      const { sessionId } = await upstream.startSession!('ws1', 'hello')
+      const { sessionId } = await upstream.startSession!('ws1', 'hello', 'provider/model')
       await done
       expect(argv).toContain('--session-id')
       expect(argv[argv.indexOf('--session-id') + 1]).toBe(sessionId)
+      expect(argv[argv.indexOf('--model') + 1]).toBe('provider/model')
     } finally { rmSync(dir, { recursive: true, force: true }) }
   })
 

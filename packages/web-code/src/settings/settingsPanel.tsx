@@ -1,16 +1,3 @@
-// B3（工单 §R-B3-3，F9 无空壳开关）——设置面板：只渲染注入设置面（现产品
-// 唯一受支持设置族 = 主题）；host 缺席 → 零渲染 fail-closed。host 以结构接口
-// 注入（web-brand ThemeSettingsStore 满足此形），web-code 保持零跨包依赖。
-//
-// W-UI-1 T1（工单 docs/2026-12-03-wui1-visual-system-ticket.md §4 T1，v1.1
-// 重锚形）——W-FC-5 分账缺陷修复（读面断）：ThemeSettingsLike.getSnapshot
-// 由直出形改**包裹形** { value }（≅ dsh ThemeSettingsHost / web-brand
-// ThemeSettingsStore 真线形——B3 头注「store 结构面满足此形」的实现形）；
-// main.tsx 的 as-unknown-as cast 随之摘除（结构满足由 tsc 执法）。面板改
-// useSyncExternalStore 订阅——点按后选中态活更新（B3 原形 getSnapshot 每
-// 渲染读一次、set 后不重渲染 = 选中态停滞）。空档（value undefined =
-// storage 空且零写）display 默认值 fail-closed：'system' + 16/13/13（对表
-// web-brand host.ts defaultSection；web-code 零跨包依赖，字面锚注记）。
 import { useState, useSyncExternalStore } from 'react'
 
 /** 主题设置节（web-theme ThemeSettings 字面同构——preference 值域 fail-closed
@@ -46,13 +33,29 @@ const DISPLAY_DEFAULTS: ThemeSettingsSection = {
 export interface SettingsPanelProps {
   themeHost: ThemeSettingsLike | null
   defaultOpen?: boolean
+  transport?: Pick<import("../execution/executionController").ExecutionTransport, "post">
 }
 
 const PREFERENCES = ['light', 'dark', 'system'] as const
 const fieldLabels = { fontSize: '正文字号', codeFontSize: '代码字号', terminalFontSize: '终端字号' }
 const SIZE_FIELDS = ['fontSize', 'codeFontSize', 'terminalFontSize'] as const
 
-export function SettingsPanel({ themeHost, defaultOpen = false }: SettingsPanelProps) {
+export function SettingsPanel({ themeHost, defaultOpen = false, transport }: SettingsPanelProps) {
+  const [category, setCategory] = useState<'appearance' | 'engine'>('appearance')
+  const [diagnosis, setDiagnosis] = useState('')
+  async function checkEngine() {
+    if (!transport) return
+    setDiagnosis('正在检测…')
+    try {
+      const {status, body} = await transport.post('/execution/cli-health', {})
+      const {state, version} = (body ?? {}) as {state?: string; version?: string}
+      setDiagnosis(status !== 200 ? '无法连接执行服务' : state === 'ready' ? 'AtlasCode ' + version + ' 可启动' :
+        state === 'missing' ? '未找到 AtlasCode，请安装后重试' :
+        state === 'old' ? 'AtlasCode ' + version + ' 需要升级' : '无法识别 AtlasCode 版本')
+    } catch {
+      setDiagnosis('无法连接执行服务')
+    }
+  }
   const [open, setOpen] = useState(defaultOpen)
   // 活订阅：store value 引用稳定（wrapper 内层），写后 notify → 重渲染。
   // getServerSnapshot 同形（SSR 初渲染 = 当前值；renderToString 腿兼容）。
@@ -74,6 +77,14 @@ export function SettingsPanel({ themeHost, defaultOpen = false }: SettingsPanelP
     <div className='web-code-settings' data-settings-root>
       <button type='button' data-settings-toggle onClick={() => setOpen(false)}>设置</button>
       <div className='web-code-settings-panel' data-settings-panel data-settings-preference={section.preference}>
+        {transport && <nav aria-label='设置分类'>
+          <button type='button' aria-pressed={category === 'appearance'} onClick={() => setCategory('appearance')}>外观</button>
+          <button type='button' aria-pressed={category === 'engine'} onClick={() => setCategory('engine')}>引擎诊断</button>
+        </nav>}
+        {category === 'engine' && transport ? <section aria-label='引擎诊断'>
+          <button type='button' disabled={diagnosis === '正在检测…'} onClick={() => void checkEngine()}>检测 AtlasCode</button>
+          <p role='status'>{diagnosis || '检测本机 CLI 版本与启动情况。模型连接可通过发送任务验证。'}</p>
+        </section> : <>
         <div className='web-code-settings-row' data-settings-field="preference">
           <span>主题</span>
           {PREFERENCES.map(preference => (
@@ -104,6 +115,7 @@ export function SettingsPanel({ themeHost, defaultOpen = false }: SettingsPanelP
             />
           </div>
         ))}
+        </>}
       </div>
     </div>
   )

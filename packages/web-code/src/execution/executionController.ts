@@ -269,11 +269,12 @@ export class ExecutionController {
    * 面——config.execution 缺则控制器不构造，见 index.tsx）。transport.post
    * 网络拒 → commandRejected 明示 + throw（终审 Important 2：不静默）。
    */
-  async createSession(input: { live?: boolean; workspaceId: string; text: string; forkFromSessionId?: string; attachments?: string[]; references?: string[] }): Promise<{ sessionId: string; live?: boolean }> {
+  async createSession(input: { live?: boolean; workspaceId: string; text: string; forkFromSessionId?: string; attachments?: string[]; references?: string[]; model?: string }): Promise<{ sessionId: string; live?: boolean }> {
     let res: { status: number; body: unknown }
     try {
       // W-DLV-1 T1：forkFromSessionId 透传（派生面；undefined 键不落 wire）。
       res = await this.transport.post('/execution/sessions', {
+        ...(input.model ? { model: input.model } : {}),
         ...(input.live ? { live: true } : {}),
         workspaceId: input.workspaceId,
         text: input.text,

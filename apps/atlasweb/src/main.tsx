@@ -1,3 +1,4 @@
+import { resolveMode } from '@atlasweb/web-mode'
 // T6-A Task 9: AtlasWeb shell boot 装配。顺序（cordis 依赖序）：
 // ① web-renderer client plugin（建 SlotRegistry + install renderer + 提供
 //    uiRenderer.mount）；② theme runtime（brand durable transport = Task 8
@@ -41,6 +42,7 @@ function takeLaunchToken(): string | undefined {
 }
 
 async function boot(): Promise<() => void> {
+  const mode = resolveMode()
   const ctx = new Context()
 
   await ctx.plugin({ apply: applyUiRenderer, inject: [] })
@@ -110,7 +112,8 @@ async function boot(): Promise<() => void> {
       // W-FC-5 缺陷（包裹形 vs 直出形断裂，main.tsx:110 as-unknown-as cast
       // 掩盖）已 @W-UI-1 T1 契约对齐修复：ThemeSettingsLike.getSnapshot 改
       // 包裹形 ≅ store 真线形——结构满足由 tsc 执法，cast 摘除。
-      settings: { themeHost: themeStore },
+      modeId: mode.id,
+      settings: { themeHost: themeStore, mode: { current: { id: mode.id, label: 'Code' } } },
       ...(execution !== undefined ? { execution } : {}),
     })
   } catch (error) {

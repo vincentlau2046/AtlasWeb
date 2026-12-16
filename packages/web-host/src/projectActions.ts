@@ -28,7 +28,7 @@ export async function projectAction(root: string, input: unknown) {
     if (picking) throw new Error('Already picking')
     picking = true
     try {
-      const selected = await pickFolder()
+      const selected = await pickFolder(root)
       if (selected) return { url: await switchProject(directory(selected)) }
     } finally { picking = false }
   } else if (action === 'switch' || action === 'remove') {

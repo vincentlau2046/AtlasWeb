@@ -28,13 +28,13 @@ export function desktop(platform = process.platform, env = process.env, exists =
     obsidian: ['/usr/bin/obsidian', '/snap/bin/obsidian'].find(exists),
   }
 }
-export async function pickFolder() {
+export async function pickFolder(initialFolder?: string) {
   const cmd = desktop().picker
   if (!cmd) throw new Error('No picker')
   const args = process.platform === 'darwin' ? ['-e', 'POSIX path of (choose folder with prompt "选择 AtlasWeb 工作区")']
     : process.platform === 'win32' ? ['-NoProfile', '-STA', '-Command',
       '[Console]::OutputEncoding=[Text.Encoding]::UTF8; Add-Type -AssemblyName System.Windows.Forms; $f=New-Object System.Windows.Forms.FolderBrowserDialog; if($f.ShowDialog() -eq "OK"){$f.SelectedPath}']
-    : cmd.endsWith('zenity') ? ['--file-selection', '--directory', '--title=选择 AtlasWeb 工作区'] : ['--getexistingdirectory']
+    : cmd.endsWith('zenity') ? ['--file-selection', '--directory', '--title=选择 AtlasWeb 工作区', ...(initialFolder ? ['--filename', initialFolder.replace(/\/$/, '') + '/'] : [])] : ['--getexistingdirectory']
   try {
     const {stdout} = await run(cmd, args, {timeout: 120000})
     return stdout.replace(/\r?\n$/, '')

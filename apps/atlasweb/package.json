@@ -1,7 +1,7 @@
 {
   "name": "@atlasweb/app",
   "private": true,
-  "version": "0.1.30",
+  "version": "0.1.31",
   "type": "module",
   "scripts": {
     "build": "vite build"
@@ -11,6 +11,7 @@
     "@atlasweb/web-code": "*",
     "@atlasweb/web-connection": "*",
     "@atlasweb/web-layout": "*",
+    "@atlasweb/web-mode": "*",
     "@atlasweb/web-renderer": "*",
     "@atlasweb/web-slots": "*",
     "@atlasweb/web-shell": "*",

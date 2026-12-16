@@ -14,7 +14,7 @@ import {
   type InstalledApp,
 } from '../fixtures/installedApp'
 
-const VERSION = '0.1.30'
+const VERSION = '0.1.31'
 const OUT = join(import.meta.dir, '..', 'golden', VERSION)
 const VIEWPORT = { width: 1280, height: 800 }
 const MOBILE = { width: 375, height: 720 }

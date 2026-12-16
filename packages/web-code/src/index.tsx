@@ -1,3 +1,4 @@
+import { ModeSlot, modeDraftKey, type ModeSlotProps } from './views/ModeSlot.tsx'
 import { FilePreviewDialog } from './views/WorkspaceFiles'
 import { LightConeMark } from './views/brandMark.tsx'
 // T6-A Task 8: web-code entry 模块面——loader entry（apply 插件形）+ 接线。
@@ -100,6 +101,7 @@ export interface WebCodeConfig {
    */
   settings?: {
     themeHost: ThemeSettingsLike | null
+    mode?: ModeSlotProps
   }
 }
 
@@ -297,10 +299,10 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
   })
 
   const firstTurns = new Map<string, TaskDraft>()
-  async function createAndOpen(workspaceId: string, text: string, forkFromSessionId?: string, attachments?: string[], submitted?: TaskDraft) {
+  async function createAndOpen(workspaceId: string, text: string, forkFromSessionId?: string, attachments?: string[], submitted?: TaskDraft, model?: string) {
     if (!execution) throw new Error('当前工作区无法执行任务')
     const selection = workspaceSelection?.getSnapshot()
-    const { sessionId, live } = await execution.createSession({ live: !forkFromSessionId, workspaceId, text, forkFromSessionId, attachments, references: submitted?.references })
+    const { sessionId, live } = await execution.createSession({ live: !forkFromSessionId, workspaceId, text, forkFromSessionId, attachments, references: submitted?.references, model })
     if (!live) await controller.refreshSessions()
     if (controller.sessionId.getSnapshot() !== null || workspaceSelection?.getSnapshot() !== selection) return
     workspaceSelection?.select(workspaceId)
@@ -345,7 +347,8 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
       <SidebarColumnView
         header={<>
           <span className='web-code-sidebar-brand'><LightConeMark />AtlasWeb</span>
-          <SettingsPanel themeHost={config.settings?.themeHost ?? null} />
+          {config.settings?.mode && <ModeSlot {...config.settings.mode} />}
+          <SettingsPanel themeHost={config.settings?.themeHost ?? null} transport={config.execution?.transport} />
         </>}
       >
         <NavigationColumnView
@@ -417,7 +420,7 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
     const title = standard.useSessionList(list => list.rows.find(row => row.id === conversation.sessionId)?.title)
     const [derive, setDerive] = useState<{ sessionId: string; title: string; workspaceId: string } | null>(null)
     const projectId = config.execution?.projectId
-    const storageKey = projectId && 'atlasweb.drafts.' + projectId
+    const storageKey = projectId && modeDraftKey(projectId, config.modeId)
     const [drafts] = useState(() => {
       const result = new Map<string, TaskDraft>()
       if (storageKey) {
@@ -606,9 +609,9 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
                   selectedWorkspaceId={wsSelected}
                   createError={exec.error?.operation === 'createSession' ? exec.error : startupError ? {code: startupError, message: startupError, httpStatus: 502} : undefined}
                   transport={config.execution.transport}
-                  onCreate={(ws, text, fork, files) => {
+                  onCreate={(ws, text, fork, files, model) => {
                     setStartupError(undefined)
-                    return createAndOpen(ws, text, fork, files, { ...draft, text }).then(() => { draft.references = [] })
+                    return createAndOpen(ws, text, fork, files, { ...draft, text }, model).then(() => { draft.references = [] })
                   }}
                 />
               : undefined}

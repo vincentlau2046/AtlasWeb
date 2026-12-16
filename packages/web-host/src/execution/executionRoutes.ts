@@ -1,3 +1,4 @@
+import { declaredModels } from './modelChoices'
 import { captureAttachments, referencePrompt, saveAttachments } from '../workspaceAttachments'
 /**
  * B 附表 §3 —— executionRoutes（POST 路由域，auth fence 之后由 httpHost
@@ -72,7 +73,7 @@ export interface ExecutionRoutes {
    * 注入钉，§5-3）→ 违 400 {code:'invalidRequest'} 且 engine 零触达。
    * v1.2/v1.3 类型钉：签名 unknown（拆包裸值透传）——键在场非 string
    * 静默降 undefined = 200 假新会话缺口，预验在此 fail-closed。 */
-  createSession(workspaceId: string, text: string, forkFromSessionId?: unknown, attachments?: unknown, live?: boolean, references?: unknown): Promise<ExecutionDispatchResult>
+  createSession(workspaceId: string, text: string, forkFromSessionId?: unknown, attachments?: unknown, live?: boolean, references?: unknown, model?: unknown): Promise<ExecutionDispatchResult>
   /** B2 队列读投影（纯投影，零执法）。 */
   terminalSnapshot: (ws: string, session: string) => WebExecutionEvent | undefined
   pendingSnapshot: (ws: string, session: string) => WebExecutionEvent[]
@@ -211,12 +212,15 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
     // 格 5（④ 新建会话）：host 侧预校验同族（E1 授权对表 + 首发 turn 必携
     // 文本），拒且 upstream 零触达；引擎失败 → 502（上游面，非客户端错形
     // 4xx）——message 透传（诊断面），code=engineSessionCreateFailed。
-    createSession: async (workspaceId, text, forkFromSessionId, attachments, live, references) => {
+    createSession: async (workspaceId, text, forkFromSessionId, attachments, live, references, model) => {
       if (typeof workspaceId !== 'string' || workspaceId.length === 0 || !options.workspaceAuth.isGranted(workspaceId)) {
         return {
           status: 403,
           body: { code: 'workspaceNotGranted', message: `workspace "${String(workspaceId)}" is not granted for execution`, retryable: false },
         }
+      }
+      if (model !== undefined && (typeof model !== 'string' || !declaredModels().includes(model))) {
+        return { status: 400, body: { code: 'invalidModel', message: 'invalidModel', retryable: false } }
       }
       // W-UPLOAD-1 T2：首发回合同组（turn.submit/createSession 共组——否则
       // composer 首附件静默丢）。attachments 组 prompt 先于非空校验（空文本
@@ -290,12 +294,12 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
         const files = root && options.deliveryStorage ? await captureAttachments(root, attachments) : []
         const save = (id: string) => { if (root) saveAttachments(options.deliveryStorage, root, id, 'initial', files) }
         if (live && forkFromSessionId === undefined && options.upstream.startSession) {
-          const body = await options.upstream.startSession(workspaceId, effectiveText)
+          const body = await options.upstream.startSession(workspaceId, effectiveText, model as string | undefined)
           save(body.sessionId)
           return { status: 202, body }
         }
         const { sessionId } = await options.upstream.createSession(
-          forkFromSessionId === undefined ? { workspaceId, text: effectiveText } : { workspaceId, text: effectiveText, forkFromSessionId },
+          { workspaceId, text: effectiveText, ...(forkFromSessionId === undefined ? {} : { forkFromSessionId }), ...(typeof model === 'string' ? { model } : {}) },
         )
         save(sessionId)
         return { status: 200, body: { sessionId } }

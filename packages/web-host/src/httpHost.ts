@@ -1,3 +1,4 @@
+import { declaredModels } from './execution/modelChoices'
 import { projectAction } from './projectActions'
 import { projectKey } from './projectRegistry'
 import { readAttachments } from './workspaceAttachments'
@@ -342,6 +343,10 @@ export function createHttpHost(options: HttpHostOptions): Server {
             return
           }
           const sub = path.slice('/execution/'.length)
+          if (sub === 'models') {
+            sendJson(res, 200, { models: project ? declaredModels() : [] })
+            return
+          }
           if (sub === 'cli-health') {
             sendJson(res, 200, await options.execution!.upstream.checkCli?.() ?? { state: 'unknown' })
             return
@@ -371,6 +376,10 @@ export function createHttpHost(options: HttpHostOptions): Server {
               return
             }
             const rec = created as Record<string, unknown>
+            if (!project && rec.model !== undefined) {
+              sendJson(res, 400, { code: 'invalidModel', message: 'invalidModel', retryable: false })
+              return
+            }
             const result = await executionRoutes.createSession(
               rec.workspaceId as string,
               rec.text as string,
@@ -380,6 +389,7 @@ export function createHttpHost(options: HttpHostOptions): Server {
               rec.attachments,
               rec.live === true,
               rec.references,
+              rec.model,
             )
             sendJson(res, result.status, result.body)
             return
