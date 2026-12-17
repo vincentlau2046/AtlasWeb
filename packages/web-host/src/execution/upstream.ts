@@ -76,9 +76,12 @@ import { deliveryPath, withTurnDiff } from './turnDiff'
 import { randomUUID } from 'node:crypto'
 import { refreshPersonalConfig } from '../personalMode'
 import { checkCli, startupIssue } from './cliHealth'
+import { observedModels, queryModels, supportsModelContract } from './modelChoices'
 
 export interface ExecutionUpstream {
   startSession?(workspaceId: string, text: string, model?: string): Promise<{ sessionId: string }>
+  queryModels?: (workspaceId: string, ref?: string) => ReturnType<typeof queryModels>
+  observedModels?: (workspaceId: string, sessionId: string) => string[]
   checkCli?: () => ReturnType<typeof checkCli>
   /** 合同 §2 六命令一一对应（capability.probe 由 routes 域承载，不经 kernel）。 */
   handleCommand(command: WebExecutionCommand): Promise<ExecutionResult>
@@ -131,6 +134,8 @@ const mountedAuthorizers = new WeakSet<object>()
  * createExecutionComposition 注入。
  */
 export function createSpawnCliTurnRunner(options: {
+  enableModelMetadata?: boolean
+  saveModels?: (workspace: string, session: string, models: string[]) => void
   modelForSession?: (id: string) => string | undefined
   takeNewSession?: (id: string) => boolean
   workspaceDir: (workspaceId: string) => string | undefined
@@ -153,6 +158,9 @@ export function createSpawnCliTurnRunner(options: {
       throw new Error(`workspace "${deps.bind.workspaceId}" not granted (runTurn cwd unresolvable)`)
     }
     const model = options.modelForSession?.(deps.bind.sessionId)
+    const metadata = options.enableModelMetadata && supportsModelContract((await checkCli(cliPath)).version)
+    if (deps.signal.aborted) return 'cancelled'
+    options.saveModels?.(deps.bind.workspaceId, deps.bind.sessionId, [])
     const child = doSpawn(
       spawnTarget.command,
       // W1-a（0.1.129 呈批书 §2，批复 @af5684e9）：追加 --approval-channel=
@@ -167,6 +175,7 @@ export function createSpawnCliTurnRunner(options: {
         options.takeNewSession?.(deps.bind.sessionId) ? '--session-id' : '--resume',
         deps.bind.sessionId,
         ...(model ? ['--model', model] : []),
+        ...(metadata ? ['--model-metadata-version', '1'] : []),
         '--output-format',
         'stream-json',
         '--verbose',
@@ -233,7 +242,9 @@ export function createSpawnCliTurnRunner(options: {
         // 后引擎 ~7s 自然退 code=0，stdio 'ignore' 形同。0.1.128 时代
         // stdin='ignore' 无此面。
         if (streamJsonResult(line)) {
-          failedResult = JSON.parse(line).is_error === true
+          const result = JSON.parse(line)
+          if (metadata) options.saveModels?.(deps.bind.workspaceId, deps.bind.sessionId, observedModels(result.modelMetadata))
+          failedResult = result.is_error === true
           if (failedResult) issue = startupIssue(line.slice(0, 8192))
           child.stdin?.end()
         }
@@ -394,6 +405,7 @@ export function createSpawnCliSessionCreator(options: {
   /** W-MAINT-1 T5：PDEATHSIG rider 开关（'auto' 缺省 = linux ∧ setpriv
    *  可达时 setpriv --pdeathsig TERM -- 包装；'off' = 直 spawn 原形）。 */
   pdeathsig?: 'auto' | 'off'
+  saveModels?: (workspace: string, session: string, models: string[]) => void
 }): SessionCreator {
   const doSpawn = options.spawn ?? nodeSpawn
   const cliPath = options.cliPath ?? 'atlas'
@@ -410,6 +422,7 @@ export function createSpawnCliSessionCreator(options: {
       try { refreshPersonalConfig(dir) } catch { throw new Error('atlasConfigRefreshFailed') }
       refreshOnRetry = false
     }
+    const metadata = options.saveModels && supportsModelContract((await checkCli(cliPath)).version)
     const child = doSpawn(
       spawnTarget.command,
       // 无 --resume：新会话语义（格 5）。--output-format/--verbose/
@@ -423,6 +436,7 @@ export function createSpawnCliSessionCreator(options: {
         ...spawnTarget.argsPrefix,
         '-p', input.text,
         ...(input.model ? ['--model', input.model] : []),
+        ...(metadata ? ['--model-metadata-version', '1'] : []),
         ...(input.forkFromSessionId !== undefined ? ['--resume', input.forkFromSessionId, '--fork-session'] : []),
         '--output-format', 'stream-json', '--verbose', '--approval-channel', 'stream-json',
       ],
@@ -433,6 +447,7 @@ export function createSpawnCliSessionCreator(options: {
     rider.register(child.pid)
     child.stdin?.on('error', () => {})
     let sessionId: string | null = null
+    let models: string[] = []
     let diagnostics = ''
     let issue: string | undefined
     const handleApprovalRequest = (req: StreamJsonApprovalRequest): void => {
@@ -466,6 +481,7 @@ export function createSpawnCliSessionCreator(options: {
         // 4）：首个带 id 的 result 行定谳，后到 id 不覆写。
         if (streamJsonResult(line)) {
           const result = JSON.parse(line)
+          if (metadata) models = observedModels(result.modelMetadata)
           if (result.is_error === true) issue ??= startupIssue(line.slice(0, 8192))
           child.stdin?.end()
         }
@@ -488,6 +504,7 @@ export function createSpawnCliSessionCreator(options: {
     if (sessionId === null) {
       throw new Error('engine session creation failed: no session_id in result (exit 0)')
     }
+    options.saveModels?.(input.workspaceId, sessionId, models)
     return sessionId
   }
 }
@@ -520,10 +537,18 @@ export function createExecutionUpstream(options: ExecutionUpstreamOptions): Exec
   // W-DLV-1 T3 收尸 rider：组合根显式注入（launchCli 持宿主退出钩子）或内部
   // 自建（abort 面单飞也组杀——runTurn/creator 共享同实例，注册表单一真源）。
   const reapRider = options.reapRider ?? createReapRider()
+  const recentModels = new Map<string, string[]>()
+  const saveModels = (ws: string, session: string, models: string[]) => {
+    const key = JSON.stringify([ws, session])
+    recentModels.delete(key)
+    if (models.length) recentModels.set(key, models)
+    if (recentModels.size > 512) recentModels.delete(recentModels.keys().next().value!)
+  }
   const newSessions = new Map<string, string | undefined>()
   const firstTurnModels = new Map<string, string>()
   const makeRunner = (first: boolean) => createSpawnCliTurnRunner({
     takeNewSession: () => first,
+    ...(!options.spawn ? { enableModelMetadata: true, saveModels } : {}),
     ...(first ? { modelForSession: id => firstTurnModels.get(id) } : {}),
     workspaceDir: options.workspaceDir,
     ...(options.spawn !== undefined ? { spawn: options.spawn } : {}),
@@ -533,6 +558,7 @@ export function createExecutionUpstream(options: ExecutionUpstreamOptions): Exec
   })
   // 格 5：会话创建器（缺省真体；route 层直调入口，不经 kernel 命令并型）。
   const sessionCreator = options.sessionCreator ?? createSpawnCliSessionCreator({
+    ...(!options.spawn ? { saveModels } : {}),
     workspaceDir: options.workspaceDir,
     ...(options.spawn !== undefined ? { spawn: options.spawn } : {}),
     ...(options.cliPath !== undefined ? { cliPath: options.cliPath } : {}),
@@ -569,6 +595,13 @@ export function createExecutionUpstream(options: ExecutionUpstreamOptions): Exec
         if (!('type' in result)) throw new Error(result.message)
         return { sessionId }
       } finally { newSessions.delete(sessionId) }
+    },
+    observedModels: (ws, session) => recentModels.get(JSON.stringify([ws, session])) ?? [],
+    queryModels: async (ws, ref) => {
+      const dir = options.workspaceDir(ws)
+      if (!dir) return { state: 'failed' }
+      try { refreshPersonalConfig(dir) } catch { return { state: 'failed' } }
+      return queryModels(options.cliPath ?? 'atlas', dir, ref)
     },
     checkCli: () => checkCli(options.cliPath),
     handleCommand: (command) => composition.kernel.handleCommand(command),

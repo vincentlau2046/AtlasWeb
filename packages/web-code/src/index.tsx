@@ -492,6 +492,20 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
         void controller.openSession(id)
       }
     }, [exec?.terminal?.id])
+    const [observed, setObserved] = useState<{ key: string; models: string[] }>()
+    useEffect(() => {
+      const transport = config.execution?.transport
+      if (!transport || !fileApiWsId || !conversation.sessionId) return
+      let active = true
+      const key = draftKey
+      void transport.post('/execution/observed-models', { workspaceId: fileApiWsId, sessionId: conversation.sessionId })
+        .then(({ status, body }) => {
+          if (!active || status !== 200) return
+          const models = (body as { models?: unknown })?.models
+          if (Array.isArray(models)) setObserved({ key, models: models.filter((value): value is string => typeof value === 'string') })
+        }).catch(() => {})
+      return () => { active = false }
+    }, [fileApiWsId, conversation.sessionId, draftKey, exec?.terminal?.id, exec?.queue?.runningTurnId])
     const fileImages = useMemo(() => {
       if (fileApiWsId === null) return undefined
       return {
@@ -647,6 +661,7 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
           }}>{path} ×</button>)}
         </div>}
         {exec?.streamError && <div role="alert">执行连接已断开。<button type="button" disabled={exec.reconnecting} onClick={() => execution?.reconnect()}>{exec.reconnecting ? '正在重新连接…' : '重新连接'}</button></div>}
+        {observed?.key === draftKey && observed.models.length > 0 && <div role='status'>实际模型 {observed.models.join('、')}</div>}
         {exec?.terminal?.type === 'turn.cancelled' && <div role="status">任务已取消</div>}
         {exec?.terminal?.type === 'turn.failed' && <div role="alert">{exec.terminal.message === 'atlasModelRequired' ? '模型尚未配置。请配置 Atlas 后重新发起任务。' : exec.terminal.message === 'atlasAuthRequired' ? '认证失败，请更新 Atlas 登录配置后重新发起任务。' : '任务执行失败。'}</div>}
         {execution !== null && exec !== null && (

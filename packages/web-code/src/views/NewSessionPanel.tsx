@@ -41,20 +41,28 @@ export function NewSessionPanel({ transport, draft, upload, workspaces, selected
     }).catch(() => { if (active) setHealth('无法连接服务，请检查连接后重新检测。') })
     return () => { active = false }
   }, [transport, attempt])
-  const [models, setModels] = useState<string[]>([])
-  const [model, setModel] = useState('')
+  const workspaceId = resolveCreateWorkspace(workspaces, selectedWorkspaceId)
+  const [catalog, setCatalog] = useState<{
+    workspaceId: string; state: string; choices?: Array<{ ref: string; displayName: string; selectable: boolean; credentialStatus: string }>
+    effectiveDefault?: { status: string; ref?: string }
+  }>()
+  const [selection, setSelection] = useState<{ workspaceId: string; ref: string }>()
+  const model = selection && selection.workspaceId === workspaceId ? selection.ref : ''
+  const current = catalog?.workspaceId === workspaceId ? catalog : undefined
+  const models = current?.choices?.filter(choice => choice.selectable) ?? []
+  const modelAvailable = models.some(choice => choice.ref === model)
   useEffect(() => {
-    if (!transport) return
+    if (!transport || !workspaceId) return
     let active = true
-    void transport.post('/execution/models', {}).then(({ status, body }) => {
-      const values = (body as { models?: unknown } | null)?.models
-      if (active && status === 200 && Array.isArray(values)) setModels(values.filter((value): value is string => typeof value === 'string'))
-    }).catch(() => {})
+    setCatalog(undefined)
+    void transport.post('/execution/models', { workspaceId }).then(({ status, body }) => {
+      if (!active) return
+      setCatalog(status === 200 ? { ...(body as Omit<NonNullable<typeof catalog>, 'workspaceId'>), workspaceId } : { state: 'failed', workspaceId })
+    }).catch(() => { if (active) setCatalog({ state: 'failed', workspaceId }) })
     return () => { active = false }
-  }, [transport, attempt])
+  }, [transport, workspaceId, attempt])
   const [deriveOn, setDeriveOn] = useState(false)
   const [pending, setPending] = useState(false)
-  const workspaceId = resolveCreateWorkspace(workspaces, selectedWorkspaceId)
   if (!workspaces.length) return null
   return (
     <div className='webcode-new-session' data-new-session-panel>
@@ -70,13 +78,16 @@ export function NewSessionPanel({ transport, draft, upload, workspaces, selected
         <div className='webcode-new-session-error' data-new-session-error role='alert'>
           {createError.code === 'cancelled' ? '任务已取消。' : createError.message.endsWith('atlasAuthRequired')
             ? '认证失败。请在终端运行 atlas，重新登录或更新模型服务的 API 密钥后再次发送。'
-            : createError.message.endsWith('invalidModel')
+            : ['invalidModel', 'policy_denied', 'unknown_model'].some(code => createError.message.endsWith(code))
             ? '所选模型已不可用，请重新检测后选择，或使用 AtlasCode 默认模型。'
-            : createError.message.endsWith('atlasModelRequired')
+            : createError.message.endsWith('modelQueryFailed')
+            ? '无法读取引擎模型配置，请重新检测后重试。'
+            : ['atlasModelRequired', 'model_not_configured'].some(code => createError.message.endsWith(code))
             ? '模型尚未配置。请在终端运行 atlas 完成模型设置，确认可以对话后再次发送。'
             : createError.httpStatus === 502
             ? '任务启动失败。请检查 Atlas 的模型配置和登录状态，重启服务后重试。'
             : '未能创建会话，请检查工作区和连接后重试。'}
+          <button type='button' onClick={() => setAttempt(n => n + 1)}>刷新模型</button>
           <details><summary>查看错误详情</summary>{createError.message}</details>
         </div>
       )}
@@ -98,17 +109,20 @@ export function NewSessionPanel({ transport, draft, upload, workspaces, selected
           <span>从「{derive.title}」派生</span>
         </label>
       )}
+      {current?.state === 'legacy' && <p>此版本 AtlasCode 仅支持跟随引擎默认模型。</p>}
+      {current?.state === 'failed' && <p role='alert'>无法读取模型配置。 <button type='button' onClick={() => setAttempt(n => n + 1)}>重新读取</button></p>}
+      {current?.state === 'ready' && current.effectiveDefault?.status === 'unavailable' && <p role='status'>当前默认模型不可用，请选择其他模型或检查引擎配置。</p>}
       {(models.length > 0 || model) && <label className='webcode-new-session-derive'>
         <span>首轮模型</span>
-        <select value={model} disabled={pending} onChange={event => setModel(event.currentTarget.value)}>
-          <option value=''>跟随 AtlasCode 默认</option>
-          {model && !models.includes(model) && <option value={model} disabled>{model}（已不可用）</option>}
-          {models.map(id => <option key={id} value={id}>{id}</option>)}
+        <select value={model} disabled={pending} onChange={event => { if (workspaceId) setSelection({ workspaceId, ref: event.currentTarget.value }) }}>
+          <option value=''>跟随 AtlasCode 默认{current?.effectiveDefault?.ref ? ' · ' + current.effectiveDefault.ref : ''}</option>
+          {model && !modelAvailable && <option value={model} disabled>{model}（已不可用）</option>}
+          {models.map(choice => <option key={choice.ref} value={choice.ref}>{choice.displayName}{choice.credentialStatus === 'missing' ? '（缺少凭据）' : ''}</option>)}
         </select>
       </label>}
       <ComposerInput
         first
-        disabled={workspaceId === null || !!health || Boolean(model && !models.includes(model))}
+        disabled={workspaceId === null || !!health || Boolean(model && !modelAvailable)}
         draft={draft}
         upload={upload}
         onSubmit={async (text, attachments) => {

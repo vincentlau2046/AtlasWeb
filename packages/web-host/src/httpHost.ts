@@ -1,4 +1,3 @@
-import { declaredModels } from './execution/modelChoices'
 import { projectAction } from './projectActions'
 import { projectKey } from './projectRegistry'
 import { readAttachments } from './workspaceAttachments'
@@ -343,8 +342,17 @@ export function createHttpHost(options: HttpHostOptions): Server {
             return
           }
           const sub = path.slice('/execution/'.length)
-          if (sub === 'models') {
-            sendJson(res, 200, { models: project ? declaredModels() : [] })
+          if (sub === 'models' || sub === 'observed-models') {
+            const body = await readJsonBody(req) as { workspaceId?: unknown; sessionId?: unknown } | null
+            const ws = body?.workspaceId
+            const { workspaceAuth, upstream } = options.execution!
+            if (typeof ws !== 'string' || !workspaceAuth.isGranted(ws)) {
+              sendJson(res, 403, { error: 'workspaceNotGranted' })
+              return
+            }
+            if (sub === 'models') sendJson(res, 200, await upstream.queryModels?.(ws) ?? { state: 'legacy' })
+            else if (typeof body?.sessionId === 'string') sendJson(res, 200, { models: upstream.observedModels?.(ws, body.sessionId) ?? [] })
+            else sendJson(res, 400, { error: 'invalidRequest' })
             return
           }
           if (sub === 'cli-health') {

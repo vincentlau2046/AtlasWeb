@@ -1,4 +1,3 @@
-import { declaredModels } from './modelChoices'
 import { captureAttachments, referencePrompt, saveAttachments } from '../workspaceAttachments'
 /**
  * B 附表 §3 —— executionRoutes（POST 路由域，auth fence 之后由 httpHost
@@ -152,6 +151,19 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
     return null
   }
 
+  async function modelRejection(workspaceId: string, model?: unknown) {
+    if (model !== undefined && (typeof model !== 'string' || !model.length)) return 'invalidModel'
+    if (!options.upstream.queryModels) return model === undefined ? undefined : 'invalidModel'
+    const query = await options.upstream.queryModels(workspaceId, model as string | undefined)
+    if (query.state === 'legacy') return model === undefined ? undefined : 'invalidModel'
+    if (query.state === 'invalid') return 'invalidModel'
+    if (query.state !== 'ready') return 'modelQueryFailed'
+    const selected = model === undefined ? query.effectiveDefault : query.requested
+    return selected?.status === 'resolved' ? undefined : selected?.reasonCode ?? 'invalidModel'
+  }
+  const rejectModel = (message: string) => ({ status: message === 'modelQueryFailed' ? 503 : 400,
+    body: { code: message, message, retryable: message === 'modelQueryFailed' } })
+
   return {
     probe: () => ({ enabled: true, supportedV: 0 }),
     dispatch: async (command) => {
@@ -175,6 +187,8 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
       let attachmentRoot: string | undefined
       let submitId: string | undefined
       if (command.type === 'turn.submit') {
+        const denied = await modelRejection(command.bind.workspaceId)
+        if (denied) return rejectModel(denied)
         const payload = command.payload as { text?: unknown; attachments?: unknown; references?: unknown; submitId?: unknown } | undefined
         if (payload !== null && typeof payload === 'object' && (payload.attachments !== undefined || payload.references !== undefined)) {
           const wsDir = options.workspaceAuth.workspaceDir(command.bind.workspaceId)
@@ -219,9 +233,8 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
           body: { code: 'workspaceNotGranted', message: `workspace "${String(workspaceId)}" is not granted for execution`, retryable: false },
         }
       }
-      if (model !== undefined && (typeof model !== 'string' || !declaredModels().includes(model))) {
-        return { status: 400, body: { code: 'invalidModel', message: 'invalidModel', retryable: false } }
-      }
+      const denied = await modelRejection(workspaceId, model)
+      if (denied) return rejectModel(denied)
       // W-UPLOAD-1 T2：首发回合同组（turn.submit/createSession 共组——否则
       // composer 首附件静默丢）。attachments 组 prompt 先于非空校验（空文本
       // + 附件 = 附件块单独首发，图像首发回合可达；双空仍 invalidPayload）。
