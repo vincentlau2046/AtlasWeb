@@ -72,6 +72,7 @@ describe('executionRoutes · E1/E2 host 侧预校验', () => {
 
 // HTTP 面（E1 引擎零启动 + probe 连接级鉴权 + fence 生效）——真 server 腿。
 function makeHttpHost(execution: boolean, opts?: {
+  mcpPanel?: NonNullable<Parameters<typeof createHttpHost>[0]["execution"]>["mcpPanel"]
   sessionCreator?: (input: { workspaceId: string; text: string; forkFromSessionId?: string }) => Promise<string>
   forkTargetInDomain?: (workspaceId: string, sessionId: string) => boolean | Promise<boolean>
 }) {
@@ -81,6 +82,7 @@ function makeHttpHost(execution: boolean, opts?: {
   if (execution) {
     const ws = createWorkspaceAuthorizer()
     ws.grantWorkspace('ws1', '/tmp/ws1')
+    if (opts?.mcpPanel) ws.grantWorkspace('main', '/tmp/main')
     const upstream = createExecutionUpstream({
       actorId: () => 'conn-1',
       workspaceDir: (id) => ws.workspaceDir(id),
@@ -90,10 +92,11 @@ function makeHttpHost(execution: boolean, opts?: {
     executionOpt = {
       upstream,
       workspaceAuth: ws,
+      ...(opts?.mcpPanel ? { mcpPanel: opts.mcpPanel } : {}),
       ...(opts?.forkTargetInDomain !== undefined ? { forkTargetInDomain: opts.forkTargetInDomain } : {}),
     }
   }
-  const server = createHttpHost({ sessionHost, auth, ...(executionOpt !== undefined ? { execution: executionOpt } : {}) })
+  const server = createHttpHost({ sessionHost, auth, personal: !!opts?.mcpPanel, ...(executionOpt !== undefined ? { execution: executionOpt } : {}) })
   return new Promise<{ server: typeof server; port: number; cookie: string }>((resolve) => {
     server.listen(0, '127.0.0.1', () => {
       const addr = server.address()
@@ -285,4 +288,40 @@ describe('格 5: httpHost × POST /execution/sessions 路由面', () => {
     const bad = await post({ workspaceId: 'ws1', text: '' })
     expect(bad.status).toBe(400)
   })
+})
+
+
+test('MCP inventory and explicit probe use distinct, workspace-authorized routes', async () => {
+  const calls: unknown[][] = []
+  const { server, cookie, port } = await makeHttpHost(true, { mcpPanel: {
+    async inventory(cwd) {
+      calls.push(['inventory', cwd])
+      return [{ id: 'one', name: 'Fixture', revision: 'rev1', scope: 'project', transport: 'stdio', enabled: true }]
+    },
+    async probe(cwd, id, revision) {
+      calls.push(['probe', cwd, id, revision])
+      return { status: 'connected', tools: ['fixture_tool'] }
+    },
+  } })
+  hosts.push(server)
+  const origin = 'http://127.0.0.1:' + port
+  const post = (route: string, body: object, authorizedOrigin = true) => fetch(origin + '/execution/' + route, {
+    method: 'POST',
+    headers: { cookie, 'Content-Type': 'application/json', ...(authorizedOrigin ? { origin } : {}) },
+    body: JSON.stringify(body),
+  })
+  const inventory = await post('mcp-inventory', { workspaceId: 'main' })
+  expect(inventory.status).toBe(200)
+  expect(await inventory.json()).toMatchObject({ canProbe: true })
+  expect(calls).toEqual([['inventory', '/tmp/main']])
+  const target = { workspaceId: 'main', id: 'one', revision: 'rev1' }
+  expect((await post('mcp-probe', target)).status).toBe(400)
+  expect((await post('mcp-probe', { ...target, confirmed: true }, false)).status).toBe(403)
+  expect((await post('mcp-probe', { ...target, workspaceId: 'unknown', confirmed: true })).status).toBe(403)
+  expect((await post('mcp-probe', { ...target, id: '--flag', confirmed: true })).status).toBe(400)
+  expect(calls).toHaveLength(1)
+  const probe = await post('mcp-probe', { ...target, confirmed: true })
+  expect(probe.status).toBe(200)
+  expect(await probe.json()).toEqual({ status: 'connected', tools: ['fixture_tool'] })
+  expect(calls).toEqual([['inventory', '/tmp/main'], ['probe', '/tmp/main', 'one', 'rev1']])
 })

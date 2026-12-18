@@ -1,3 +1,4 @@
+import { validMcpId, type createMcpPanel } from './execution/mcpPanel'
 import { projectAction } from './projectActions'
 import { projectKey } from './projectRegistry'
 import { readAttachments } from './workspaceAttachments'
@@ -53,6 +54,7 @@ export interface HttpHostOptions {
    * 启动）。组合根恰一次（§7）由 executionRoutes 构造侧守卫。
    */
   execution?: {
+    mcpPanel?: ReturnType<typeof createMcpPanel>
     upstream: import('./execution/upstream').ExecutionUpstream
     deliveryStorage?: string
     workspaceAuth: import('./execution/workspaceAuth').WorkspaceAuthorizer
@@ -342,6 +344,34 @@ export function createHttpHost(options: HttpHostOptions): Server {
             return
           }
           const sub = path.slice('/execution/'.length)
+          if (sub === 'mcp-inventory' || sub === 'mcp-probe') {
+            const probe = sub === 'mcp-probe'
+            const canProbe = Boolean(project && origin && origin === 'http://' + req.headers.host &&
+              isLoopbackRequest({ host: req.headers.host, origin }))
+            if (probe && !canProbe) {
+              sendJson(res, 403, { error: 'mcpProbeForbidden' })
+              return
+            }
+            const body = await readJsonBody(req) as { workspaceId?: unknown; id?: unknown; revision?: unknown; confirmed?: unknown } | null
+            const { workspaceAuth, mcpPanel } = options.execution!
+            const ws = body?.workspaceId
+            const cwd = typeof ws === 'string' && workspaceAuth.isGranted(ws) ? workspaceAuth.workspaceDir(ws) : undefined
+            if (!cwd) {
+              sendJson(res, 403, { error: 'workspaceNotGranted' })
+              return
+            }
+            if (!mcpPanel) {
+              sendJson(res, 503, { error: 'mcpInterfaceUnavailable' })
+              return
+            }
+            try {
+              if (!probe) sendJson(res, 200, { servers: await mcpPanel.inventory(cwd), canProbe })
+              else if (body?.confirmed === true && validMcpId(body.id) && validMcpId(body.revision)) {
+                sendJson(res, 200, await mcpPanel.probe(cwd, body.id, body.revision))
+              } else sendJson(res, 400, { error: 'mcpProbeConfirmationRequired' })
+            } catch { sendJson(res, 503, { error: 'mcpInterfaceUnavailable' }) }
+            return
+          }
           if (sub === 'models' || sub === 'observed-models') {
             const body = await readJsonBody(req) as { workspaceId?: unknown; sessionId?: unknown } | null
             const ws = body?.workspaceId

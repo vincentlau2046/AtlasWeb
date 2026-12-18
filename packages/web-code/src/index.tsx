@@ -11,7 +11,7 @@ import { LightConeMark } from './views/brandMark.tsx'
 // 注入时挂 ExecutionController + Composer（排队区/待批卡/输入面），probe=off
 // 或未注入 → 执行面零渲染（纯只读回归腿保持）。
 // W-UI-V G-B：web-code-* 视图类样式表（dsh token 词汇）——此前 0 样式命中。
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import './views/views.css'
 import type { ThemeSettingsLike } from './settings/settingsPanel.tsx'
 import type { ObservableSnapshot } from '@atlasweb/web-store'
@@ -343,12 +343,19 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
     // W-FILE-1 T3：「新建分组并移入」行内输入态（window.prompt 拆除——词表
     // row 7 自毁兑现；交互态归装配面，setRenamingId 受控先例同族）。
     const [creatingGroupFor, setCreatingGroupFor] = useState<string | null>(null)
+    const selectedWorkspace = useSyncExternalStore(
+      workspaceSelection?.subscribe ?? (() => () => {}),
+      workspaceSelection?.getSnapshot ?? (() => null),
+    )
+    const availableWorkspaces = config.execution?.workspaces ?? []
+    const mcpWorkspaceId = availableWorkspaces.length === 1 ? availableWorkspaces[0]?.workspaceId : selectedWorkspace ?? undefined
+
     return (
       <SidebarColumnView
         header={<>
           <span className='web-code-sidebar-brand'><LightConeMark />AtlasWeb</span>
           {config.settings?.mode && <ModeSlot {...config.settings.mode} />}
-          <SettingsPanel themeHost={config.settings?.themeHost ?? null} transport={config.execution?.transport} />
+          <SettingsPanel themeHost={config.settings?.themeHost ?? null} transport={config.execution?.transport} workspaceId={mcpWorkspaceId} />
         </>}
       >
         <NavigationColumnView

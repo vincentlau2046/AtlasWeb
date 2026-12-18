@@ -1,3 +1,4 @@
+import { McpPanel } from './McpPanel'
 import { useState, useSyncExternalStore } from 'react'
 
 /** 主题设置节（web-theme ThemeSettings 字面同构——preference 值域 fail-closed
@@ -33,6 +34,7 @@ const DISPLAY_DEFAULTS: ThemeSettingsSection = {
 export interface SettingsPanelProps {
   themeHost: ThemeSettingsLike | null
   defaultOpen?: boolean
+  workspaceId?: string
   transport?: Pick<import("../execution/executionController").ExecutionTransport, "post">
 }
 
@@ -40,8 +42,8 @@ const PREFERENCES = ['light', 'dark', 'system'] as const
 const fieldLabels = { fontSize: '正文字号', codeFontSize: '代码字号', terminalFontSize: '终端字号' }
 const SIZE_FIELDS = ['fontSize', 'codeFontSize', 'terminalFontSize'] as const
 
-export function SettingsPanel({ themeHost, defaultOpen = false, transport }: SettingsPanelProps) {
-  const [category, setCategory] = useState<'appearance' | 'engine'>('appearance')
+export function SettingsPanel({ themeHost, defaultOpen = false, transport, workspaceId }: SettingsPanelProps) {
+  const [category, setCategory] = useState<'appearance' | 'engine' | 'mcp'>('appearance')
   const [diagnosis, setDiagnosis] = useState('')
   async function checkEngine() {
     if (!transport) return
@@ -80,8 +82,9 @@ export function SettingsPanel({ themeHost, defaultOpen = false, transport }: Set
         {transport && <nav aria-label='设置分类'>
           <button type='button' aria-pressed={category === 'appearance'} onClick={() => setCategory('appearance')}>外观</button>
           <button type='button' aria-pressed={category === 'engine'} onClick={() => setCategory('engine')}>引擎诊断</button>
+          {workspaceId && <button type='button' aria-pressed={category === 'mcp'} onClick={() => setCategory('mcp')}>MCP</button>}
         </nav>}
-        {category === 'engine' && transport ? <section aria-label='引擎诊断'>
+        {category === 'mcp' && workspaceId && transport ? <McpPanel key={workspaceId} transport={transport} workspaceId={workspaceId} /> : category === 'engine' && transport ? <section aria-label='引擎诊断'>
           <button type='button' disabled={diagnosis === '正在检测…'} onClick={() => void checkEngine()}>检测 AtlasCode</button>
           <p role='status'>{diagnosis || '检测本机 CLI 版本与启动情况。模型连接可通过发送任务验证。'}</p>
         </section> : <>

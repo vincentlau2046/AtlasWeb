@@ -1,3 +1,4 @@
+import { createMcpPanel } from './execution/mcpPanel'
 /**
  * Host 启动入口（E2E seam，裁定 ③）。
  *
@@ -255,6 +256,7 @@ export async function main(argv: string[]): Promise<void> {
     })
     execution = {
       upstream,
+      mcpPanel: createMcpPanel(args.cliPath),
       workspaceAuth,
       deliveryStorage,
       // W-DLV-1 T1 L8 裁定（引擎 `-p --resume <miss> --fork-session` 实勘
