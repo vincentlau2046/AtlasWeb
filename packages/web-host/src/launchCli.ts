@@ -1,3 +1,4 @@
+import { createProviderSettings } from './execution/providerSettings'
 import { createMcpPanel } from './execution/mcpPanel'
 /**
  * Host 启动入口（E2E seam，裁定 ③）。
@@ -50,7 +51,7 @@ import { probe as probeForkTargetInDomain, sanitizeWorkspacePath } from './execu
 import { readDeletedSessionIds } from './sessionSidecar'
 import { randomBytes } from 'node:crypto'
 import { existsSync, readFileSync, realpathSync, statSync, unlinkSync } from 'node:fs'
-import { basename, dirname, isAbsolute } from 'node:path'
+import { basename, dirname, isAbsolute, join } from 'node:path'
 import { isIP } from 'node:net'
 
 interface CliArgs {
@@ -242,6 +243,7 @@ export async function main(argv: string[]): Promise<void> {
   })
   // 执行能力装配（B 附表 §1，默认 off——args.execution=false 时零构造，
   // E1 引擎零启动语义）。单接触点：装配面只 import upstream 薄适配。
+  const personal = process.env.ATLASWEB_PERSONAL === '1' && !!process.send && !args.host
   let execution: Parameters<typeof createHttpHost>[0]['execution'] | undefined
   if (args.execution) {
     const workspaceAuth = createWorkspaceAuthorizer()
@@ -257,6 +259,7 @@ export async function main(argv: string[]): Promise<void> {
     execution = {
       upstream,
       mcpPanel: createMcpPanel(args.cliPath),
+      providerSettings: createProviderSettings(args.cliPath, personal && process.env.HOME ? join(process.env.HOME, '.atlas') : undefined),
       workspaceAuth,
       deliveryStorage,
       // W-DLV-1 T1 L8 裁定（引擎 `-p --resume <miss> --fork-session` 实勘
@@ -311,7 +314,6 @@ export async function main(argv: string[]): Promise<void> {
   // （ready 行单次 launch token 已是敏感面，controlToken 再入 = 双凭据同行）。
   // 分发面 = control.json 0600 落盘（写面见 controlSidecar；AC 侧按 §2 直读）。
   const controlToken = randomBytes(32).toString('base64url')
-  const personal = process.env.ATLASWEB_PERSONAL === '1' && !!process.send && !args.host
   if (personal) {
     delete process.env.ATLASWEB_PERSONAL
     process.on('message', (msg: { mint?: string }) => {

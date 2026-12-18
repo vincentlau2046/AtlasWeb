@@ -1,3 +1,4 @@
+import { getProviderInput, type createProviderSettings } from './execution/providerSettings'
 import { validMcpId, type createMcpPanel } from './execution/mcpPanel'
 import { projectAction } from './projectActions'
 import { projectKey } from './projectRegistry'
@@ -54,6 +55,7 @@ export interface HttpHostOptions {
    * 启动）。组合根恰一次（§7）由 executionRoutes 构造侧守卫。
    */
   execution?: {
+    providerSettings?: ReturnType<typeof createProviderSettings>
     mcpPanel?: ReturnType<typeof createMcpPanel>
     upstream: import('./execution/upstream').ExecutionUpstream
     deliveryStorage?: string
@@ -344,6 +346,33 @@ export function createHttpHost(options: HttpHostOptions): Server {
             return
           }
           const sub = path.slice('/execution/'.length)
+          if (sub === 'provider-read' || sub === 'provider-update' || sub === 'provider-test') {
+            const action = sub === 'provider-read' ? 'read' : sub === 'provider-update' ? 'update' : 'test'
+            const editable = Boolean(project && origin && origin === 'http://' + req.headers.host &&
+              isLoopbackRequest({ host: req.headers.host, origin }))
+            if (action !== 'read' && !editable) {
+              sendJson(res, 403, { error: 'providerActionForbidden' })
+              return
+            }
+            const body = await readJsonBody(req) as { workspaceId?: unknown; input?: unknown; confirmed?: unknown } | null
+            const { workspaceAuth, providerSettings } = options.execution!
+            const ws = body?.workspaceId
+            const cwd = typeof ws === 'string' && workspaceAuth.isGranted(ws) ? workspaceAuth.workspaceDir(ws) : undefined
+            if (!cwd) {
+              sendJson(res, 403, { error: 'workspaceNotGranted' })
+              return
+            }
+            const input = action === 'read' ? undefined : getProviderInput(action, body?.input)
+            if (action !== 'read' && (!input || action === 'test' && body?.confirmed !== true)) {
+              sendJson(res, 400, { error: 'invalidProviderAction' })
+              return
+            }
+            try {
+              if (!providerSettings) throw new Error()
+              sendJson(res, 200, { ...await providerSettings(action, cwd, input), editable })
+            } catch { sendJson(res, 503, { error: 'providerInterfaceUnavailable' }) }
+            return
+          }
           if (sub === 'mcp-inventory' || sub === 'mcp-probe') {
             const probe = sub === 'mcp-probe'
             const canProbe = Boolean(project && origin && origin === 'http://' + req.headers.host &&

@@ -1,3 +1,4 @@
+import { ProviderSettingsPanel } from './ProviderSettingsPanel'
 import { McpPanel } from './McpPanel'
 import { useState, useSyncExternalStore } from 'react'
 
@@ -43,7 +44,7 @@ const fieldLabels = { fontSize: '正文字号', codeFontSize: '代码字号', te
 const SIZE_FIELDS = ['fontSize', 'codeFontSize', 'terminalFontSize'] as const
 
 export function SettingsPanel({ themeHost, defaultOpen = false, transport, workspaceId }: SettingsPanelProps) {
-  const [category, setCategory] = useState<'appearance' | 'engine' | 'mcp'>('appearance')
+  const [category, setCategory] = useState<'appearance' | 'engine' | 'mcp' | 'providers'>('appearance')
   const [diagnosis, setDiagnosis] = useState('')
   async function checkEngine() {
     if (!transport) return
@@ -78,13 +79,14 @@ export function SettingsPanel({ themeHost, defaultOpen = false, transport, works
   return (
     <div className='web-code-settings' data-settings-root>
       <button type='button' data-settings-toggle onClick={() => setOpen(false)}>设置</button>
-      <div className='web-code-settings-panel' data-settings-panel data-settings-preference={section.preference}>
+      <div className={category === 'providers' ? 'web-code-settings-panel web-code-provider-popover' : 'web-code-settings-panel'} data-settings-panel data-settings-preference={section.preference}>
         {transport && <nav aria-label='设置分类'>
           <button type='button' aria-pressed={category === 'appearance'} onClick={() => setCategory('appearance')}>外观</button>
           <button type='button' aria-pressed={category === 'engine'} onClick={() => setCategory('engine')}>引擎诊断</button>
+          {workspaceId && <button type='button' aria-pressed={category === 'providers'} onClick={() => setCategory('providers')}>模型与供应商</button>}
           {workspaceId && <button type='button' aria-pressed={category === 'mcp'} onClick={() => setCategory('mcp')}>MCP</button>}
         </nav>}
-        {category === 'mcp' && workspaceId && transport ? <McpPanel key={workspaceId} transport={transport} workspaceId={workspaceId} /> : category === 'engine' && transport ? <section aria-label='引擎诊断'>
+        {category === 'providers' && workspaceId && transport ? <ProviderSettingsPanel key={workspaceId} transport={transport} workspaceId={workspaceId} /> : category === 'mcp' && workspaceId && transport ? <McpPanel key={workspaceId} transport={transport} workspaceId={workspaceId} /> : category === 'engine' && transport ? <section aria-label='引擎诊断'>
           <button type='button' disabled={diagnosis === '正在检测…'} onClick={() => void checkEngine()}>检测 AtlasCode</button>
           <p role='status'>{diagnosis || '检测本机 CLI 版本与启动情况。模型连接可通过发送任务验证。'}</p>
         </section> : <>

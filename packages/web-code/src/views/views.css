@@ -1850,3 +1850,30 @@ body:has([data-sessions-toggle]):not(:has(.web-code-workspaces)) .web-code-conve
 .project-actions { color: var(--text-secondary); font-size: 12px; }
 .project-menu [role=status]:not(:empty) { padding: 10px 0; }
 @media(max-width: 640px) { .project-menu button, .project-trigger { min-height: 44px; } }
+
+.web-code-provider-popover {
+  box-sizing: border-box;
+  width: min(440px, calc(100vw - 24px));
+  max-height: calc(100dvh - 72px);
+  overflow: auto;
+}
+.web-code-provider-settings fieldset {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin: 10px 0;
+  border: 1px solid var(--border);
+}
+.web-code-provider-settings label {
+  display: grid;
+  gap: 4px;
+}
+.web-code-provider-settings :is(input, select, textarea) {
+  box-sizing: border-box;
+  min-width: 0;
+  width: 100%;
+  font: inherit;
+}
+.web-code-provider-settings p {
+  overflow-wrap: anywhere;
+}
