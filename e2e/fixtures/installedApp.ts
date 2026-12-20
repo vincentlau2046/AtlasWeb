@@ -596,16 +596,38 @@ export async function launchInstalledBinExecution(app: InstalledApp, opts?: {
   const scopeDir = join(cfgDir, 'projects', sanitizePathLikeEngine(workspaceDir))
   mkdirSync(workspaceDir, { recursive: true })
   mkdirSync(scopeDir, { recursive: true })
-  // 引擎配置（R4 探针定谳的最小集）：settings.json（模型角色/提供商）+
-  // .credentials.json（凭据）。缺席 → 引擎快速失败 → 腿红（明示，非跳过）。
-  for (const name of ['settings.json', '.credentials.json']) {
-    const src = join(process.env.HOME ?? '', '.atlas', name)
-    if (!existsSync(src)) {
-      process.stderr.write(`fatal: ~/.atlas/${name} missing — engine config prerequisite for execution legs\n`)
-      process.exit(1)
-    }
-    cpSync(src, join(cfgDir, name))
-  }
+  // 引擎配置种子（T0-pw 裁定：canon 一律 mock 种子——真实 ~/.atlas 读取
+  // 禁入 canon，review 硬条件 + F4 裁 ①；判据 = 链路/UI 行为非网关行为）。
+  // mock 模型端点 = w0138-mock-model.mjs（确定性 Bash 工具调用 + 计数文
+  // 件 + SSE 形），settings.json 指 mock（provider 名 inferfabric，用户指
+  // 定形；apiKey 测试占位非真实密钥）；真网关真回合验证移出 canon（活体
+  // 腿按需触发，F4 裁 ②）。
+  const mock = spawn(process.execPath, [join(REPO_ROOT, 'e2e', 'fixtures', 'w0138-mock-model.mjs')], {
+    env: { ...process.env, MOCK_PORT: '0', MOCK_COUNT_FILE: join(root, 'mock-counts.jsonl'), MOCK_MARKER: join(workspaceDir, 'mock-marker.txt') },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  registerChild(mock, 'installed-app mock model')
+  const mockPort = await new Promise<number>((resolve, reject) => {
+    let buf = ''
+    const t = setTimeout(() => reject(new Error('mock model not ready')), 10_000)
+    mock.stdout?.setEncoding('utf8')
+    mock.stdout?.on('data', (c: Buffer) => {
+      buf += c.toString()
+      const m = buf.match(/\{"ready":true,"port":(\d+)\}/)
+      if (m) { clearTimeout(t); resolve(Number(m[1])) }
+    })
+    mock.once('exit', () => { clearTimeout(t); reject(new Error('mock model exited early')) })
+  })
+  writeFileSync(join(cfgDir, 'settings.json'), JSON.stringify({
+    defaultRole: 'small',
+    providers: { inferfabric: { baseURL: `http://127.0.0.1:${mockPort}/v1`, apiKey: 'e2e-test-placeholder-not-a-real-key', api: 'openai-completions', models: [{ id: 'MockModel-1' }] } },
+    modelRoles: {
+      small: { provider: 'inferfabric', models: [{ model: 'inferfabric/MockModel-1' }] },
+      fast: { provider: 'inferfabric', models: [{ model: 'inferfabric/MockModel-1' }] },
+      premium: { provider: 'inferfabric', models: [{ model: 'inferfabric/MockModel-1' }] },
+    },
+  }), 'utf8')
+  writeFileSync(join(cfgDir, '.credentials.json'), '{}', 'utf8')
   // 最小剖面 env 门控（F4 2026-12-02 委托单；engineProfile.ts 判别实证）：
   // ATLASWEB_E2E_MINIMAL_PROFILE=1 → settings.json 去 mcpServers。引擎
   // 0.1.131 × 真 mcpServers 剖面 = 回合完成后进程不退悬挂形（result 行
