@@ -14,15 +14,15 @@ export function QueueList({ runningTurnId, queuedTurnIds, onCancel, onRemove }: 
     <div className='webcode-exec-queue' data-exec-queue>
       {runningTurnId !== null && (
         <div className='webcode-exec-queue-running' data-exec-running={runningTurnId}>
-          <span>正在处理任务…</span>
+          <span>正在处理本轮请求…</span>
           {onCancel !== undefined && (
-            <button type='button' data-exec-cancel={runningTurnId} onClick={() => onCancel(runningTurnId)}>取消</button>
+            <button type='button' data-exec-cancel={runningTurnId} onClick={() => onCancel(runningTurnId)}>停止本轮</button>
           )}
         </div>
       )}
       {queuedTurnIds.map((turnId, index) => (
         <div className='webcode-exec-queue-row' key={turnId} data-exec-queued={turnId}>
-          <span>排队中 · 第 {index + 1} 项</span>
+          <span>消息排队中 · 第 {index + 1} 项</span>
           {onRemove !== undefined && (
             <button type='button' data-exec-remove={turnId} onClick={() => onRemove(turnId)}>移除</button>
           )}

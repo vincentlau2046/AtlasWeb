@@ -311,6 +311,23 @@ describe('W1 审批通道接线（0.1.129 呈批书 §2 形 A，批复 @af5684e9
     emitDelta: () => {},
   }
 
+  test('绝对路径截断、越界和方向控制符不得生成可批准的路径', async () => {
+    for (const file_path of ['/tmp/ws1/' + 'x'.repeat(187) + '.txt', '../outside.txt', 'a\u202E.txt']) {
+      const f = fakeApprovalSpawn()
+      const runner = createSpawnCliTurnRunner({ workspaceDir: () => '/tmp/ws1', spawn: f.seam })
+      const seen: unknown[] = []
+      const result = runner({
+        ...runArgs,
+        requestApproval: async req => { seen.push(req?.actionDigest); return 'denied' },
+      })
+      f.emit(line({ type: 'approval_request', approval_id: 'a', tool_name: 'Write', input_digest: { file_path } }))
+      await tick()
+      f.close(0)
+      await result
+      expect(seen).toEqual([{}])
+    }
+  })
+
   test('① approval_request → requestApproval 透传（toolName/actionDigest）+ approved 决策行回写 stdin', async () => {
     const f = fakeApprovalSpawn()
     const runner = createSpawnCliTurnRunner({ workspaceDir: () => '/tmp/ws1', spawn: f.seam })

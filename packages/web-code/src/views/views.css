@@ -1700,7 +1700,17 @@ body:has([data-sessions-toggle]):not(:has(.web-code-workspaces)) .web-code-conve
   padding: 8px 12px;
   border-radius: var(--radius-md);
 }
-.webcode-exec-approval { background: var(--tint); }
+.webcode-exec-approval {
+  background: var(--tint);
+  flex-direction: column;
+  align-items: stretch;
+  overflow-wrap: anywhere;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+}
+.webcode-approval-note { color: var(--text-secondary); line-height: 1.6; }
+.webcode-approval-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.webcode-exec-composer [data-exec-approval] button:disabled { opacity: .55; cursor: not-allowed; }
 .webcode-exec-composer :is([data-exec-queue], [data-exec-approval]) span { flex: 1; }
 .webcode-exec-composer :is([data-exec-queue], [data-exec-approval]) button {
   padding: 7px 14px;
@@ -1877,3 +1887,10 @@ body:has([data-sessions-toggle]):not(:has(.web-code-workspaces)) .web-code-conve
 .web-code-provider-settings p {
   overflow-wrap: anywhere;
 }
+
+.webcode-task-list { padding: 10px 16px; overflow-wrap: anywhere; }
+.webcode-task-list summary { cursor: pointer; font-weight: 600; }
+.webcode-task-list ul { list-style: none; margin: 8px 0 0; padding: 0; max-height: 32vh; overflow: auto; }
+.webcode-task-list li { padding: 8px 0; border-top: 1px solid var(--border); }
+.webcode-task-list li div { color: var(--text-secondary); line-height: 1.6; }
+.webcode-approval-command { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; max-height: 40vh; overflow: auto; }

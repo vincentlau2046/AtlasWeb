@@ -78,6 +78,7 @@ export interface ExecutionRoutes {
   pendingSnapshot: (ws: string, session: string) => WebExecutionEvent[]
   queueSnapshot: (workspaceId: string, sessionId: string) => ExecutionQueueSnapshot
   /** B2 审批证据查询（服务端面；workspace 强制限定）。 */
+  approvalPreview: (ws: string, session: string, id: string, turn?: string) => import("./approvalPreview").ApprovalPreview | undefined
   approvalEvidence: (workspaceId: string, filter?: { sessionId?: string; turnId?: string }) => ApprovalEvidence[]
   /** B2 事件回放（kernel replaySince 三态透传：baseline/delta/expired）。 */
   replay: (workspaceId: string, sessionId: string, cursor?: string) => ExecutionReplay
@@ -164,7 +165,17 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
   const rejectModel = (message: string) => ({ status: message === 'modelQueryFailed' ? 503 : 400,
     body: { code: message, message, retryable: message === 'modelQueryFailed' } })
 
+  function approvalPreview(ws: string, session: string, id: string, turn?: string) {
+    if (!options.workspaceAuth.isGranted(ws)) return undefined
+    const event = pending.get(JSON.stringify([ws, session, id]))
+    if (event?.type !== 'approval.requested' || !event.bind.turnId || (turn !== undefined && event.bind.turnId !== turn)) return undefined
+    const digest = (event.payload as { actionDigest?: { previewRef?: unknown } }).actionDigest
+    if (typeof digest?.previewRef !== 'string') return undefined
+    return options.upstream.pendingPreview?.(ws, session, event.bind.turnId, digest.previewRef)
+  }
+
   return {
+    approvalPreview,
     probe: () => ({ enabled: true, supportedV: 0 }),
     dispatch: async (command) => {
       if (typeof command?.type !== 'string' || !(WRITE_COMMAND_TYPES as readonly string[]).includes(command.type)) {
@@ -176,6 +187,24 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
       const pre = bindPrecheck(command)
       if (pre !== null) {
         return { status: pre.code === 'workspaceNotGranted' ? 403 : 400, body: { code: pre.code, message: pre.message, retryable: false } }
+      }
+      // Only the pending server event can establish what the user could inspect.
+      if (command.type === 'approval.decide' && command.payload?.decision === 'approved') {
+        const { workspaceId, sessionId } = command.bind
+        const event = pending.get(JSON.stringify([workspaceId, sessionId, command.payload.approvalId]))
+        if (event?.type === 'approval.requested' && event.bind.turnId === command.bind.turnId) {
+          // Runtime v0 emits these fields but declares only approvalId.
+          const { actionDigest, toolName } = event.payload as {
+            actionDigest?: { path?: unknown; previewRef?: unknown }; toolName?: unknown
+          }
+          const allowed = typeof actionDigest?.previewRef === 'string'
+            ? approvalPreview(workspaceId, sessionId, command.payload.approvalId, command.bind.turnId)?.canApprove === true
+            : toolName === 'Read' && typeof actionDigest?.path === 'string' && !!actionDigest.path
+          if (!allowed) {
+            return { status: 403, body: { code: 'approvalPreviewUnavailable',
+              message: '操作信息不完整，无法批准。请拒绝后重新提出请求。', retryable: false } }
+          }
+        }
       }
       // W-UPLOAD-1 T2：turn.submit 携 attachments → host 组 prompt（§5-8）。
       // 违例 → 400 invalidAttachment 零 upstream 触达；合法 → payload.text

@@ -36,6 +36,7 @@
  * 上限执法归上游 kernel（合同 §8），本件零重复执法，仅透传边界错误码。
  * 零副作用 at import。
  */
+import { StringDecoder } from 'node:string_decoder'
 import { spawn as nodeSpawn, type ChildProcess } from 'node:child_process'
 import {
   createExecutionComposition,
@@ -76,11 +77,16 @@ import { deliveryPath, withTurnDiff } from './turnDiff'
 import { randomUUID } from 'node:crypto'
 import { refreshPersonalConfig } from '../personalMode'
 import { checkCli, startupIssue } from './cliHealth'
+import { readApprovalPreview, type ApprovalPreview } from './approvalPreview'
+import { readTaskSnapshot, supportsTaskAndApprovalWire, taskSessionId } from './taskSnapshot'
 import { observedModels, queryModels, supportsModelContract } from './modelChoices'
 
 export interface ExecutionUpstream {
   startSession?(workspaceId: string, text: string, model?: string): Promise<{ sessionId: string }>
+  taskSnapshot?: (workspace: string, session: string) => ReturnType<typeof readTaskSnapshot>
   queryModels?: (workspaceId: string, ref?: string) => ReturnType<typeof queryModels>
+  observedPermission?: (workspace: string, session: string) => string | undefined
+  pendingPreview?: (workspace: string, session: string, turn: string, ref: string) => ApprovalPreview | undefined
   observedModels?: (workspaceId: string, sessionId: string) => string[]
   checkCli?: () => ReturnType<typeof checkCli>
   /** 合同 §2 六命令一一对应（capability.probe 由 routes 域承载，不经 kernel）。 */
@@ -134,6 +140,8 @@ const mountedAuthorizers = new WeakSet<object>()
  * createExecutionComposition 注入。
  */
 export function createSpawnCliTurnRunner(options: {
+  savePermission?: (workspace: string, session: string, mode?: string) => void
+  livePreviews?: Map<string, ApprovalPreview>
   enableModelMetadata?: boolean
   saveModels?: (workspace: string, session: string, models: string[]) => void
   modelForSession?: (id: string) => string | undefined
@@ -158,8 +166,13 @@ export function createSpawnCliTurnRunner(options: {
       throw new Error(`workspace "${deps.bind.workspaceId}" not granted (runTurn cwd unresolvable)`)
     }
     const model = options.modelForSession?.(deps.bind.sessionId)
-    const metadata = options.enableModelMetadata && supportsModelContract((await checkCli(cliPath)).version)
+    const version = options.enableModelMetadata ? (await checkCli(cliPath)).version : undefined
+    const metadata = supportsModelContract(version)
+    const taskOptIn = supportsTaskAndApprovalWire(version) && taskSessionId.test(deps.bind.sessionId)
+      && (options.takeNewSession?.(deps.bind.sessionId)
+        || (await readTaskSnapshot(cliPath, dir, deps.bind.sessionId)).state === 'ready')
     if (deps.signal.aborted) return 'cancelled'
+    options.savePermission?.(deps.bind.workspaceId, deps.bind.sessionId)
     options.saveModels?.(deps.bind.workspaceId, deps.bind.sessionId, [])
     const child = doSpawn(
       spawnTarget.command,
@@ -176,6 +189,7 @@ export function createSpawnCliTurnRunner(options: {
         deps.bind.sessionId,
         ...(model ? ['--model', model] : []),
         ...(metadata ? ['--model-metadata-version', '1'] : []),
+        ...(taskOptIn ? ['--task-snapshot-version', '1'] : []),
         '--output-format',
         'stream-json',
         '--verbose',
@@ -204,10 +218,26 @@ export function createSpawnCliTurnRunner(options: {
     // 只做 wire ↔ kernel 双向翻译，零 host 直通旁路）。
     const handleApprovalRequest = async (req: StreamJsonApprovalRequest): Promise<void> => {
       const target = ['Read', 'Write', 'Edit', 'MultiEdit'].includes(req.toolName) ? req.inputDigest.file_path : undefined
-      const path = typeof target === 'string' ? relative(dir, resolve(dir, target)) : ''
+      // 0.1.152 silently slices the original input at 200 UTF-16 units.
+      // Check before resolving: shortening the absolute path can hide truncation.
+      const path = typeof target === 'string' && target.length < 200
+        && !/[\\\x00-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/u.test(target)
+        && !target.split('/').some(part => part === '..' || part.trim() !== part)
+        ? relative(dir, resolve(dir, target)) : ''
+      const modern = supportsTaskAndApprovalWire(version)
+      const ref = modern && req.v2?.session === deps.bind.sessionId && options.livePreviews ? randomUUID() : undefined
+      const key = ref ? JSON.stringify([deps.bind.workspaceId, deps.bind.sessionId, deps.bind.turnId, ref]) : undefined
+      const preview = key && req.v2 ? readApprovalPreview(req.toolName, req.v2.kind, req.inputDigest, req.v2.purpose) : undefined
+      if (key && preview) options.livePreviews?.set(key, preview)
+      const clear = () => { if (key) options.livePreviews?.delete(key) }
+      deps.signal.addEventListener('abort', clear, { once: true })
+      child.on('close', clear)
       const decision = await deps.requestApproval({
         toolName: req.toolName,
-        actionDigest: path.length <= 240 && deliveryPath(path) ? { path: path.replaceAll('\\', '/') } : {},
+        actionDigest: ref ? { previewRef: ref } : !modern && path.length <= 240 && deliveryPath(path) ? { path } : {},
+      }).finally(() => {
+        clear()
+        deps.signal.removeEventListener('abort', clear)
       })
       // voidedByCancel（回合取消）不走 wire（C1-e）：零写入——引擎 abort→kill
       // 收口，EOF 即 fail-closed deny。
@@ -215,7 +245,7 @@ export function createSpawnCliTurnRunner(options: {
       const decisionLine = JSON.stringify({
         type: 'approval_response',
         approval_id: req.approvalId,
-        decision,
+        decision: modern && decision === 'approved' && !preview?.canApprove ? 'denied' : decision,
       })
       child.stdin?.write(`${decisionLine}\n`)
     }
@@ -223,8 +253,9 @@ export function createSpawnCliTurnRunner(options: {
     let failedResult = false
     let diagnostics = ''
     let lineBuf = ''
+    const decoder = new StringDecoder('utf8')
     child.stdout?.on('data', (chunk: Buffer | string) => {
-      lineBuf += typeof chunk === 'string' ? chunk : chunk.toString('utf8')
+      lineBuf += typeof chunk === 'string' ? chunk : decoder.write(chunk)
       let idx: number
       while ((idx = lineBuf.indexOf('\n')) >= 0) {
         const line = lineBuf.slice(0, idx)
@@ -247,6 +278,16 @@ export function createSpawnCliTurnRunner(options: {
           failedResult = result.is_error === true
           if (failedResult) issue = startupIssue(line.slice(0, 8192))
           child.stdin?.end()
+        }
+        if (options.savePermission && line.includes('"permission_mode"')) {
+          try {
+            const event = JSON.parse(line)
+            if (event.type === 'system' && event.subtype === 'permission_mode'
+              && event.session_id === deps.bind.sessionId &&
+              ['default', 'acceptEdits', 'plan', 'dontAsk', 'bypassPermissions', 'auto'].includes(event.effective)) {
+              options.savePermission(deps.bind.workspaceId, deps.bind.sessionId, event.effective)
+            }
+          } catch { /* Ignore malformed receipts. */ }
         }
         const text = streamJsonTextDelta(line)
         if (text !== null) deps.emitDelta(text)
@@ -301,6 +342,7 @@ export interface StreamJsonApprovalRequest {
   approvalId: string
   toolName: string
   inputDigest: Record<string, unknown>
+  v2?: { session: string; kind: unknown; purpose: unknown }
 }
 
 /**
@@ -330,6 +372,8 @@ export function streamJsonApprovalRequest(line: string): StreamJsonApprovalReque
     approvalId: rec.approval_id,
     toolName: typeof rec.tool_name === 'string' ? rec.tool_name : 'unknown',
     inputDigest,
+    ...(typeof rec.operation_id === 'string' && rec.operation_id.length > 0 && typeof rec.session_id === 'string'
+      ? { v2: { session: rec.session_id, kind: rec.kind, purpose: rec.purpose } } : {}),
   }
 }
 
@@ -422,7 +466,8 @@ export function createSpawnCliSessionCreator(options: {
       try { refreshPersonalConfig(dir) } catch { throw new Error('atlasConfigRefreshFailed') }
       refreshOnRetry = false
     }
-    const metadata = options.saveModels && supportsModelContract((await checkCli(cliPath)).version)
+    const version = options.saveModels ? (await checkCli(cliPath)).version : undefined
+    const metadata = supportsModelContract(version)
     const child = doSpawn(
       spawnTarget.command,
       // 无 --resume：新会话语义（格 5）。--output-format/--verbose/
@@ -437,6 +482,7 @@ export function createSpawnCliSessionCreator(options: {
         '-p', input.text,
         ...(input.model ? ['--model', input.model] : []),
         ...(metadata ? ['--model-metadata-version', '1'] : []),
+        ...(supportsTaskAndApprovalWire(version) ? ['--task-snapshot-version', '1'] : []),
         ...(input.forkFromSessionId !== undefined ? ['--resume', input.forkFromSessionId, '--fork-session'] : []),
         '--output-format', 'stream-json', '--verbose', '--approval-channel', 'stream-json',
       ],
@@ -537,6 +583,14 @@ export function createExecutionUpstream(options: ExecutionUpstreamOptions): Exec
   // W-DLV-1 T3 收尸 rider：组合根显式注入（launchCli 持宿主退出钩子）或内部
   // 自建（abort 面单飞也组杀——runTurn/creator 共享同实例，注册表单一真源）。
   const reapRider = options.reapRider ?? createReapRider()
+  const livePreviews = new Map<string, ApprovalPreview>()
+  const observedPermissions = new Map<string, string>()
+  const savePermission = (ws: string, session: string, mode?: string) => {
+    const key = JSON.stringify([ws, session])
+    observedPermissions.delete(key)
+    if (mode) observedPermissions.set(key, mode)
+    if (observedPermissions.size > 512) observedPermissions.delete(observedPermissions.keys().next().value!)
+  }
   const recentModels = new Map<string, string[]>()
   const saveModels = (ws: string, session: string, models: string[]) => {
     const key = JSON.stringify([ws, session])
@@ -548,7 +602,7 @@ export function createExecutionUpstream(options: ExecutionUpstreamOptions): Exec
   const firstTurnModels = new Map<string, string>()
   const makeRunner = (first: boolean) => createSpawnCliTurnRunner({
     takeNewSession: () => first,
-    ...(!options.spawn ? { enableModelMetadata: true, saveModels } : {}),
+    ...(!options.spawn ? { enableModelMetadata: true, saveModels, livePreviews, savePermission } : {}),
     ...(first ? { modelForSession: id => firstTurnModels.get(id) } : {}),
     workspaceDir: options.workspaceDir,
     ...(options.spawn !== undefined ? { spawn: options.spawn } : {}),
@@ -595,6 +649,12 @@ export function createExecutionUpstream(options: ExecutionUpstreamOptions): Exec
         if (!('type' in result)) throw new Error(result.message)
         return { sessionId }
       } finally { newSessions.delete(sessionId) }
+    },
+    observedPermission: (ws, session) => observedPermissions.get(JSON.stringify([ws, session])),
+    pendingPreview: (ws, session, turn, ref) => livePreviews.get(JSON.stringify([ws, session, turn, ref])),
+    taskSnapshot: async (ws, session) => {
+      const dir = options.workspaceDir(ws)
+      return dir ? readTaskSnapshot(options.cliPath ?? 'atlas', dir, session) : { state: 'unavailable' }
     },
     observedModels: (ws, session) => recentModels.get(JSON.stringify([ws, session])) ?? [],
     queryModels: async (ws, ref) => {

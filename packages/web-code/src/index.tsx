@@ -32,6 +32,7 @@ import { SidebarColumnView } from './views/SidebarColumnView.tsx'
 import { ConversationView } from './views/ConversationView.tsx'
 import { Composer, type TaskDraft } from './views/Composer.tsx'
 import { StatusStrip } from './views/StatusStrip.tsx'
+import { TaskListPanel } from './views/TaskListPanel'
 import { DeliverablesCard } from './views/DeliverablesCard.tsx'
 import { WorkspaceListPanel } from './views/WorkspaceListPanel.tsx'
 import { NewSessionPanel } from './views/NewSessionPanel.tsx'
@@ -513,6 +514,34 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
         }).catch(() => {})
       return () => { active = false }
     }, [fileApiWsId, conversation.sessionId, draftKey, exec?.terminal?.id, exec?.queue?.runningTurnId])
+    const [taskView, setTaskView] = useState<{ key: string; snapshot: unknown; permissionMode?: string }>()
+    useEffect(() => {
+      const session = conversation.sessionId
+      if (!fileApiWsId || !session || exec?.phase !== 'ready') return
+      const params = new URLSearchParams({ workspaceId: fileApiWsId, sessionId: session })
+      const abort = new AbortController()
+      let timer: ReturnType<typeof setTimeout> | undefined
+      async function read() {
+        try {
+          const res = await fetch('/execution/task-snapshot?' + params, { signal: abort.signal })
+          const result = await res.json()
+          if (abort.signal.aborted) return
+          setTaskView(previous => {
+            if (res.ok && result.state === 'ready') return { key: draftKey, snapshot: result.snapshot,
+              permissionMode: typeof result.permissionMode === 'string' ? result.permissionMode : undefined }
+            return previous?.key === draftKey && result.state !== 'unsupported'
+              ? { key: draftKey, snapshot: undefined } : undefined
+          })
+        } catch {
+          if (!abort.signal.aborted) setTaskView(previous =>
+            previous?.key === draftKey ? { key: draftKey, snapshot: undefined } : undefined)
+        } finally {
+          if (!abort.signal.aborted && exec?.queue.runningTurnId) timer = setTimeout(read, 2000)
+        }
+      }
+      void read()
+      return () => { abort.abort(); clearTimeout(timer) }
+    }, [fileApiWsId, conversation.sessionId, draftKey, exec?.phase, exec?.terminal?.id, exec?.queue.runningTurnId])
     const fileImages = useMemo(() => {
       if (fileApiWsId === null) return undefined
       return {
@@ -678,6 +707,8 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
             phase={exec.phase}
             queue={exec.queue}
             disconnected={!!exec.streamError || exec.reconnecting}
+            approvalScope={fileApiWsId && conversation.sessionId
+              ? { workspaceId: fileApiWsId, sessionId: conversation.sessionId } : undefined}
             pendingApprovals={exec.pendingApprovals}
             settledApprovals={exec.settledApprovals}
             commandError={exec.error?.operation === 'createSession' ? undefined : exec.error}
@@ -696,6 +727,10 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
           />
         )}
         </div>
+        {taskView?.key === draftKey && taskView.permissionMode &&
+          <div role="status">实际权限模式 <code>{taskView.permissionMode}</code></div>}
+        {taskView?.key === draftKey && conversation.sessionId &&
+          <TaskListPanel sessionId={conversation.sessionId} snapshot={taskView.snapshot} />}
         <DeliverablesCard key={'delivery:' + draftKey} conversation={conversation} workspace={fileApiWsId}
           revision={exec?.terminal?.id} openFile={openFile} />
       </div>

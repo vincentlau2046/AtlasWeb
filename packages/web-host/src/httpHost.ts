@@ -585,6 +585,29 @@ export function createHttpHost(options: HttpHostOptions): Server {
             sendJson(res, 403, { error: 'workspace not granted', code: 'workspaceNotGranted' })
             return
           }
+          if (sub === 'approval-preview') {
+            res.setHeader('Cache-Control', 'no-store')
+            const session = url.searchParams.get('sessionId') ?? ''
+            const id = url.searchParams.get('approvalId') ?? ''
+            const preview = executionRoutes.approvalPreview(ws, session, id)
+            sendJson(res, preview ? 200 : 404, preview ?? { error: 'approvalPreviewUnavailable' })
+            return
+          }
+          if (sub === 'task-snapshot') {
+            res.setHeader('Cache-Control', 'no-store')
+            const id = url.searchParams.get('sessionId') ?? ''
+            try {
+              if (await options.execution!.forkTargetInDomain?.(ws, id)) {
+                const { upstream } = options.execution!
+                const snapshot = await upstream.taskSnapshot?.(ws, id)
+                sendJson(res, 200, { ...(snapshot ?? { state: 'unsupported' }),
+                  permissionMode: upstream.observedPermission?.(ws, id) })
+                return
+              }
+            } catch { /* No trusted session or snapshot. */ }
+            sendJson(res, 404, { state: 'unavailable' })
+            return
+          }
           if (sub === 'delivery' || sub === 'attachments') {
             res.setHeader('Cache-Control', 'no-store')
             const id = url.searchParams.get('sessionId') ?? ''

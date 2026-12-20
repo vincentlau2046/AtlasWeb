@@ -47,6 +47,7 @@ export interface ComposerProps {
   phase: ExecutionPhase
   queue: ExecutionStatusModel['queue']
   disconnected?: boolean
+  approvalScope?: { workspaceId: string; sessionId: string }
   pendingApprovals: ExecutionStatusModel['pendingApprovals']
   settledApprovals: ExecutionStatusModel['settledApprovals']
   /** 命令面拒绝明示（status.error；probe 失败走 phase='error' 零渲染，不可达此处）。 */
@@ -65,14 +66,14 @@ export interface ComposerProps {
   upload?: AttachmentUploader
 }
 
-export function Composer({ draft, phase, queue, disconnected, pendingApprovals, settledApprovals, commandError, prefill, onSubmit, onCancel, onRemove, onDecide, upload }: ComposerProps) {
+export function Composer({ draft, phase, queue, disconnected, approvalScope, pendingApprovals, settledApprovals, commandError, prefill, onSubmit, onCancel, onRemove, onDecide, upload }: ComposerProps) {
   // probe=off / disabled / error / probing → 零渲染（执行面不存在，非禁用态）。
   if (phase !== 'ready') return null
   return (
     <div className='webcode-exec-composer' data-exec-composer>
       <QueueList runningTurnId={queue.runningTurnId} queuedTurnIds={queue.queuedTurnIds} onCancel={onCancel} onRemove={onRemove} />
       {pendingApprovals.map(approval => (
-        <ApprovalCard key={approval.approvalId} approvalId={approval.approvalId} turnId={approval.turnId} toolName={approval.toolName} path={approval.path} disabled={disconnected} onDecide={onDecide} />
+        <ApprovalCard key={approval.approvalId} approvalId={approval.approvalId} turnId={approval.turnId} toolName={approval.toolName} path={approval.path} previewUrl={approvalScope && !approval.path ? '/execution/approval-preview?' + new URLSearchParams({ ...approvalScope, approvalId: approval.approvalId }) : undefined} disabled={disconnected} onDecide={onDecide} />
       ))}
       {settledApprovals.length > 0 && <details className="approval-history">
         <summary>审批记录 · {settledApprovals.length} 项</summary>

@@ -6,10 +6,21 @@ import { createHttpHost } from '../src/httpHost'
 import { createLaunchAuth } from '../src/auth'
 import { createSessionHost, type SessionHost } from '../src/sessionHost'
 
+// Route fixtures have no project on disk. Resolve a model deterministically
+// instead of consulting the developer's CLI and personal credentials.
+function fixtureUpstream(options: Parameters<typeof createExecutionUpstream>[0]) {
+  const upstream = createExecutionUpstream(options)
+  upstream.queryModels = async () => ({
+    state: 'ready', choices: [],
+    effectiveDefault: { status: 'resolved', ref: 'fixture/model', source: 'user' },
+  })
+  return upstream
+}
+
 function makeEnv() {
   const auth0 = createWorkspaceAuthorizer()
   auth0.grantWorkspace('ws1', '/tmp/ws1')
-  const upstream = createExecutionUpstream({
+  const upstream = fixtureUpstream({
     actorId: () => 'conn-1',
     workspaceDir: (id) => auth0.workspaceDir(id),
     runTurn: async () => 'completed',
@@ -83,7 +94,7 @@ function makeHttpHost(execution: boolean, opts?: {
     const ws = createWorkspaceAuthorizer()
     ws.grantWorkspace('ws1', '/tmp/ws1')
     if (opts?.mcpPanel) ws.grantWorkspace('main', '/tmp/main')
-    const upstream = createExecutionUpstream({
+    const upstream = fixtureUpstream({
       actorId: () => 'conn-1',
       workspaceDir: (id) => ws.workspaceDir(id),
       runTurn: async () => 'completed',
@@ -198,7 +209,7 @@ describe('格 5: routes.createSession（POST /execution/sessions）', () => {
   const makeEnvG5 = (creator?: (input: { workspaceId: string; text: string }) => Promise<string>) => {
     const auth0 = createWorkspaceAuthorizer()
     auth0.grantWorkspace('ws1', '/tmp/ws1')
-    const upstream = createExecutionUpstream({
+    const upstream = fixtureUpstream({
       actorId: () => 'conn-1',
       workspaceDir: (id) => auth0.workspaceDir(id),
       runTurn: async () => 'completed',
@@ -261,7 +272,7 @@ describe('格 5: httpHost × POST /execution/sessions 路由面', () => {
     const auth = createLaunchAuth({ secret: 'test-secret-0123456789abcdef' })
     const ws = createWorkspaceAuthorizer()
     ws.grantWorkspace('ws1', '/tmp/ws1')
-    const upstream = createExecutionUpstream({
+    const upstream = fixtureUpstream({
       actorId: () => 'conn-1',
       workspaceDir: (id) => ws.workspaceDir(id),
       runTurn: async () => 'completed',
@@ -324,4 +335,56 @@ test('MCP inventory and explicit probe use distinct, workspace-authorized routes
   expect(probe.status).toBe(200)
   expect(await probe.json()).toEqual({ status: 'connected', tools: ['fixture_tool'] })
   expect(calls).toEqual([['inventory', '/tmp/main'], ['probe', '/tmp/main', 'one', 'rev1']])
+})
+
+test('不可核验的命令无法经旧客户端批准，仍可拒绝', async () => {
+  const workspaceAuth = createWorkspaceAuthorizer()
+  workspaceAuth.grantWorkspace('ws1', '/tmp/ws1')
+  const upstream = fixtureUpstream({
+    actorId: () => 'conn-1',
+    workspaceDir: id => workspaceAuth.workspaceDir(id),
+    runTurn: async deps => {
+      await deps.requestApproval({ toolName: 'Bash', actionDigest: {} })
+      return 'completed'
+    },
+  })
+  const routes = createExecutionRoutes({ upstream, workspaceAuth })
+  await routes.dispatch(submit as never)
+  const event = routes.pendingSnapshot('ws1', 'sess1')[0]
+  if (event?.type !== 'approval.requested') throw Error('missing approval')
+  const decide = (decision: string) => routes.dispatch({
+    v: 0, type: 'approval.decide', bind: event.bind,
+    payload: { approvalId: event.payload.approvalId, decision },
+  } as never)
+  expect((await decide('approved')).status).toBe(403)
+  expect(routes.pendingSnapshot('ws1', 'sess1')).toHaveLength(1)
+  expect((await decide('denied')).status).toBe(200)
+  expect(routes.pendingSnapshot('ws1', 'sess1')).toHaveLength(0)
+})
+
+test('完整预览按当前待批的工作区、会话和回合读取，结算后删除访问', async () => {
+  const workspaceAuth = createWorkspaceAuthorizer()
+  workspaceAuth.grantWorkspace('ws1', '/tmp/ws1')
+  const upstream = fixtureUpstream({
+    actorId: () => 'conn-1',
+    workspaceDir: id => workspaceAuth.workspaceDir(id),
+    runTurn: async deps => {
+      await deps.requestApproval({ toolName: 'Bash', actionDigest: { previewRef: 'ref' } })
+      return 'completed'
+    },
+  })
+  upstream.pendingPreview = (ws, session, _turn, ref) =>
+    ws === 'ws1' && session === 'sess1' && ref === 'ref' ? { command: 'echo preview-fixture', canApprove: true } : undefined
+  const routes = createExecutionRoutes({ upstream, workspaceAuth })
+  await routes.dispatch(submit as never)
+  const event = routes.pendingSnapshot('ws1', 'sess1')[0]
+  if (event?.type !== 'approval.requested') throw Error('missing approval')
+  const id = event.payload.approvalId
+  expect(JSON.stringify(event)).not.toContain('echo preview-fixture')
+  expect(routes.approvalPreview('ws1', 'sess1', id)?.command).toBe('echo preview-fixture')
+  expect(routes.approvalPreview('ws1', 'another-session', id)).toBeUndefined()
+  expect(routes.approvalPreview('ws1', 'sess1', id, 'another-turn')).toBeUndefined()
+  expect((await routes.dispatch({ v: 0, type: 'approval.decide', bind: event.bind,
+    payload: { approvalId: id, decision: 'approved' } } as never)).status).toBe(200)
+  expect(routes.approvalPreview('ws1', 'sess1', id)).toBeUndefined()
 })

@@ -175,3 +175,16 @@ describe('ApprovalCard + settled 展示', () => {
     expect(html).toContain('data-exec-approval="ap-2"')
   })
 })
+
+test('审批无法核验时仅允许拒绝，可识别文件允许本次', () => {
+  for (const toolName of ['Bash', 'unknown', 'Edit']) {
+    const card = renderToString(<ApprovalCard approvalId="a" turnId="t" toolName={toolName} onDecide={noop}/>)
+    expect(card).toMatch(/<button disabled=""[^>]*data-exec-approve/)
+    expect(card).toContain('已禁用批准')
+    expect(card).not.toMatch(/<button disabled=""[^>]*data-exec-deny/)
+  }
+  const card = renderToString(<ApprovalCard approvalId="a" turnId="t" toolName="Read" path="test.ts" onDecide={noop}/>)
+  expect(card).toContain('仅允许本次')
+  expect(card).toContain('仅允许本次读取')
+  expect(card).not.toContain('disabled')
+})
