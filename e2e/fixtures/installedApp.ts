@@ -482,11 +482,44 @@ export async function launchInstalledBinPersonal(
   app: InstalledApp,
   opts: { home: string; readyTimeoutMs?: number },
 ): Promise<PersonalBinHandle> {
+  // mock 种子（T0-pw 裁定补personal 族，2026-12-21：canon 禁真实 ~/.atlas
+  // 读取——原 leg 侧 seedAtlasHome 拷真 ~/.atlas 为该波漏网，真网关不可达
+  // 即 502 假红）。mock 端点 = w0138-mock-model.mjs（确定性文本回合）；
+  // settings mock form = provider inferfabric → mock（用户指定形），监督器
+  // 自举拷贝至 data cfg（bootstrap 拷贝语义不变，腿断言比对 home 种子）。
   const binPath = join(app.installDir, 'node_modules', '.bin', 'atlasweb')
   if (!existsSync(binPath)) {
     process.stderr.write('fatal: installed package has no .bin/atlasweb (A1+ self-contained package shape required)\n')
     process.exit(1)
   }
+  const mock = spawn(process.execPath, [join(REPO_ROOT, 'e2e', 'fixtures', 'w0138-mock-model.mjs')], {
+    env: { ...process.env, MOCK_PORT: '0', MOCK_COUNT_FILE: join(opts.home, 'mock-counts.jsonl'), MOCK_MARKER: join(opts.home, 'mock-marker.txt') },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  registerChild(mock, 'personal mock model')
+  const mockPort = await new Promise<number>((resolve, reject) => {
+    let buf = ''
+    const t = setTimeout(() => reject(new Error('personal mock model not ready')), 10_000)
+    mock.stdout?.setEncoding('utf8')
+    mock.stdout?.on('data', (c: Buffer) => {
+      buf += c.toString()
+      const m = buf.match(/\{"ready":true,"port":(\d+)\}/)
+      if (m) { clearTimeout(t); resolve(Number(m[1])) }
+    })
+    mock.once('exit', () => { clearTimeout(t); reject(new Error('personal mock model exited early')) })
+  })
+  const atlasDir = join(opts.home, '.atlas')
+  mkdirSync(atlasDir, { recursive: true })
+  writeFileSync(join(atlasDir, 'settings.json'), JSON.stringify({
+    defaultRole: 'small',
+    providers: { inferfabric: { baseURL: `http://127.0.0.1:${mockPort}/v1`, apiKey: 'e2e-test-placeholder-not-a-real-key', api: 'openai-completions', models: [{ id: 'MockModel-1' }] } },
+    modelRoles: {
+      small: { provider: 'inferfabric', models: [{ model: 'inferfabric/MockModel-1' }] },
+      fast: { provider: 'inferfabric', models: [{ model: 'inferfabric/MockModel-1' }] },
+      premium: { provider: 'inferfabric', models: [{ model: 'inferfabric/MockModel-1' }] },
+    },
+  }), 'utf8')
+  writeFileSync(join(atlasDir, '.credentials.json'), '{}', { mode: 0o600 })
   const nodeDir = dirname(process.execPath)
   const pathSegs = (process.env.PATH ?? '').split(':').filter(seg => seg.length > 0 && !seg.includes('bun'))
   const execPath = [join(REPO_ROOT, 'node_modules', '.bin'), nodeDir, ...pathSegs].join(':')

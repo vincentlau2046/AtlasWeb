@@ -247,7 +247,9 @@ test('S9: a11y——aria-pressed 翻面、组头 aria-expanded 翻面、键盘 T
     await (await revealMenuButton(page, 'short-0001', '[data-session-action="pin"]')).click()
     const pin = row(page, 'short-0001').locator('[data-session-action="pin"]')
     await expect(pin).toHaveAttribute('aria-pressed', 'true')
-    await expect(pin).toHaveAttribute('aria-label', 'Unpin session')
+    // 直推波 UI 本地化（T0-pw 2026-12-21）：英文 aria-label → 中文（取消置
+    // 顶）——可达名本地化随产品语，翻面语义（aria-pressed）本体不变。
+    await expect(pin).toHaveAttribute('aria-label', '取消置顶')
     await (await revealMenuButton(page, 'short-0001', '[data-session-action="pin"]')).click()
     await expect(pin).toHaveAttribute('aria-pressed', 'false')
     // 组建（对话框链）→ 组头翻面。

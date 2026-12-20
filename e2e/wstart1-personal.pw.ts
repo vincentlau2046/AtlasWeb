@@ -36,7 +36,6 @@ import {
   requireCandidateTgz,
   type InstalledApp,
 } from './fixtures/installedApp'
-import { minimalProfileSettings } from './fixtures/engineProfile'
 // 监督器同一派生函数（工单 §T2①「路径走监督器同一派生函数禁字面」）——
 // fixture sanitizePath 桥同例：e2e → 产品 src 单向引用，零反向。
 import { personalPaths } from '../packages/web-host/src/personalMode'
@@ -50,26 +49,6 @@ test.afterAll(() => {
 })
 
 /** 隔离 HOME 预置：真实 ~/.atlas 两文件拷贝（缺席即腿红非静默）+ 环境剖面门控。 */
-function seedAtlasHome(root: string): string {
-  const home = join(root, 'home')
-  const atlasSrc = join(process.env.HOME ?? homedir(), '.atlas')
-  mkdirSync(join(home, '.atlas'), { recursive: true })
-  for (const name of ['settings.json', '.credentials.json']) {
-    const src = join(atlasSrc, name)
-    if (!existsSync(src)) {
-      throw new Error(`fatal: ~/.atlas/${name} missing — real engine config prerequisite (ticket v1.2 seed-source pin)`)
-    }
-    const dst = join(home, '.atlas', name)
-    if (name === 'settings.json' && process.env.ATLASWEB_E2E_MINIMAL_PROFILE === '1') {
-      // 环境剖面门控沿用 execution legs 判例：真凭据保真 + mcpServers 剥除
-      // （引擎 0.1.143 × 真 mcpServers = 回合后悬挂形——engineProfile 判别实证）。
-      writeFileSync(dst, minimalProfileSettings(readFileSync(src, 'utf8')), 'utf8')
-    } else {
-      writeFileSync(dst, readFileSync(src), name === '.credentials.json' ? { mode: 0o600 } : undefined)
-    }
-  }
-  return home
-}
 
 test('personal launch link opens the workbench without a second navigation', async ({ page }) => {
   const home = mkdtempSafe('atlasweb-first-open-')
@@ -132,8 +111,7 @@ test('personal launch link opens the workbench without a second navigation', asy
 
 test('① bare personal mode: bootstrap + friendly link + real turn transcript', async ({ page }) => {
   test.setTimeout(120_000)
-  const root = mkdtempSafe('wstart1-p1-')
-  const home = seedAtlasHome(root)
+  const home = mkdtempSafe('wstart1-p1-home')
   const host = await launchInstalledBinPersonal(installed, { home })
   try {
     // 友好链接面：token 形 + 端口域（v1.2 钉：8940 起顺延上界 +9）。
@@ -152,7 +130,7 @@ test('① bare personal mode: bootstrap + friendly link + real turn transcript',
       expect(statSync(p).mode & 0o777, `cfg ${name} 0600 (per-start copy)`).toBe(0o600)
       expect(
         readFileSync(p).equals(readFileSync(join(home, '.atlas', name))),
-        `cfg ${name} content ≡ seeded real ~/.atlas copy`,
+        `cfg ${name} content ≡ launcher mock seed (home 种子拷贝语义不变——T0-pw mock 种子裁定 personal 族补齐)`,
       ).toBe(true)
     }
     expect(existsSync(paths.scopeDir), 'encoded project dir exists (same derivation fn, no literal)').toBe(true)
@@ -180,22 +158,21 @@ test('① bare personal mode: bootstrap + friendly link + real turn transcript',
     await expect(page.locator('[data-exec-composer]')).toBeVisible({ timeout: 20_000 })
   } finally {
     await host.close()
-    rmSync(root, { recursive: true, force: true })
+    rmSync(home, { recursive: true, force: true })
   }
 })
 
 test('② persistence: run-1 cookie authenticates run-2 with new token', async () => {
   test.setTimeout(120_000)
-  const root = mkdtempSafe('wstart1-p2-')
-  const home = seedAtlasHome(root)
+  const home = mkdtempSafe('wstart1-p2-home')
   try {
     const run1 = await launchInstalledBinPersonal(installed, { home })
     const redeem1 = await fetch(run1.redeemUrl)
     expect(redeem1.status, 'run-1 redeem 200 + set-cookie').toBe(200)
     const setCookies = redeem1.headers.getSetCookie()
-    const cookiePair = (setCookies.find(c => c.startsWith('atlas_session=')) ?? '').split(';')[0]
-    expect(cookiePair.startsWith('atlas_session='), 'session cookie present').toBe(true)
-    expect(cookiePair.length, 'cookie value nonempty').toBeGreaterThan('atlas_session='.length)
+    const cookiePair = (setCookies.find(c => c.startsWith('atlas_session_')) ?? '').split(';')[0]
+    expect(cookiePair.startsWith('atlas_session_'), 'session cookie present (per-instance suffix form——直推波多实例防撞)').toBe(true)
+    expect(cookiePair.length, 'cookie value nonempty').toBeGreaterThan('atlas_session_'.length)
     const secret1 = readFileSync(personalPaths(run1.dataDir).secretPath).toString()
     await run1.close()
     // run-2 同 HOME：新 token（每 launch 就绪新铸）+ secret-file 恒等（O_EXCL）。
@@ -218,6 +195,6 @@ test('② persistence: run-1 cookie authenticates run-2 with new token', async (
       await run2.close()
     }
   } finally {
-    rmSync(root, { recursive: true, force: true })
+    rmSync(home, { recursive: true, force: true })
   }
 })

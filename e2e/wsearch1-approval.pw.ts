@@ -73,9 +73,17 @@ function makeApprovalShim(): ApprovalShim {
   const homeDir = join(dir, 'home') // 合成 HOME（shim 自带 config，零真实凭据触达）
   const wireLogPath = join(dir, 'wire.log')
   const cliPath = join(dir, 'atlas')
+  // T0-pw batch-1 同形（wupload1 先例）：0.1.31+ createSession 前置模型
+  // 契约（checkCli --version + models resolve）——shim 须应答契约面（旧
+  // 一行 echo rig → 503 modelQueryFailed → running 不现假红）。argv 录制
+  // 语义不变。
   writeFileSync(cliPath, [
     '#!/bin/sh',
-    'if [ "$1" = --version ]; then echo 0.1.146; exit 0; fi',
+    'if [ "$1" = "--version" ]; then echo "0.1.156 (AtlasCode)"; exit 0; fi',
+    'if [ "$1" = "models" ]; then',
+    '  printf \'{"schemaVersion":1,"effectiveDefault":{"status":"resolved","ref":"inferfabric/fabric-lite","source":"user"},"choices":[]}\'',
+    '  exit 0',
+    'fi',
     `HOME='${homeDir}'`,
     'export HOME',
     `prev=''`,
@@ -85,7 +93,7 @@ function makeApprovalShim(): ApprovalShim {
     `  prev=$a`,
     `done`,
     `[ -n "$session" ] || session='short-0001'`,
-    `req="{\\"type\\":\\"approval_request\\",\\"approval_id\\":\\"${CHILD_APPROVAL_ID}\\",\\"tool_name\\":\\"${TOOL_NAME}\\",\\"input_digest\\":{},\\"session_id\\":\\"$session\\"}"`,
+    `req="{\\"type\\":\\"approval_request\\",\\"approval_id\\":\\"${CHILD_APPROVAL_ID}\\",\\"tool_name\\":\\"${TOOL_NAME}\\",\\"input_digest\\":{\\"state\\":\\"complete\\",\\"fields\\":{\\"query\\":\\"atlasweb wsearch1 shim probe\\"}},\\"session_id\\":\\"$session\\",\\"operation_id\\":\\"op-wsearch1-1\\",\\"kind\\":\\"network\\",\\"purpose\\":\\"wsearch1 shim probe query\\"}"`,
     `printf '%s\\n' "$req" >> '${wireLogPath}'`,
     `printf '%s\\n' "$req"`,
     `IFS= read -r response`,
