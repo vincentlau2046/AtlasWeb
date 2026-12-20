@@ -5,11 +5,15 @@
  *
  * 载体 = cliPath shim（W-WEB-1 T3 放行形注入 + W-UPLOAD-1 先例）：脚本化
  * 真实 stdout 形——approval-channel stream-json 协议行 `type:'approval_request'`
- * + C1-c 五字段 `{approval_id, tool_name:'WebSearch', input_digest:{},
- * session_id}`（session_id 在场；空 digest = 生产同形——CLI approvalChannel
- * DIGEST_KEYS 无 query 键，WebSearch 输入仅 query ⇒ 生产审批形 digest:{}，
- * 不虚构 query）。shim 合成 HOME（§0.8：不触真实凭据），stdin 读恰一条
- * 决策行回执 + 录 wire 日志（③组等式判据面），result 行收口 exit 0。
+ * + wire v2 形（T0-pw 专诊 2026-12-21 代际更新）：`{approval_id,
+ * tool_name:'WebSearch', input_digest:{state:'complete',fields:{query}},
+ * session_id, operation_id, kind:'network', purpose}`（0.1.155+ preview 门
+ * 要约 complete digest——确定性探针 query = rig 对真引擎契约形建模，零真实
+ * 搜索行为存续）+ 契约应答三件（--version/models resolve/permissions
+ * capabilities——0.1.31 模型契约 + 0.1.156 W-APPROVALRULES capabilities，
+ * batch-1 wupload1 同形续）。shim 合成 HOME（§0.8：不触真实凭据），stdin
+ * 读恰一条决策行回执 + 录 wire 日志（③组等式判据面），result 行收口
+ * exit 0。
  *
  * 腿 ①（批准）/ 腿 ②（拒绝，继承 ① 全部组内等式 + 恰一断言，取 denied 形）：
  * - SSE 挂点先于回合提交（订阅建立先于 submit，防首事件丢帧假红）。
@@ -93,6 +97,15 @@ function makeApprovalShim(): ApprovalShim {
     `  prev=$a`,
     `done`,
     `[ -n "$session" ] || session='short-0001'`,
+    // permissions capabilities 契约应答（T0-pw 专诊 2026-12-21，batch-1
+    // wupload1 同形续）：0.1.156 W-APPROVALRULES 波宿主于 attach/决策时点
+    // 查 capabilities（D6 形）——旧 shim 落空即走 approval_request 分支 =
+    // 12x 调用环根因（shim 侧 rig 粗糙形，定性证据 = argv 取证 11x
+    // permissions + 1x 真 turn，零重放零重发，T08 红线不涉）。
+    'if [ "$1" = "permissions" ]; then',
+    '  printf \'{"v":1,"workspace_id":"ws-exec","session_id":null,"model":null,"modes":{"auto":{"available":false},"bypassPermissions":{"available":true}},"rules":{"v":1}}\'',
+    '  exit 0',
+    'fi',
     `req="{\\"type\\":\\"approval_request\\",\\"approval_id\\":\\"${CHILD_APPROVAL_ID}\\",\\"tool_name\\":\\"${TOOL_NAME}\\",\\"input_digest\\":{\\"state\\":\\"complete\\",\\"fields\\":{\\"query\\":\\"atlasweb wsearch1 shim probe\\"}},\\"session_id\\":\\"$session\\",\\"operation_id\\":\\"op-wsearch1-1\\",\\"kind\\":\\"network\\",\\"purpose\\":\\"wsearch1 shim probe query\\"}"`,
     `printf '%s\\n' "$req" >> '${wireLogPath}'`,
     `printf '%s\\n' "$req"`,
@@ -283,7 +296,15 @@ async function runApprovalLeg(page: Page, host: ExecutionHostHandle, shim: Appro
   expect(resLines.length, '恰一 CLI 响应行（恰一结算 CLI 侧）').toBe(1)
   const childApprovalId = reqLines[0]!.approval_id
   expect(reqLines[0]!.tool_name, 'shim 请求 tool_name = WebSearch（C1-c 生产同形）').toBe(TOOL_NAME)
-  expect(reqLines[0]!.input_digest, '生产同形：input_digest = {}（空摘要，不虚构 query）').toEqual({})
+  // wire v2 代际 refit（T0-pw 专诊 2026-12-21）：0.1.155+ preview 门要约
+  // complete digest（审批可批前提）——shim 的确定性探针 query = rig 对真
+  // 引擎契约形的建模（真引擎 digest 携模型实 query；「不虚构」纪律的本意
+  // = 零真实搜索行为，存续不变：shim 仅建模审批握手，搜索永不执行）。
+  expect(reqLines[0]!.input_digest, 'wire v2：input_digest complete + query 字段（preview 门要约）').toEqual({
+    state: 'complete',
+    fields: { query: 'atlasweb wsearch1 shim probe' },
+  })
+  expect(reqLines[0]!.kind, 'wire v2：kind=network').toBe('network')
   expect(typeof reqLines[0]!.session_id, 'C1-c 五字段：session_id 在场').toBe('string')
   expect(resLines[0]!.approval_id, '③组内：child request approval_id = stdin 响应 approval_id').toBe(childApprovalId)
   expect(childApprovalId, '③组与前两组不互等：child 命名空间 ≠ kernel 命名空间').not.toBe(approvalId)
