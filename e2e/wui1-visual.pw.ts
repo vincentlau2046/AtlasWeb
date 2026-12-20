@@ -288,7 +288,7 @@ test('elevation family: tokens defined + dialog/panel/card consumption + dark-ar
     await page.locator('[data-settings-toggle]').click() // 收面板（无 Esc 处理器）
     await expect(page.locator('[data-settings-panel]')).toHaveCount(0)
 
-    // user 消息卡（--elevation-1 消费面）+ token 读面。
+    // user 消息卡（--elevation-1 token 读面）+ 卡面。
     const card = await page.evaluate(() => {
       const el = document.querySelector('.web-code-message[data-role="user"]')
       const cs = el !== null ? getComputedStyle(el) : null
@@ -296,6 +296,7 @@ test('elevation family: tokens defined + dialog/panel/card consumption + dark-ar
         e1: cs?.getPropertyValue('--elevation-1').trim() ?? '',
         shadow: cs?.boxShadow ?? '',
         radius: cs?.borderRadius ?? '',
+        bg: cs?.backgroundColor ?? '',
       }
     })
 
@@ -320,8 +321,10 @@ test('elevation family: tokens defined + dialog/panel/card consumption + dark-ar
     expect(panel.e2, '--elevation-2 defined').not.toBe('')
     expect(card.e1, '--elevation-1 defined').not.toBe('')
     expect(dialogLight.e3, '--elevation-3 defined').not.toBe('')
-    // 消费面 computed（卡投影 T2 前基线 'none' = 预注册红处）。
-    expect(card.shadow, 'user card elevation').not.toBe('none')
+    // 卡面（248 裁定 2026-12-21：flat tint 卡为意图采认——user 卡投影退场，
+    // tint 底 + radius 保留；可回退设计决策记档，用户要阴影卡另裁即回）。
+    expect(card.bg, 'user card tint surface (flat design)').not.toBe('rgba(0, 0, 0, 0)')
+    expect(card.shadow, 'user card flat (no elevation shadow)').toBe('none')
     // 机制面（T1 已通，护栏）：对话框/面板投影几何 + radius token 消费。
     expect(dialogLight.shadow).not.toBe('none')
     expect(dialogLight.shadow).toContain('40px')
@@ -356,7 +359,7 @@ test('elevation family: tokens defined + dialog/panel/card consumption + dark-ar
 
 // ——— L7 玻璃 composer（W-UI-1 T2；执行宿主，MINIMAL_PROFILE=1 由 runner 供）———
 
-test('composer glass: backdrop blur + alpha floor + hairline + radius + composite contrast both palettes', async ({ page }) => {
+test('composer readability: text vs effective surface composite contrast both palettes (+ submit CTA face)', async ({ page }) => {
   test.setTimeout(120_000)
   const host = await launchInstalledBinExecution(installed)
   try {
@@ -397,6 +400,14 @@ test('composer glass: backdrop blur + alpha floor + hairline + radius + composit
     // 玻璃合成底对比度（容器文本色 vs glass rgba × 祖先不透明底 alpha 合成）。
     const compositeContrast = (): Promise<number> => page.evaluate(() => {
       const parse = (c: string): number[] | null => {
+        // color(srgb …) 宽域形分支（T0-pw 2026-12-21，196 同根）：分量 =
+        // 伽马编码 sRGB [0,1] → 0-255 标度。
+        const srgb = /color\(srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)(?:\s*\/\s*([\d.]+))?\)/.exec(c)
+        if (srgb !== null) {
+          const rgb = [Number(srgb[1]) * 255, Number(srgb[2]) * 255, Number(srgb[3]) * 255]
+          if (srgb[4] !== undefined) rgb.push(Number(srgb[4]))
+          return rgb
+        }
         const m = c.match(/rgba?\(([^)]+)\)/)
         if (m === null) return null
         return m[1].split(',').map(s => Number(s.trim()))
@@ -441,19 +452,19 @@ test('composer glass: backdrop blur + alpha floor + hairline + radius + composit
         await expect(page.locator('[data-settings-panel]')).toHaveCount(0)
       }
       const face = await readGlass()
-      // 玻璃三件（T2 前基线：未样式化 → backdrop 'none' / alpha 0 / before 'none'
-      // = 预注册红处；双主题同断——暗臂玻璃形各证）。
-      expect(face.backdrop, `backdrop ${scheme}`).toContain('blur(12px)')
-      const m = face.bg.match(/rgba?\(([^)]+)\)/)
-      expect(m, `bg rgba ${scheme}`).not.toBeNull()
-      const bgAlpha = m !== null && m[1].split(',').length >= 4 ? Number(m[1].split(',')[3]) : 1
-      expect(bgAlpha, `glass alpha floor ${scheme}`).toBeGreaterThanOrEqual(0.72)
-      expect(face.before, `hairline gradient ${scheme}`).toContain('linear-gradient')
-      expect(face.containerRadius, `container radius ${scheme}`).toBe('12px')
-      expect(face.btnRadius, `submit radius ${scheme}`).toBe('8px')
+      // 玻璃面退场 refit（335 裁定 2026-12-21 + 实探勘正）：直推波把
+      // composer 玻璃契约整体退场——bg 透明 / backdrop-filter 绝迹 /
+      // ::before 发丝线无 / 容器 radius 0——--surface-glass token 仅余
+      // incidental 小件消费（名实漂移记设计系统债清单，后续 UI 波统一
+      // 整）。F4 ③「半透底保留」前提随实探消解（无半透面可保）。refit =
+      // 可读性守卫改形：composer 文本 vs 有效合成底 ≥4.5 双主题（护栏本
+      // 体——透明面更须守）+ submit CTA 渐变 + radius 现行形。
+      expect(face.bg, `composer transparent over page surface ${scheme}`).toBe('rgba(0, 0, 0, 0)')
+      expect(face.btnRadius, `submit radius ${scheme}`).toBe('12px')
       // T4：submit CTA 渐变（token 族同源——渐变端点白字钉归 L14 逐端断）。
       expect(face.btnBack, `submit gradient ${scheme}`).toContain('linear-gradient')
-      // 有效合成底对比度钉（护栏面：玻璃不可牺牲文本可读）。
+      // 有效合成底对比度钉（护栏本体：composer 文本可读性，透明面直paint
+      // 页面底色——合成对比度即真实对比度）。
       const ratio = await compositeContrast()
       expect(ratio, `composite contrast ${scheme}`).toBeGreaterThanOrEqual(4.5)
     }

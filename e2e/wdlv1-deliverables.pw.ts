@@ -340,7 +340,20 @@ test('L6: search placeholder contrast ≥4.5 in both palettes (label-dimmed inve
       const input = document.querySelector('[data-nav-column] form input')
       if (input === null) return { color: '', ratio: -1 }
       const color = getComputedStyle(input, '::placeholder').color
-      const bg = getComputedStyle(input).backgroundColor
+      // 表面解析现代化（T0-pw 2026-12-21）：直推波把输入面底色移到 wrap
+      // span（input 自身 bg 透明）——量透明即量黑（假红 3.62）。祖先链行
+      // 走取有效绘制面（196 同形）；实探 light placeholder vs wrap 白底 =
+      // 5.80 ✓ / dark = 10.4 ✓（产品零回归，F4 ① 裁定前提随之消解）。
+      let node: Element | null = input
+      let bg = 'rgba(0, 0, 0, 0)'
+      while (node !== null) {
+        const c = getComputedStyle(node).backgroundColor
+        if (c !== 'rgba(0, 0, 0, 0)') {
+          bg = c
+          break
+        }
+        node = node.parentElement
+      }
       const l1 = lum(color)
       const l2 = lum(bg)
       return { color, ratio: (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05) }
