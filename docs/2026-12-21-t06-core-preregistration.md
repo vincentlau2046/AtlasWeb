@@ -20,6 +20,8 @@
 
 **终验**：T06 全序列 GREEN 44.2s（候选件 c822289c：三轮直过 + reload + 分支 A 显示 re-derive == 引擎生效 + 第四轮直过 + 退出回归审批卡复现 + marker-5 零落盘）；回归 wperm1 全族 + first-wave-execution 全文件 **18 passed / 1 failed**（唯红 = first-wave:257「243 discovery fail-closed」W1 rider 在案账，零附带伤）；bun gate 记录见 commit。
 
+**F4 收讫 + settle 窗裁定（2026-12-21）**：修复收讫 gate 过。**settle 窗 payload = 过渡采认**——现形（窗内落 default + 「未确认按审批呈现」明示）= 0.1.38 内 fail-closed 过渡形（有明示非静默降级，合规）；**目标语义钉 W2**：窗内用户已显式 Bypass 确认的，payload 应随宿主**草稿引用绑定 + 授权版本校验**（建会话单次转移，手册 W2「还没有 session 的首轮用宿主绑定的草稿引用」路径），授权不可核（无引用/版本不符）才 fail-closed default——W2 开工时一并落，本卡不扩面。三面孔链之「确认了又变审批」轻微复发向 = W2 落地消除。
+
 **三面孔链记档（F4 点名）**：用户原始故障报告至此三张已解释面孔 = 环境错配 / 正交缺失 / 显示谎报——同一权限显示族，本卡修第三面孔。
 
 
