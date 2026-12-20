@@ -1,4 +1,15 @@
-# T06 扩展形腿预注册草案（2026-12-21，atlasweb-main 测试实施；F4 收讫 gate 后启 + 候 review 预审 / F4 会签）
+# T06 扩展形腿预注册草案（2026-12-21，atlasweb-main 测试实施；F4 会签 + review 预审双齐 2026-12-21——落码讫）
+
+## 双批裁示（2026-12-21）
+
+- **review 预审批准**：E/F 两腿形准；F 腿文本形定谳（canon 本体 = 选态保持 + 回执真相，非分类器行为）；**硬要求 = F 腿 beforeAll 分段探针三段证据留 fixture 判据**（workspace_untrusted → model_unsupported → available；种子未生效腿 RED 带阶段归因，禁静默空转绿——已落 harness seedProbe + 腿 pre-flight 断言）；**边界记档：auto 分类器执行 face（T04：分类拒绝/恢复/零推理）归 T04 双端验收面，不入 canon**——防后续顺手塞回；marker-aN 与 Bypass 腿 marker-N 无碰撞 ✓；E 腿明确不走 Always-offer 规则面（W4 域）。
+- **F4 会签放行**：116@16 预注册披露照办；F 腿文本形采认（工具形须分类器确定性 mock = rig 面扩大不值当，Auto 工具分类确定性属引擎侧域）；env 两键（trustSeed/autoCapable）入 harness 认可（种子写隔离临时配置非真实 ~/.atlas，mock 种子纪律一致）；轮间 settle 门折入。
+
+## 实施落账（2026-12-21，canon 116@16 实测核 + wperm1 全族 8/8 GREEN）
+
+- **分段探针重排定谳**（首跑 pre-flight 在分段 B 拦下——硬要求兑现）：初排分段 B 期待「信任种子 + 无 flag → model_unsupported」实收 available——**引擎语义实证**：模型门 = **模型存在性**（有模型条目即 available），`supportsAutoMode` 非必需门（缺省即支持），端点健康亦非门（死端口不改判；手探死端口 + flag → available = flag 越过健康检查的旁证）；手探的 model_unsupported 实为**无模型配置**形。重排 = 每段隔离一门：A 无信任种子（有模型）→ workspace_untrusted；B +信任种子 +无模型形（`__unset__`，C 腿同款构造）→ model_unsupported；C +真 settings（模型在 + flag 显式声明）→ available=true。重排后 8/8 全绿（pre-flight 三段 + F 腿三轮 26.4s + E 腿 23.8s + 既有六腿）。
+- **supportsAutoMode 角色注记（引擎语义发现，呈 F4/review 旁证）**：该字段 = per-model 显式声明位，缺省即支持——0.1.156 的 auto 门 = 信任 ∧ 模型已配置，flag 非门。若产品意图为「仅声明模型可用 auto」，现语义与意图有缝（候引擎侧裁量，不入本卡）。
+
 
 ## 腿定义
 

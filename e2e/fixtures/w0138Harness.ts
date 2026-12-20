@@ -47,6 +47,9 @@ export interface W0138Handle {
   mockCountFile: string
   /** 测试项目目录（marker 文件断言面）。 */
   workspaceDir: string
+  /** T06 扩展 F 腿分段探针账（trustSeed ∧ autoCapable 同给时在案；review 硬
+   *  要求 = 三段证据 fixture 判据，禁「种子未生效但腿静默过」）。 */
+  seedProbe?: { stageA?: string; stageB?: string; stageC?: boolean }
   close(): Promise<void>
 }
 
@@ -63,8 +66,10 @@ interface W0138Options {
 
 /** settings 种子：providers.inferfabric → mock + 三 role 指定（用户指定 provider 名形）。
  *  modelId '__unset__' = providers 置空 + roles 悬空引用（C 腿「模型尚未配置」构造形——
- *  mock 恒 200 无模型校验，列表外 id 会被引擎 fallback 跑通，故用 provider 悬空形）。 */
-export function writeSeedSettings(configDir: string, mockPort: number, modelId: string): void {
+ *  mock 恒 200 无模型校验，列表外 id 会被引擎 fallback 跑通，故用 provider 悬空形）。
+ *  autoCapable = 模型条目 +supportsAutoMode（T06 扩展 F 腿：capabilities auto.available
+ *  门二键之二；引擎 zod schema 字段，dist 反编译实证）。 */
+export function writeSeedSettings(configDir: string, mockPort: number, modelId: string, autoCapable = false): void {
   mkdirSync(configDir, { recursive: true })
   const unset = modelId === '__unset__'
   const settings = {
@@ -74,7 +79,7 @@ export function writeSeedSettings(configDir: string, mockPort: number, modelId: 
         baseURL: `http://127.0.0.1:${mockPort}/v1`,
         apiKey: 'e2e-test-placeholder-not-a-real-key',
         api: 'openai-completions',
-        models: [{ id: modelId }],
+        models: [{ id: modelId, ...(autoCapable ? { supportsAutoMode: true } : {}) }],
       },
     },
     modelRoles: {
@@ -161,6 +166,14 @@ export async function startW0138Env(opts: {
   modelId?: string
   /** marker 绝对路径（mock touch 目标；腿侧断言存在性）。 */
   markerPath: string
+  /** T06 扩展 F 腿：信任种子（`<cfgDir>/.atlas.json` projects[<workspace realpath>].
+   *  hasTrustDialogAccepted = 引擎 computeTrustDialogAccepted 读取形，dist 反编译
+   *  实证；种子写隔离临时配置，非真实 ~/.atlas——mock 种子纪律同）。 */
+  trustSeed?: boolean
+  /** T06 扩展 F 腿：settings 模型条目 supportsAutoMode:true（capabilities auto
+   *  available 门二键之二）。trustSeed ∧ autoCapable 同给 → 分段探针三段证据
+   *  （workspace_untrusted → model_unsupported → available）留 fixture 判据。 */
+  autoCapable?: boolean
   readyTimeoutMs?: number
 }): Promise<W0138Handle & { installRoot: string }> {
   const { installDir, root } = coInstall(opts.webTgz, opts.codeTgz)
@@ -190,6 +203,23 @@ export async function startW0138Env(opts: {
   const mockPort = await mockReady
   const modelId = opts.modelId ?? 'MockModel-1'
   writeSeedSettings(configDir, mockPort, modelId)
+  // T06 扩展 F 腿分段探针（review 硬要求）——每段隔离一门，实证定谳：
+  // A 无信任种子（有模型）→ workspace_untrusted（信任门）；
+  // B +信任种子 +无模型形（'__unset__'，C 腿同款构造）→ model_unsupported
+  //   （模型存在性门——实证：有模型条目即 available，supportsAutoMode 非
+  //   必需门（缺省即支持），端点健康亦非门（死端口不改判））；
+  // C +真 settings（模型在 +supportsAutoMode 显式声明）→ available=true。
+  // 任一段不合 = 腿侧 RED 带阶段归因，禁静默空转绿。
+  let seedProbe: { stageA?: string; stageB?: string; stageC?: boolean } | undefined
+  if (opts.trustSeed === true && opts.autoCapable === true) {
+    seedProbe = {}
+    seedProbe.stageA = (await probeCapabilities(installDir, homeDir, configDir, workspaceDir)).reason
+    writeFileSync(join(configDir, '.atlas.json'), JSON.stringify({ projects: { [realpathSync(workspaceDir)]: { hasTrustDialogAccepted: true } } }), 'utf8')
+    writeSeedSettings(configDir, mockPort, '__unset__')
+    seedProbe.stageB = (await probeCapabilities(installDir, homeDir, configDir, workspaceDir)).reason
+    writeSeedSettings(configDir, mockPort, modelId, true)
+    seedProbe.stageC = (await probeCapabilities(installDir, homeDir, configDir, workspaceDir)).autoAvailable
+  }
   const secretFile = join(root, 'secret-file')
   writeFileSync(secretFile, randomSecret(), { mode: 0o600 })
 
@@ -225,6 +255,7 @@ export async function startW0138Env(opts: {
     redeemUrl: `${`http://127.0.0.1:${ready.port}`}/?token=${ready.token}`,
     mockCountFile: countFile,
     workspaceDir,
+    ...(seedProbe !== undefined ? { seedProbe } : {}),
     installRoot: root,
     close: async () => {
       void reapChild(host, { label: 'w0138 host' })
@@ -236,4 +267,28 @@ export async function startW0138Env(opts: {
 
 function randomSecret(): string {
   return randomBytes(32).toString('base64url')
+}
+
+/** 引擎 CLI capabilities 探针（T06 扩展 F 腿分段证据判据；进程自退零登记）。 */
+function probeCapabilities(installDir: string, homeDir: string, configDir: string, workspaceDir: string): Promise<{ autoAvailable: boolean; reason?: string }> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(join(installDir, 'node_modules', '.bin', 'atlas'), ['permissions', 'capabilities', '--json', '--version-contract', '1'], {
+      cwd: workspaceDir,
+      env: { ...process.env, HOME: homeDir, ATLAS_CONFIG_DIR: configDir },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+    let out = ''
+    const timer = setTimeout(() => { child.kill('SIGKILL'); reject(new Error('capabilities probe timeout')) }, 15_000)
+    child.stdout?.setEncoding('utf8')
+    child.stdout?.on('data', (c: string) => { out += c })
+    child.on('error', (e: Error) => { clearTimeout(timer); reject(e) })
+    child.on('exit', (code) => {
+      clearTimeout(timer)
+      if (code !== 0) { reject(new Error(`capabilities probe exit ${code}`)); return }
+      try {
+        const parsed = JSON.parse(out.trim().split('\n').pop() ?? '{}') as { modes?: { auto?: { available?: boolean; reason?: string } } }
+        resolve({ autoAvailable: parsed.modes?.auto?.available === true, reason: parsed.modes?.auto?.reason })
+      } catch (error) { reject(error) }
+    })
+  })
 }

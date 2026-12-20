@@ -21,6 +21,19 @@
  *   marker-5 零落盘。腿级 timeout 放宽 180s（预注册裁示③：单腿 5 轮 +
  *   reload 预算）。mock 规则 5 随腿扩展：prompt 显式 marker-<名> →
  *   $MOCK_MARKER 同目录同名落盘（wperm1 族重建路径逐字同原形，零波及）。
+ *   分支 B 判定成立 → T06-B 修复卡 @64ef818（显示态单源化）闭卡，本腿
+ *   转正 GREEN。
+ * - **T06 扩展形腿**（+2 → **116@16**；预注册
+ *   docs/2026-12-21-t06-extended-preregistration.md——F4 会签 + review
+ *   预审双齐 2026-12-21）：E-审批三轮保持（默认 env：card → 仅允许本次
+ *   → marker-ext-a-N → 回执「实际生效 · 审批」×3 + 选态零漂移 + 三轮各有
+ *   卡 = 门未失守；明确不走 Always-offer 规则面——W4 域）+ F-Auto 三轮
+ *   保持（信任种子 env：三轮文本回合回执「实际生效 · 自动」+ select 恒
+ *   auto，hydrate 轴复用；**F 腿文本形定谳**——选态保持与显示一致为本体，
+ *   auto 分类器执行 face 归 T04 双端验收不入 canon）。**review 硬要求**：
+ *   F 腿 beforeAll 分段探针三段证据（workspace_untrusted → model_
+ *   unsupported → available）留 fixture 判据（harness seedProbe），种子未
+ *   生效腿 RED 带阶段归因，禁静默空转绿。轮间 settle 门折入（T06-B 教训）。
  * - **两形守卫**（Atlasweb-review 条件 1）：providers 悬空（unknown_model
  *   400 前置拒，envC）+ atlasModelRequired 臂（envD：mock 引擎分类错误——
  *   body.model ∉ mock /v1/models → 400 Unknown model → 引擎流内失败 →
@@ -49,6 +62,8 @@ let envC: W0138Handle | undefined
 let envD: W0138Handle | undefined
 let envE: W0138Handle | undefined
 let envF: W0138Handle | undefined
+let envG: W0138Handle | undefined
+let envH: W0138Handle | undefined
 
 test.beforeAll(async () => {
   if (!codeTgz) { process.stderr.write(`wperm1: ${SKIP_REASON}\n`); return }
@@ -68,6 +83,11 @@ test.beforeAll(async () => {
   // 腿 T06：核心形序列（marker-t06-N 逐轮族——markerPath 指首件定同目录，
   // mock 规则 5 按 prompt 名落 $MOCK_MARKER 同目录 marker-t06-N）
   envF = await startW0138Env({ webTgz, codeTgz: codeTgz!, markerPath: join(app.installDir, 'marker-t06-1') })
+  // 腿 T06-E：审批三轮保持（默认 env；marker-ext-a-N 逐轮族）
+  envG = await startW0138Env({ webTgz, codeTgz: codeTgz!, markerPath: join(app.installDir, 'marker-ext-a-1') })
+  // 腿 T06-F：Auto 三轮保持（信任种子 env——trustSeed + autoCapable 双键，
+  // 分段探针三段证据留 seedProbe fixture 判据；F 腿文本回合零 marker 用途）
+  envH = await startW0138Env({ webTgz, codeTgz: codeTgz!, markerPath: join(app.installDir, 'marker-ext-f-unused'), trustSeed: true, autoCapable: true })
 })
 
 test.afterAll(async () => {
@@ -77,6 +97,8 @@ test.afterAll(async () => {
   await envD?.close()
   await envE?.close()
   await envF?.close()
+  await envG?.close()
+  await envH?.close()
   cleanupInstalled(app)
 })
 
@@ -230,4 +252,76 @@ test('T06 核心形：Bypass 连续三轮直过 → 刷新续接（显示真相�
   await page.locator('[data-exec-submit]').click()
   await expect(page.locator('[data-exec-approval]')).toBeVisible({ timeout: 60_000 })
   await expect.poll(() => existsSync(marker(5)), { timeout: 5_000 }).toBe(false)
+})
+
+// —— T06 扩展形双腿（预注册 docs/2026-12-21-t06-extended-preregistration.md；
+// F4 会签 + review 预审双齐 2026-12-21：E 审批三轮保持 + F Auto 三轮保持 =
+// 手册验收行后半「审批和 Auto 各连续三轮保持」。轮间 settle 门折入；分类器
+// 执行 face 归 T04 双端验收不入 canon；E 腿明确不走 Always-offer 规则面
+// （W4 域）。） ——
+
+test('T06-E 审批三轮保持：逐轮审批门（卡→仅允许本次→marker→回执审批）+ 选态零漂移', async ({ page }) => {
+  test.skip(!codeTgz, SKIP_REASON)
+  test.setTimeout(180_000)
+  const installDir = app!.installDir
+  const markerA = (n: number): string => join(installDir, `marker-ext-a-${n}`)
+  await page.goto(envG!.redeemUrl)
+  for (const n of [1, 2, 3]) {
+    if (n === 1) {
+      await page.getByRole('textbox', { name: '首条消息' }).fill('请用 Bash 工具创建标记文件 marker-ext-a-1。')
+      await page.getByRole('button', { name: '发送' }).click()
+    } else {
+      await expect(page.locator('[data-exec-input]')).toBeEditable({ timeout: 30_000 })
+      await page.locator('[data-exec-input]').fill(`请用 Bash 工具创建标记文件 marker-ext-a-${n}。`)
+      await page.locator('[data-exec-submit]').click()
+    }
+    // 审批门前置：卡在场 → 仅允许本次（仅本次形，Always-offer 规则面不沾）
+    const card = page.locator('[data-exec-approval]')
+    await expect(card).toBeVisible({ timeout: 60_000 })
+    await page.getByRole('button', { name: '仅允许本次' }).click()
+    await expect(card).toBeHidden({ timeout: 30_000 })
+    await expect.poll(() => existsSync(markerA(n)), { timeout: 30_000 }).toBe(true)
+    await expect(page.getByText('实际生效 · 审批')).toBeVisible({ timeout: 30_000 })
+    // 轮间 settle 门（T06-B 教训：回合终态 + hydrate 就绪）
+    await expect(page.locator('[data-exec-queue]')).toHaveCount(0, { timeout: 60_000 })
+    await expect(page.locator('[data-exec-permission-unconfirmed]')).toHaveCount(0, { timeout: 30_000 })
+  }
+  // 保持断言：选态零漂移 + Bypass 未在场（三轮各有卡 = 审批门未失守）
+  await expect(page.getByLabel('本轮权限')).toHaveValue('default')
+  expect(await page.locator('[data-exec-bypass-active]').count()).toBe(0)
+})
+
+test('T06-F Auto 三轮保持：种子分段证据 pre-flight + 三轮回执「实际生效 · 自动」+ select 恒 auto', async ({ page }) => {
+  test.skip(!codeTgz, SKIP_REASON)
+  test.setTimeout(180_000)
+  // review 硬要求 pre-flight：分段探针三段证据（harness seedProbe fixture
+  // 判据）——种子未生效在此 RED 带阶段归因，禁静默空转绿。
+  const probe = envH!.seedProbe
+  expect(probe?.stageA, '分段 A（无信任种子、有模型）期待 workspace_untrusted——信任门未显影').toBe('workspace_untrusted')
+  expect(probe?.stageB, '分段 B（+信任种子、无模型形）期待 model_unsupported——模型存在性门未显影').toBe('model_unsupported')
+  expect(probe?.stageC, '分段 C（+真 settings 模型在 +supportsAutoMode）期待 auto.available=true—— operative 种子链未生效').toBe(true)
+  await page.goto(envH!.redeemUrl)
+  // capabilities auto.available 实证后 auto option enabled（种子链 e2e 侧面）
+  await expect(page.getByLabel('本轮权限').locator('option[value="auto"]')).toBeEnabled({ timeout: 30_000 })
+  await page.getByLabel('本轮权限').selectOption('auto')
+  for (const n of [1, 2, 3]) {
+    const text = `连通性测试 ${n}：请只回复 PONG。`
+    if (n === 1) {
+      await page.getByRole('textbox', { name: '首条消息' }).fill(text)
+      await page.getByRole('button', { name: '发送' }).click()
+    } else {
+      await expect(page.locator('[data-exec-input]')).toBeEditable({ timeout: 30_000 })
+      await page.locator('[data-exec-input]').fill(text)
+      await page.locator('[data-exec-submit]').click()
+    }
+    // 回执真相 + 选态保持（hydrate 轴复用：bind 窗未确认 → 回显 auto → 显示 auto）
+    await expect(page.getByText('实际生效 · 自动')).toBeVisible({ timeout: 60_000 })
+    await expect(page.getByLabel('本轮权限')).toHaveValue('auto', { timeout: 30_000 })
+    expect(await page.locator('[data-exec-approval]').count()).toBe(0)
+    // 轮间 settle 门
+    await expect(page.locator('[data-exec-queue]')).toHaveCount(0, { timeout: 60_000 })
+    await expect(page.locator('[data-exec-permission-unconfirmed]')).toHaveCount(0, { timeout: 30_000 })
+  }
+  // 保持终断言：三轮后选态零漂移
+  await expect(page.getByLabel('本轮权限')).toHaveValue('auto')
 })
