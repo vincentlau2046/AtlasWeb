@@ -307,7 +307,7 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
     const { sessionId, live } = await execution.createSession({ live: !forkFromSessionId, workspaceId, text, forkFromSessionId, attachments, references: submitted?.references, model, permission })
     if (!live) await controller.refreshSessions()
     // createAndOpen 修复卡（F4 裁升阻塞随 0.1.38）：用户显式提交的新建必
-    // 开新会话（composer 呈现 + data-selected 落 + 默认审批态）——旧
+    // 开新会话（输入区呈现 + data-selected 落 + 默认审批态）——旧
     // 「sessionId 非 null 即 return」守卫令预开/已有会话时新建后停留旧
     // 会话（first-wave 六腿同根实证，RED @e2e/first-wave-execution:617
     // 等）。工作区切换守卫保留（用户创建期间切走工作区 = 不抢）。
@@ -722,6 +722,12 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
         {exec?.streamError && <div role="alert">执行连接已断开。<button type="button" disabled={exec.reconnecting} onClick={() => execution?.reconnect()}>{exec.reconnecting ? '正在重新连接…' : '重新连接'}</button></div>}
         {observed?.key === draftKey && observed.models.length > 0 && <div role='status'>实际模型 {observed.models.join('、')}</div>}
         {exec?.terminal?.type === 'turn.cancelled' && <div role="status">任务已取消</div>}
+        {exec?.streamError?.code === 'workspaceUnauthorized' && (
+          <div className="webcode-exec-command-error" data-exec-workspace-unauthorized role="alert">
+            未授权工作区。请在工作区列表中选择已授权的工作区，或取得授权后重试。
+            <button type="button" onClick={() => { void execution?.reconnect() }}>重试连接</button>
+          </div>
+        )}
         {exec?.terminal?.type === 'turn.failed' && <div role="alert">{exec.terminal.message === 'atlasModelRequired' ? '模型尚未配置。请配置 Atlas 后重新发起任务。' : exec.terminal.message === 'atlasAuthRequired' ? '认证失败，请更新 Atlas 登录配置后重新发起任务。' : '任务执行失败。'}</div>}
         {execution !== null && exec !== null && (
           <Composer

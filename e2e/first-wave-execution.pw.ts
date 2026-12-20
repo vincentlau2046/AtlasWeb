@@ -234,13 +234,16 @@ test('unauthorized workspace never executes', async ({ page }) => {
     const res = await submitWire(page, host, { submitId: crypto.randomUUID(), text: PONG_PROMPT, workspaceId: 'ws-unauthorized' })
     expect(res.status(), 'unauthorized submit must be rejected').toBe(403)
 
-    // UI 路径：Composer 在场（probe 不查授权——连接级面），提交命令被服务端拒；
-    // 拒绝明示面（data-exec-error 行）出现且输入保留（终审 Issue 1 修复腿）。
-    await page.locator('[data-exec-input]').fill('Should never reach the engine.')
-    await page.locator('[data-exec-submit]').click()
-    await expect(page.locator('[data-exec-error]')).toBeVisible({ timeout: 10_000 })
-    await expect(page.locator('[data-exec-error]')).toContainText('403')
-    await expect(page.locator('[data-exec-input]')).toHaveValue('Should never reach the engine.')
+    // UI 路径（216 裁定改形 2026-12-21，F4：fail-closed 为准 + 硬条件）：未
+    // 授权工作区流断 → disconnected → 提交钮禁用（授权先行 > 事后 403 明
+    // 示）；禁用须带可读原因 + 恢复入口（W3「禁用时旁边必须有可读原因和下
+    // 一步」硬判据）——data-exec-workspace-unauthorized 告警行（未授权工作
+    // 区 + 重试连接钮）。提交不再可达 → 零 wire、输入面无关。
+    await expect(page.locator('[data-exec-submit]')).toBeDisabled({ timeout: 10_000 })
+    const unauthorizedAlert = page.locator('[data-exec-workspace-unauthorized]')
+    await expect(unauthorizedAlert).toBeVisible({ timeout: 10_000 })
+    await expect(unauthorizedAlert).toContainText('未授权工作区')
+    await expect(unauthorizedAlert.locator('button')).toContainText('重试连接')
 
     // 内核证据口径：引擎零痕迹（JSONL 零新增 user 行、零 running 投影）。
     expect(userLineCount(host), 'engine must have zero trace of unauthorized submits').toBe(baseline)

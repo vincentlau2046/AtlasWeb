@@ -357,7 +357,13 @@ export class ExecutionController {
     } catch (error) {
       if (ac.signal.aborted || ac !== this.streamAbort) return
       const s = this.model.getSnapshot()
-      this.model.set({ ...s, reconnecting: false, streamError: { code: 'streamFailed', message: String(error) } })
+      const message = String(error)
+      // 216 裁定（F4 2026-12-21，fail-closed 为准 + 硬条件）：未授权工作区
+      // 流断须可读明示——403 分类出专属 code（UI 呈「未授权工作区」+ 恢复
+      // 入口，W3「禁用时旁边必须有可读原因和下一步」硬判据），其余保持
+      // generic streamFailed。
+      const code = message.includes('HTTP 403') ? 'workspaceUnauthorized' : 'streamFailed'
+      this.model.set({ ...s, reconnecting: false, streamError: { code, message } })
     }
   }
 
