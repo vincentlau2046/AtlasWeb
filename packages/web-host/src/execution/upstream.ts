@@ -36,7 +36,6 @@
  * 上限执法归上游 kernel（合同 §8），本件零重复执法，仅透传边界错误码。
  * 零副作用 at import。
  */
-import { StringDecoder } from 'node:string_decoder'
 import { spawn as nodeSpawn, type ChildProcess } from 'node:child_process'
 import {
   createExecutionComposition,
@@ -302,9 +301,12 @@ export function createSpawnCliTurnRunner(options: {
     let failedResult = false
     let diagnostics = ''
     let lineBuf = ''
-    const decoder = new StringDecoder('utf8')
+    // TextDecoder decode({stream:true}) 形 = StringDecoder('utf8') 等价
+    // （跨 chunk 多字节安全续拼；T0 清账：node:string_decoder 未扩单
+    // boundary 违规消解，行为零变换用 Web 标准面）。
+    const decoder = new TextDecoder('utf8')
     child.stdout?.on('data', (chunk: Buffer | string) => {
-      lineBuf += typeof chunk === 'string' ? chunk : decoder.write(chunk)
+      lineBuf += typeof chunk === 'string' ? chunk : decoder.decode(chunk, { stream: true })
       let idx: number
       while ((idx = lineBuf.indexOf('\n')) >= 0) {
         const line = lineBuf.slice(0, idx)

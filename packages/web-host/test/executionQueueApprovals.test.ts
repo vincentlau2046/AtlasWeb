@@ -130,7 +130,10 @@ function makeKernelEnv(hook?: (deps: ExecutionTurnRunnerDeps) => void) {
     now: () => 1_700_000_000_000,
     runTurn: async (deps) => {
       hook?.(deps)
-      const decision = await deps.requestApproval()
+      // 0.1.155 审批 preview 加固门（executionRoutes approved 分支）：decide
+      // 须 pending 事件带 actionDigest/toolName——Read 白名单形（T0 清账：
+      // 旧无参 stub 在 approvalPreviewUnavailable 403）。
+      const decision = await deps.requestApproval({ toolName: 'Read', actionDigest: { path: '/tmp/ws1/f.txt' } })
       return decision === 'approved' ? 'completed' : 'cancelled'
     },
   })
@@ -267,7 +270,7 @@ function makeHttpHost(withExecution = true): Promise<HostHandle> {
       actorId: () => 'conn-1',
       workspaceDir: (id) => ws.workspaceDir(id),
       now: () => 1_700_000_000_000,
-      runTurn: async (deps) => (await deps.requestApproval()) === 'approved' ? 'completed' : 'cancelled',
+      runTurn: async (deps) => (await deps.requestApproval({ toolName: 'Read', actionDigest: { path: '/tmp/ws1/f.txt' } })) === 'approved' ? 'completed' : 'cancelled', // T0：0.1.155 preview 门须带 digest（Read 白名单形）
     })
     executionOpt = { upstream, workspaceAuth: ws }
   }

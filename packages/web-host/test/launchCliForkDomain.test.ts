@@ -27,10 +27,22 @@ import { sanitizeWorkspacePath } from '../src/execution/forkTargetProbe'
 const ENTRY = new URL('../src/launchCli.ts', import.meta.url).pathname
 const SECRET = 'fork-domain-test-secret-32B!!!'
 
-/** fake 引擎：echo 一行 stream-json result（session_id 定值）+ exit 0。 */
+/** fake 引擎：--version/models resolve 契约应答（0.1.31 模型契约波
+ *  createSession 前置 queryModels 必经——旧形一行 echo rig 在 checkCli
+ *  state 'unknown' → 503 modelQueryFailed，T0 清账判别）+ 末位 echo
+ *  stream-json result（session_id 定值）+ exit 0。 */
 function writeFakeEngine(dir: string): string {
   const p = join(dir, 'fake-engine.sh')
-  writeFileSync(p, '#!/bin/sh\necho \'{"type":"result","subtype":"success","session_id":"made-in-domain"}\'\n', { mode: 0o755 })
+  writeFileSync(p, [
+    '#!/bin/sh',
+    'if [ "$1" = "--version" ]; then echo "0.1.156 (AtlasCode)"; exit 0; fi',
+    'if [ "$1" = "models" ]; then',
+    '  printf \'{"schemaVersion":1,"effectiveDefault":{"status":"resolved","ref":"inferfabric/fabric-lite","source":"user"},"choices":[]}\'',
+    '  exit 0',
+    'fi',
+    'echo \'{"type":"result","subtype":"success","session_id":"made-in-domain"}\'',
+    '',
+  ].join('\n'), { mode: 0o755 })
   chmodSync(p, 0o755)
   return p
 }

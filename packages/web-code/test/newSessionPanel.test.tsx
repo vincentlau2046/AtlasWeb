@@ -33,7 +33,10 @@ describe('NewSessionPanel · gate（配置面，创建不依赖打开会话）',
       <NewSessionPanel workspaces={[{ workspaceId: 'ws1' }]} selectedWorkspaceId={null} onCreate={noop} />,
     )
     expect(html).not.toContain('data-new-session-hint')
-    expect(html).not.toContain('disabled')
+    // T0 收窄（0.1.31 模型/权限面引入合法 disabled option——「自动（当前
+    // 不可用）」等）：按钮可用语义改断提交按钮本体 tag 无 disabled。
+    expect(html).toMatch(/<button[^>]*data-new-session-submit[^>]*>/)
+    expect(html.match(/<button[^>]*data-new-session-submit[^>]*>/)?.[0]).not.toContain('disabled')
   })
 
   test('多 workspace 无选择 → hint 在场 + 按钮 disabled（不杜撰绑定）', () => {
@@ -57,7 +60,9 @@ describe('NewSessionPanel · gate（配置面，创建不依赖打开会话）',
       />,
     )
     expect(html).not.toContain('data-new-session-hint')
-    expect(html).not.toContain('disabled')
+    // T0 收窄（同上：0.1.31 面合法 disabled option；按钮本体语义断言）。
+    expect(html).toMatch(/<button[^>]*data-new-session-submit[^>]*>/)
+    expect(html.match(/<button[^>]*data-new-session-submit[^>]*>/)?.[0]).not.toContain('disabled')
   })
 
   test('createError 在场 → error 行渲染服务端 message；缺席 → 零渲染（Composer 同族）', () => {

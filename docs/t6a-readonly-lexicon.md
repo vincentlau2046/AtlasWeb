@@ -64,6 +64,13 @@ data-exec-approval
 webcode-exec-approval
 webcode-exec-composer
 data-exec-composer
+webcode-approval
+approval-history
+approvalScope
+pendingApprovals
+settledApprovals
+/execution/approval-save
+/execution/approval-preview
 ```
 
 **src 豁免（机器可读，与上表行 3/4 一一对应——测试从本块解析，禁测试侧另立清单）**：

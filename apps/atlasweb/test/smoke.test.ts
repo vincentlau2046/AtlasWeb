@@ -162,7 +162,13 @@ describe('构建产物烟测（vite build → serve dist → fetch）', () => {
     expect(existsSync(join(dist, 'index.html'))).toBe(true)
     const assets = readdirSync(join(dist, 'assets')).filter(name => name.endsWith('.js'))
     expect(assets.length).toBeGreaterThan(0)
-    bundleName = assets[0]!
+    // T0 修正（0.1.31+ code-split 后多 chunk——字典序 assets[0] 不再是
+    // entry，标记/serve 断言须对 entry chunk）：bundleName = index.html
+    // 引用的 entry chunk（index.html 契约面本体）。
+    const entryRef = /assets\/[^"']+\.js/.exec(readFileSync(join(dist, 'index.html'), 'utf8'))?.[0]
+    expect(entryRef).toBeDefined()
+    bundleName = entryRef!.slice('assets/'.length)
+    expect(assets).toContain(bundleName)
   }, { timeout: 180_000 })
 
   test('bundle 含四面接线标记（mode/slot id/service name 字面量）', () => {

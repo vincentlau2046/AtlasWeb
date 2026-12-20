@@ -39,7 +39,7 @@ describe('格 J: G1/G2 gate truth table (machine-evaluated)', () => {
   })
 
   test('truth table is machine-verifiable against workspace facts (pin = 0.1.146)', () => {
-    expect(table.carrierVersion).toBe('0.1.146')
+    expect(table.carrierVersion).toBe('0.1.156')
     expect(table.evaluatedAt).toBeTruthy()
   })
 
