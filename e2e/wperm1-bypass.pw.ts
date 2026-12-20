@@ -183,6 +183,11 @@ test('T06 核心形：Bypass 连续三轮直过 → 刷新续接（显示真相�
   await expect.poll(() => existsSync(marker(1)), { timeout: 30_000 }).toBe(true)
   // 会话已建：URL 写 ?session=（刷新后的自动恢复入口——续接前件）。
   await expect(page).toHaveURL(/session=/, { timeout: 30_000 })
+  // 轮间 settle 门（T06-B 显示单源化后的序列语义）：回合终态（queue 清）
+  // + 显示态 hydrate 就绪（未确认面清零 = 显示态已从引擎回执 re-derive，
+  // payload 源就绪）——「连续三轮」= 逐轮完成序，非 run 内并发序。
+  await expect(page.locator('[data-exec-queue]')).toHaveCount(0, { timeout: 60_000 })
+  await expect(page.locator('[data-exec-permission-unconfirmed]')).toHaveCount(0, { timeout: 30_000 })
   // 第 2/3 轮：同操作连续直过（序列连续性本体；逐轮 marker 归属 =「各执
   // 行一次」）。续轮走会话内输入区（first-wave 续聊形）。
   for (const n of [2, 3]) {
@@ -192,6 +197,8 @@ test('T06 核心形：Bypass 连续三轮直过 → 刷新续接（显示真相�
     await expect.poll(() => existsSync(marker(n)), { timeout: 60_000 }).toBe(true)
     await expect(page.getByText('实际生效 · Bypass')).toBeVisible({ timeout: 30_000 })
     expect(await page.locator('[data-exec-approval]').count()).toBe(0)
+    await expect(page.locator('[data-exec-queue]')).toHaveCount(0, { timeout: 60_000 })
+    await expect(page.locator('[data-exec-permission-unconfirmed]')).toHaveCount(0, { timeout: 30_000 })
   }
   // 刷新续接（预注册分支判别）：cookie 续 auth + ?session= 重绑。断言序
   // = 分支判别本体：引擎生效面先行（usePermissionMode 回显 = 引擎真值），
@@ -211,6 +218,8 @@ test('T06 核心形：Bypass 连续三轮直过 → 刷新续接（显示真相�
   await expect.poll(() => existsSync(marker(4)), { timeout: 60_000 }).toBe(true)
   await expect(page.getByText('实际生效 · Bypass')).toBeVisible({ timeout: 30_000 })
   expect(await page.locator('[data-exec-approval]').count()).toBe(0)
+  await expect(page.locator('[data-exec-queue]')).toHaveCount(0, { timeout: 60_000 })
+  await expect(page.locator('[data-exec-permission-unconfirmed]')).toHaveCount(0, { timeout: 30_000 })
   // 退出回归待批：输入区「退出」退 Bypass（预注册点名形）→ 常驻态消 →
   // 第五轮 → 审批卡复现（退出语义 = 待批回归本体）+ marker-5 零落盘
   // （未批准不执行）。

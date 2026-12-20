@@ -74,12 +74,14 @@ export interface ComposerProps {
   /** W3 会话级权限受控桥（缺省 = 旧本地形零回归）。 */
   permissionValue?: string
   bypassEnabled?: boolean
+  /** T06-B 显示单源化：bind 后引擎回执未达（未确认窗）——按低权限呈现 + 明示面。 */
+  permissionUnconfirmed?: boolean
   onPermissionSelect?: (mode: string) => void
   onBypassConfirm?: () => void
   onBypassExit?: () => void
 }
 
-export function Composer({ draft, phase, queue, disconnected, autoAvailable, autoReason, bypassAvailable, permissionStatus, rulesAvailable, approvalScope, pendingApprovals, settledApprovals, commandError, prefill, onSubmit, onCancel, onRemove, onDecide, upload, permissionValue, bypassEnabled, onPermissionSelect, onBypassConfirm, onBypassExit }: ComposerProps) {
+export function Composer({ draft, phase, queue, disconnected, autoAvailable, autoReason, bypassAvailable, permissionStatus, rulesAvailable, approvalScope, pendingApprovals, settledApprovals, commandError, prefill, onSubmit, onCancel, onRemove, onDecide, upload, permissionValue, bypassEnabled, permissionUnconfirmed, onPermissionSelect, onBypassConfirm, onBypassExit }: ComposerProps) {
   const [ruleBusy, setRuleBusy] = useState<string>()
   const [ruleMessage, setRuleMessage] = useState('')
   const [ruleRevision, setRuleRevision] = useState(0)
@@ -127,7 +129,7 @@ export function Composer({ draft, phase, queue, disconnected, autoAvailable, aut
       {ruleMessage && <div role="status">{ruleMessage}</div>}
       {rulesAvailable && approvalScope && <PermissionRules workspaceId={approvalScope.workspaceId} revision={ruleRevision}/>}
       <ComposerInput autoAvailable={autoAvailable} autoReason={autoReason} bypassAvailable={bypassAvailable} permissionStatus={permissionStatus} disabled={disconnected} draft={draft} onSubmit={onSubmit} prefill={prefill} upload={upload}
-        permissionValue={permissionValue} bypassEnabled={bypassEnabled} onPermissionSelect={onPermissionSelect} onBypassConfirm={onBypassConfirm} onBypassExit={onBypassExit} />
+        permissionValue={permissionValue} bypassEnabled={bypassEnabled} permissionUnconfirmed={permissionUnconfirmed} onPermissionSelect={onPermissionSelect} onBypassConfirm={onBypassConfirm} onBypassExit={onBypassExit} />
     </div>
   )
 }
@@ -144,7 +146,7 @@ function extLabel(name: string): string {
   return (ext.length > 0 ? ext : 'file').toUpperCase().slice(0, 4)
 }
 
-export function ComposerInput({ onSubmit, prefill, upload, first = false, disabled = false, draft, autoAvailable, autoReason, bypassAvailable, permissionStatus, permissionValue = 'default', bypassEnabled = false, onPermissionSelect, onBypassConfirm, onBypassExit }: {
+export function ComposerInput({ onSubmit, prefill, upload, first = false, disabled = false, draft, autoAvailable, autoReason, bypassAvailable, permissionStatus, permissionValue = 'default', bypassEnabled = false, permissionUnconfirmed, onPermissionSelect, onBypassConfirm, onBypassExit }: {
   first?: boolean
   autoAvailable?: boolean
   autoReason?: string
@@ -158,6 +160,8 @@ export function ComposerInput({ onSubmit, prefill, upload, first = false, disabl
   /** W3 会话级权限选择（受控——宿主态，模型类失败零复位；缺省 = 旧本地形零回归）。 */
   permissionValue?: string
   bypassEnabled?: boolean
+  /** T06-B 显示单源化：bind 后引擎回执未达（未确认窗）——低权限呈现 + 明示面。 */
+  permissionUnconfirmed?: boolean
   onPermissionSelect?: (mode: string) => void
   onBypassConfirm?: () => void
   onBypassExit?: () => void
@@ -402,6 +406,7 @@ export function ComposerInput({ onSubmit, prefill, upload, first = false, disabl
             <option value="bypassPermissions" disabled={!bypassAvailable || (controlled && bypassEnabled)}>Bypass</option>
           </select>
         </label>
+        {permissionUnconfirmed && <span className="webcode-permission-unconfirmed" data-exec-permission-unconfirmed role="status">权限未确认 · 按审批呈现</span>}
         {controlled && bypassEnabled && (
           <span className="webcode-bypass-active" data-exec-bypass-active>
             Bypass 已开启 · 命令与文件修改直接执行

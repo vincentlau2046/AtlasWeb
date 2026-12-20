@@ -1,5 +1,29 @@
 # T06 核心形腿预注册草案（2026-12-21，atlasweb-main 测试实施；F4 前批核准 + Atlasweb-review 预审过 + F4 会签放行）
 
+## T06-B 修复卡（F4 派单 2026-12-21——0.1.38 正式阻塞缺陷，优先于 W1）
+
+**裁定**：分支 B 转正 = 0.1.38 正式阻塞（权限显示谎报 = 本波权限闭环核心面最危缺陷类，未修不得发布）。**范围限定（F4 补充 + review 背书）**：引擎侧 persisted bypass 非缺陷（W2 状态机「模式按已确认的生命周期恢复」合），缺陷纯在 UI 不消费引擎态——**修面 = 显示单源化，引擎授权语义零动**。复验 GREEN 判据（review 对齐）：显示 re-derive == 引擎生效 + 第四轮全真序列（显示 bypass → 直过 → 回执）。
+
+**最小改面**（全客户端，engine/host 零涉）：
+1. `packages/web-code/src/index.tsx`（组件级）：+`permissionEchoPending` bind 轴态——会话绑定/切换/刷新（sessionId/fileApiWsId 变）→ pending=true（未确认窗，显示按低权限呈现：select 渲染 default + 常驻条隐）；组件级 `usePermissionMode(ws, sessionId, undefined, false)` 单查回显 → `effective` 为 string 即 hydrate `sessionPermission` 一次 + pending=false；pending 窗内用户交互（select/confirm/exit）即 pending=false（交互态接管，引擎态下一 turn.submit 提交——W3 正交语义/C 腿「模型类失败零复位」不变）。两 Composer 挂载点改传 `displayPermission`（pending 时 = {default,false}）+ `permissionUnconfirmed`。
+2. `packages/web-code/src/views/Composer.tsx`：+`permissionUnconfirmed?: boolean` 透传（Composer/ComposerInput）→ 控制区渲染 `data-exec-permission-unconfirmed` status 面「权限未确认 · 按审批呈现」。
+3. `packages/web-code/src/views/NewSessionPanel.tsx`：`permissionUnconfirmed` 透传一线。
+
+**回退办法**：单 commit revert（上述三文件一簇；T06 腿留置为回归门，Branch A 断言随 revert 回 RED = 回退自证）。引擎/宿主零涉 → 回退零授权态迁移。
+
+**TDD 序**：T06 腿即失败测试（RED 双跑在案）→ 修 → T06 全序列 GREEN + wperm1 全族 + first-wave-execution 全文件回归 + bun gate → commit → Atlasweb-review 复验。
+
+**实施记录（2026-12-21，三迭代收绿）**：
+1. 初版块插位 TDZ（bind-echo 块引用后置 `fileApiWsId` → 组件渲染抛错整面不渲染，enableBypass selectOption RED 前移暴露）→ 块迁移至 memo 后（handler 闭包引用后置 setter = 事件期已初始化，零 TDZ）。
+2. hydrate 竞态定型：bind 发生在回合进行中（会话创建即首回合启动），会话态回显 settle 前不可作显示据 → **轮询至 hydrate（pending 期间 1s poll）+ 回合进行中不 hydrate（settle 门，`runningTurnId` 非 null 跳过）**。
+3. 腿侧计时洞取证（页面现场 + mock 计数账四维诊断）：textarea 仅 POST 往返期 readOnly → 腿在轮 1 未 settle 时即提交轮 2 → settle 门正确阻塞 hydrate → payload 落 default（fail-closed 正向）→ 审批卡。**修 = 腿补轮间 settle 门**（`data-exec-queue` count 0 + `data-exec-permission-unconfirmed` count 0 = 回合终态 + hydrate 就绪）——「连续三轮」= 逐轮完成序，非 run 内并发序。产品侧 settle 窗内提交落低权限 = fail-closed 语义自洽（显示未确认/按审批呈现 ≡ payload default）。
+
+**终验**：T06 全序列 GREEN 44.2s（候选件 c822289c：三轮直过 + reload + 分支 A 显示 re-derive == 引擎生效 + 第四轮直过 + 退出回归审批卡复现 + marker-5 零落盘）；回归 wperm1 全族 + first-wave-execution 全文件 **18 passed / 1 failed**（唯红 = first-wave:257「243 discovery fail-closed」W1 rider 在案账，零附带伤）；bun gate 记录见 commit。
+
+**三面孔链记档（F4 点名）**：用户原始故障报告至此三张已解释面孔 = 环境错配 / 正交缺失 / 显示谎报——同一权限显示族，本卡修第三面孔。
+
+
+
 ## 实施落账 + 分支判定（2026-12-21 实施讫——分支 B 命中）
 
 - **实施**：`e2e/wperm1-bypass.pw.ts` +1 腿（canon 113@16 → **114@16**，`--list` 实测核）+ mock 两件（规则 5 marker-N 逐轮命名扩展——wperm1 族 prompt 名 = markerPath 文件名，重建路径逐字同 `$MOCK_MARKER` 零波及；规则 3 续点判据补——末条 = 新 user prompt（多轮族新回合首发）不入终局规则，修「规则 3 遮蔽规则 5」rig 缺陷：单会话多轮下轮 2+ 历史含前回合 tool 结果 → 终局 'done' 遮蔽工具重发。首跑 RED @轮 2 marker poll，页面现场 + mock 计数账（n:3 final_after_tool）定性 rig 侧，非产品）。

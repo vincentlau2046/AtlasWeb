@@ -17,6 +17,8 @@ export interface NewSessionPanelProps {
   /** W3 会话级权限受控桥（缺省 = 旧本地形零回归）。 */
   permissionValue?: string
   bypassEnabled?: boolean
+  /** T06-B 显示单源化：bind 后引擎回执未达（未确认窗）——低权限呈现 + 明示面。 */
+  permissionUnconfirmed?: boolean
   onPermissionSelect?: (mode: string) => void
   onBypassConfirm?: () => void
   onBypassExit?: () => void
@@ -32,7 +34,7 @@ export function resolveCreateWorkspace(
   return null
 }
 
-export function NewSessionPanel({ transport, draft, upload, workspaces, selectedWorkspaceId, createError, derive, onCreate, permissionValue, bypassEnabled, onPermissionSelect, onBypassConfirm, onBypassExit }: NewSessionPanelProps) {
+export function NewSessionPanel({ transport, draft, upload, workspaces, selectedWorkspaceId, createError, derive, onCreate, permissionValue, bypassEnabled, permissionUnconfirmed, onPermissionSelect, onBypassConfirm, onBypassExit }: NewSessionPanelProps) {
   const [attempt, setAttempt] = useState(0)
   const [health, setHealth] = useState(transport ? 'checking' : '')
   useEffect(() => {
@@ -138,6 +140,7 @@ export function NewSessionPanel({ transport, draft, upload, workspaces, selected
         upload={upload}
         permissionValue={permissionValue}
         bypassEnabled={bypassEnabled}
+        permissionUnconfirmed={permissionUnconfirmed}
         onPermissionSelect={onPermissionSelect}
         onBypassConfirm={onBypassConfirm}
         onBypassExit={onBypassExit}

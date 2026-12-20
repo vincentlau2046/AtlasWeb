@@ -434,11 +434,13 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
     const title = standard.useSessionList(list => list.rows.find(row => row.id === conversation.sessionId)?.title)
     const [derive, setDerive] = useState<{ sessionId: string; title: string; workspaceId: string } | null>(null)
     // W3 会话级权限态（宿主持有——模型类失败零复位 = 正交判据本体；Bypass
-    // 开启跨会话常驻直到退出/切回）。会话级权限控件受控源。
+    // 开启跨会话常驻直到退出/切回）。会话级权限控件受控源。T06-B 显示单源
+    // 化的 pending 轴在 fileApiWsId 定义后（此三 handler 闭包引用其 setter，
+    // 事件期已初始化）。
     const [sessionPermission, setSessionPermission] = useState<{ mode: string; bypassEnabled: boolean }>({ mode: 'default', bypassEnabled: false })
-    const onPermissionSelect = (mode: string) => setSessionPermission({ mode, bypassEnabled: false })
-    const onBypassConfirm = () => setSessionPermission({ mode: 'bypassPermissions', bypassEnabled: true })
-    const onBypassExit = () => setSessionPermission({ mode: 'default', bypassEnabled: false })
+    const onPermissionSelect = (mode: string) => { setSessionPermission({ mode, bypassEnabled: false }); setPermissionEchoPending(false) }
+    const onBypassConfirm = () => { setSessionPermission({ mode: 'bypassPermissions', bypassEnabled: true }); setPermissionEchoPending(false) }
+    const onBypassExit = () => { setSessionPermission({ mode: 'default', bypassEnabled: false }); setPermissionEchoPending(false) }
     const projectId = config.execution?.projectId
     const storageKey = projectId && modeDraftKey(projectId, config.modeId)
     const [drafts] = useState(() => {
@@ -488,6 +490,28 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
         : list.length === 1 ? list[0]!.workspaceId : null
       return wsId
     }, [exec, wsSelected])
+    // T06-B 显示单源化（0.1.38 阻塞缺陷修）：会话绑定/切换/刷新后，显示态
+    // 不以本地记忆为据——回执未达 = 「未确认」按低权限呈现（fail-closed），
+    // 引擎 permission-mode 回显到达即 hydrate 一次；pending 窗内用户交互即
+    // 接管显示（引擎态下一 turn.submit 提交）。引擎侧 persisted 授权语义
+    // 零动（W2「模式按已确认的生命周期恢复」）。
+    const [permissionEchoPending, setPermissionEchoPending] = useState(false)
+    useEffect(() => {
+      if (conversation.sessionId === null) { setPermissionEchoPending(false); return }
+      setPermissionEchoPending(true)
+    }, [conversation.sessionId, fileApiWsId])
+    // bind 窗内 1s 轮询（hydrate 即停）；回合进行中会话态未 settle 不 hydrate
+    //（submit payload 落会话态与回合启动竞态——settle 前回显不可作显示据）。
+    const bindEcho = usePermissionMode(fileApiWsId ?? undefined, conversation.sessionId, undefined, permissionEchoPending)
+    useEffect(() => {
+      if (!permissionEchoPending) return
+      if (exec !== null && exec.queue.runningTurnId !== null) return
+      const effective = bindEcho?.effective
+      if (typeof effective !== 'string') return
+      setSessionPermission({ mode: effective, bypassEnabled: effective === 'bypassPermissions' })
+      setPermissionEchoPending(false)
+    }, [permissionEchoPending, bindEcho, exec])
+    const displayPermission = permissionEchoPending ? { mode: 'default', bypassEnabled: false } : sessionPermission
     // W-DLV-1 T2：fileImages 装配（工单 §2 verbatim）——resolve 映射 workspace
     // 相对路径 → /api/file 查询（双层 encodeURIComponent = id 与 path 各自编码）。
     const draftKey = JSON.stringify([fileApiWsId, conversation.sessionId])
@@ -681,8 +705,9 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
                     setStartupError(undefined)
                     return createAndOpen(ws, text, fork, files, { ...draft, text }, model, permission).then(() => { draft.references = [] })
                   }}
-                  permissionValue={sessionPermission.mode}
-                  bypassEnabled={sessionPermission.bypassEnabled}
+                  permissionValue={displayPermission.mode}
+                  bypassEnabled={displayPermission.bypassEnabled}
+                  permissionUnconfirmed={permissionEchoPending || undefined}
                   onPermissionSelect={onPermissionSelect}
                   onBypassConfirm={onBypassConfirm}
                   onBypassExit={onBypassExit}
@@ -758,8 +783,9 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
             onRemove={turnId => { void execution!.remove(turnId).catch(() => {}) }}
             onDecide={(approvalId, decision) => { void execution!.decide(approvalId, decision).catch(() => {}) }}
             upload={uploadAttachment}
-            permissionValue={sessionPermission.mode}
-            bypassEnabled={sessionPermission.bypassEnabled}
+            permissionValue={displayPermission.mode}
+            bypassEnabled={displayPermission.bypassEnabled}
+            permissionUnconfirmed={permissionEchoPending || undefined}
             onPermissionSelect={onPermissionSelect}
             onBypassConfirm={onBypassConfirm}
             onBypassExit={onBypassExit}
