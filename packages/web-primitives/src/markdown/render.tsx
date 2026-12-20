@@ -652,16 +652,14 @@ function MarkdownFileLink({ file, glyph, children }: {
   const resolved = preview?.resolve(file.path)
   const src = resolved === undefined ? undefined : freshImageUrl(resolved, load)
   const anchor = (
+    // 约定耦合同步（T0-pw 2026-12-21）：consumer openFile 的 IMAGE_EXTENSIONS
+    // no-op 白名单已随直推波移除（WorkspacePreview 原生图像支持——缩放/翻
+    // 页面），图像族锚与文本锚同面直开预览；旧 aria-disabled 诚实播报随白
+    // 名单退场（consumer 侧互引注释同撤），误报禁用 = a11y 反面。
     <button
       type="button"
       className={clsx(css.fileMention, css.fileLink)}
       title={src === undefined ? file.path : undefined}
-      // W-MAINT-1 T2（工单 v1.2 §2）：图像族 openFile no-op（consumer
-      // web-code index.tsx IMAGE_EXTENSIONS 白名单）在 renderer 侧诚实播报
-      // ——aria-disabled 仅声明语义，不移除焦点/点击（no-op 本形；禁用
-      // disabled 属性 = 焦点行为变更为非目标）。约定耦合：consumer 白名单
-      // 变更须同步此谓词（consumer 侧互引注释同钉）。
-      aria-disabled={classifyLinkPath(file.path) === 'image' ? true : undefined}
       {...getTriggerProps?.({ kind: 'file', ...file })}
       onClick={() => { openFile(file.path, file.line === undefined ? undefined : { line: file.line }) }}
     >

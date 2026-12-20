@@ -159,8 +159,12 @@ export function FilePreviewDialog({ workspace, path, line, close, reference }: {
     } finally { setBusy(false) }
   }
   const labels: Record<string, string> = { default: '系统默认应用', vscode: 'Visual Studio Code', obsidian: 'Obsidian' }
-  return <dialog ref={dialog} className="workspace-preview" onCancel={event => { event.preventDefault(); close() }} aria-label="文件预览">
-    <header><strong>{path}</strong><button onClick={close} autoFocus>关闭</button></header>
+  // 焦点还原（T0-pw 2026-12-21）：卸载路径先走原生 dialog.close()——showModal
+  // 的焦点归还是浏览器语义，unmount 直移不还（Esc cancel preventDefault 抑
+  // 制原生关后，焦点落 body = a11y 缺口；ImageLightbox 家族镜像同判据）。
+  const dismiss = (): void => { dialog.current?.close(); close() }
+  return <dialog ref={dialog} className="workspace-preview" onCancel={event => { event.preventDefault(); dismiss() }} aria-label="文件预览">
+    <header><strong>{path}</strong><button onClick={dismiss} autoFocus>关闭</button></header>
     <div className="file-actions">
       <button onClick={() => setRefresh(n => n + 1)}>刷新内容</button>
       <button onClick={() => void navigator.clipboard.writeText(path).then(() => setStatus('已复制相对路径。'), () => setStatus('无法访问剪贴板。'))}>复制路径</button>

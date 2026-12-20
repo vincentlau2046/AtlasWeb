@@ -613,10 +613,10 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
     const openFile = useMemo(() => {
       if (fileApiWsId === null) return undefined
       return (path: string, options?: { line?: number }): void => {
-        // W-MAINT-1 T2 约定耦合（consumer 侧互引）：此 IMAGE_EXTENSIONS
-        // no-op 白名单与 renderer 标记面（web-primitives markdown/render.tsx
-        // MarkdownFileLink aria-disabled 谓词 = classifyLinkPath image 分支）
-        // 为约定耦合——本白名单变更须同步 renderer 谓词，两侧注释互引钉。
+        // 约定耦合同步（T0-pw 2026-12-21）：旧 IMAGE_EXTENSIONS no-op 白名单
+        // 已随直推波退场（WorkspacePreview 原生图像支持）——renderer 侧
+        // aria-disabled 图像谓词同步撤除（web-primitives render.tsx 互引
+        // 注释同钉），图像族锚与文本锚同面直开预览。
         setFileText({ path, line: options?.line })
       }
     }, [fileApiWsId])

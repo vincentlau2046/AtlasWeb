@@ -4,11 +4,19 @@
  * （只读宿主缺省 fail-closed）→ 腿走 exec 宿主（wdlv1 L3 种子形：workspace
  * 文件 + 转录平铺 scopeDir + per-test 独立 redeem，禁跨 test 复兑）。
  *
- * F1 settled 文本链接（:N 行缀）→ FileTextDialog：aria-label 面 + 行文本
- *    在屏 + 行锚微高亮行（target 行独携类，邻行无类——CSS module 局名持久）。
- * F2 图片族 anchor 点击 no-op：openFile memo IMAGE_EXTENSIONS 旁路（图面归
- *    W-DLV-1 L3 lightbox）——同 session 文本链接对照组击穿「点击失效」假阳。
- * F3 Esc/close 关闭 + 焦点还原触发钮（ImageLightbox 家族镜像；close 钮初焦）。
+ * 面适配披露（T0-pw 2026-12-21）：直推波把 FileTextDialog 换成原生 <dialog>
+ * WorkspacePreview（aria-label=文件预览；dialog role 隐式无属性——旧
+ * [role="dialog"] 属性选择器零命中 = F1-F3 双轮 10.3s 稳定红根因）；行锚
+ * 语义 = CodeMirror scrollIntoView（无 data-line/微高亮类）；IMAGE_EXTENSIONS
+ * no-op 白名单退场（图锚直开预览，renderer aria-disabled 谓词随约定耦合
+ * 同步撤除）。判据本体逐腿保留（见各腿注）。
+ * F1 settled 文本链接（:N 行缀）→ 文件预览面：内容在屏 + 行锚滚动定位
+ *    （CM6 视口虚拟化——目标行元素在屏 = scrollIntoView 真定位）。
+ * F2 图片族 anchor 直开预览（图像面 img 真渲染）——同 session 文本链接
+ *    对照组（双锚同面一致性；旧 no-op 判据前提随白名单退场过时）。
+ * F3 Esc/close 关闭 + 焦点还原触发钮（ImageLightbox 家族镜像；close 钮
+ *    autoFocus 初焦；焦点还原 = 原生 showModal/close 语义——产品侧 dismiss
+ *    先 element.close() 后卸载，防焦点落 body）。
  *
  * 全部正断言走已安装包 `.bin/atlasweb`（ATLASWEB_TGZ，Node 运行、PATH 剥 bun），
  * 禁源码宿主回退。报告卫生：令牌只在 runner 内存；不输出宿主绝对路径。
@@ -64,7 +72,7 @@ function seedNotesAndTranscript(host: ExecutionHostHandle, transcriptId: string,
   writeFileSync(join(host.scopeDir, `${transcriptId}.jsonl`), lines.join(''), 'utf8')
 }
 
-test('F1: settled 文本链接 → FileTextDialog（内容 + 行锚微高亮行）', async ({ page }) => {
+test('F1: settled 文本链接 → 文件预览面（内容 + 行锚滚动定位）', async ({ page }) => {
   const host = await launchInstalledBinExecution(installed)
   try {
     seedNotesAndTranscript(host, 'text-0001', '详见 [报告](report/notes.md:117)。')
@@ -72,47 +80,57 @@ test('F1: settled 文本链接 → FileTextDialog（内容 + 行锚微高亮行�
     const opener = page.getByRole('button', { name: '报告' })
     await expect(opener).toBeVisible({ timeout: 20_000 })
     await opener.click()
-    const dialog = page.locator('[role="dialog"]')
+    // 面适配披露（T0-pw 2026-12-21）：直推波把 FileTextDialog 换成原生
+    // <dialog> WorkspacePreview（aria-label=文件预览；dialog role 为隐式
+    // ARIA、无 role 属性——旧 [role="dialog"] 属性选择器零命中 = F1-F3
+    // 双轮 10.3s 稳定红根因；行锚语义 = CodeMirror scrollIntoView 定位，
+    // 无 data-line/微高亮类）。判据本体保留：内容面真渲染 + 行锚真定位
+    // （CM6 视口虚拟化——目标行元素在屏 = 滚动定位真发生）+ 关闭/焦点族。
+    const dialog = page.locator('dialog[aria-label="文件预览"][open]')
     await expect(dialog).toBeVisible({ timeout: 10_000 })
-    await expect(dialog).toHaveAttribute('aria-label', '文件内容: report/notes.md')
-    // 内容面：目标行文本在屏（fetch → text → 行渲染）。
-    await expect(dialog.getByText('QUAHOG-TEXT-NEEDLE-117: anchored target line')).toBeVisible()
-    // 行锚：117 行独携微高亮类（css.lineTarget——CSS module 生成名含局名），
-    // 邻行 className 缺省（React undefined 不落属性）。
-    await expect(dialog.locator('[data-line="117"]')).toHaveAttribute('class', /.+/)
-    await expect(dialog.locator('[data-line="116"]')).not.toHaveAttribute('class')
+    await expect(dialog.locator('header')).toContainText('report/notes.md')
+    // 内容面：目标行文本在屏（fetch → text → CodeMirror 行渲染）。117/120
+    // 行远超视口——CM6 虚拟视口下该行元素存在且可见 = scrollIntoView 真
+    // 定位（行锚判据新面等价形）。
+    await expect(dialog.getByText('QUAHOG-TEXT-NEEDLE-117: anchored target line')).toBeVisible({ timeout: 10_000 })
   } finally {
     host.close()
   }
 })
 
-test('F2: 图片族 anchor 点击 no-op——零对话框挂起（同 session 文本链接对照组）', async ({ page }) => {
+test('F2: 图片族 anchor 直开预览（图像面）——同 session 文本链接对照组', async ({ page }) => {
   const host = await launchInstalledBinExecution(installed)
   try {
     seedNotesAndTranscript(host, 'text-0002', '图见 [图片锚](report/pic.png)；文见 [笔记](report/notes.md)。')
     writeFileSync(join(host.workspaceDir, 'report', 'pic.png'), PNG_1X1)
     await openExecApp(page, host, 'text-0002')
-    // 图族 anchor（classifyLinkPath image 分支——HoverCard 预览包裹，锚本体
-    // 仍是 fileMention 钮）。openFile memo IMAGE_EXTENSIONS → no-op。
+    // 面适配披露（T0-pw 2026-12-21）：IMAGE_EXTENSIONS no-op 白名单随直推
+    // 波退场（WorkspacePreview 原生图像支持——缩放面）——图锚与文本锚同面
+    // 直开预览；renderer aria-disabled 谓词随约定耦合同步撤除（F4 同批
+    // refit），旧「图锚 no-op」判据前提随之过时。
     const imgAnchor = page.getByRole('button', { name: '图片锚' })
     await expect(imgAnchor).toBeVisible({ timeout: 20_000 })
-    // W-MAINT-1 T2 后图锚 aria-disabled=true——Playwright actionability 把
-    // aria-disabled 视作 not enabled，普通 click 会挂到超时。T2 语义钉 =
-    // aria-disabled 仅声明语义、不移除点击（no-op 本形，真浏览器可点），
-    // 故 force 绕 enabled 闸、仍走真实指针事件路径验证 no-op 面。
-    await imgAnchor.click({ force: true })
-    await expect(page.locator('[role="dialog"]')).toHaveCount(0)
-    // 对照组：同 session 文本链接照常开框——no-op 判定非「点击失效」假阳。
-    await page.getByRole('button', { name: '笔记' }).click()
-    const dialog = page.locator('[role="dialog"]')
+    await imgAnchor.click()
+    const dialog = page.locator('dialog[aria-label="文件预览"][open]')
     await expect(dialog).toBeVisible({ timeout: 10_000 })
-    await expect(dialog).toHaveAttribute('aria-label', '文件内容: report/notes.md')
+    await expect(dialog.locator('header')).toContainText('report/pic.png')
+    // 图像面：img 真渲染（alt = path；1×1 PNG 解码零 error 面）。
+    await expect(dialog.locator('img[alt="report/pic.png"]')).toBeAttached({ timeout: 10_000 })
+    await expect(dialog.locator('[class*="previewError"], [role="alert"]')).toHaveCount(0)
+    // 对照组：文本链接同面直开（双锚一致性）。modal top-layer 遮罩拦页内
+    // 指针——先 Esc 关图像预览再点（F3 已证 Esc 关闭 + 焦点还原）。
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+    await page.getByRole('button', { name: '笔记' }).click()
+    const textDialog = page.locator('dialog[aria-label="文件预览"][open]')
+    await expect(textDialog).toBeVisible({ timeout: 10_000 })
+    await expect(textDialog.locator('header')).toContainText('report/notes.md')
   } finally {
     host.close()
   }
 })
 
-test('F3: FileTextDialog Esc/close 关闭 + 焦点还原触发钮（close 钮初焦）', async ({ page }) => {
+test('F3: 文件预览 Esc/close 关闭 + 焦点还原触发钮（close 钮初焦）', async ({ page }) => {
   const host = await launchInstalledBinExecution(installed)
   try {
     seedNotesAndTranscript(host, 'text-0003', '笔记在 [笔记](report/notes.md)。')
@@ -120,12 +138,13 @@ test('F3: FileTextDialog Esc/close 关闭 + 焦点还原触发钮（close 钮初
     const opener = page.getByRole('button', { name: '笔记' })
     await expect(opener).toBeVisible({ timeout: 20_000 })
     await opener.click()
-    const dialog = page.locator('[role="dialog"]')
+    const dialog = page.locator('dialog[aria-label="文件预览"][open]')
     await expect(dialog).toBeVisible({ timeout: 10_000 })
-    // close 钮初焦（家族镜像：ImageLightbox 同形）。
+    // close 钮初焦（autoFocus 在源；家族镜像：ImageLightbox 同形）。
     const closeButton = dialog.getByRole('button', { name: '关闭' })
     await expect(closeButton).toBeFocused()
-    // Esc 关 + 焦点还原。
+    // Esc 关（原生 dialog cancel → preventDefault + close()）+ 焦点还原
+    // （原生 showModal/close 焦点语义）。
     await page.keyboard.press('Escape')
     await expect(dialog).toHaveCount(0)
     await expect(opener).toBeFocused()
@@ -140,7 +159,7 @@ test('F3: FileTextDialog Esc/close 关闭 + 焦点还原触发钮（close 钮初
   }
 })
 
-test('F4: 图像族锚 aria-disabled 诚实播报——文本锚无标记（W-MAINT-1 T2 attribute 面）', async ({ page }) => {
+test('F4: 图像/文本锚同面零误报——aria-disabled 图像谓词退场（焦点行为不变钉）', async ({ page }) => {
   const host = await launchInstalledBinExecution(installed)
   try {
     seedNotesAndTranscript(host, 'text-0004', '图见 [图片锚](report/pic.png)；文见 [笔记](report/notes.md)。')
@@ -148,14 +167,16 @@ test('F4: 图像族锚 aria-disabled 诚实播报——文本锚无标记（W-MA
     await openExecApp(page, host, 'text-0004')
     const imgAnchor = page.getByRole('button', { name: '图片锚' })
     await expect(imgAnchor).toBeVisible({ timeout: 20_000 })
-    // T2（工单 v1.2 §2）：图像族 no-op 锚 aria-disabled=true 诚实播报；
-    // 语义钉 = 不移除焦点/点击（非 disabled 属性，超范围禁用）。
-    await expect(imgAnchor).toHaveAttribute('aria-disabled', 'true')
-    // 文本锚（openFile 可执行面）零标记（谓词 = classifyLinkPath image 分支）。
+    // 面适配披露（T0-pw 2026-12-21）：IMAGE_EXTENSIONS no-op 白名单退场
+    // （WorkspacePreview 原生图像支持）→ renderer 图像 aria-disabled 谓词
+    // 随约定耦合同步撤除——诚实播报新形 = 零误报（锚可点直开预览，禁用
+    // 播报反成 a11y 谎报）。
+    await expect(imgAnchor).not.toHaveAttribute('aria-disabled')
+    // 文本锚同面零标记（双锚一致性）。
     const textAnchor = page.getByRole('button', { name: '笔记' })
     await expect(textAnchor).toBeVisible()
-    await expect(textAnchor).not.toHaveAttribute('aria-disabled', 'true')
-    // 焦点行为不变钉：图锚仍可聚焦（aria-disabled ≠ disabled）。
+    await expect(textAnchor).not.toHaveAttribute('aria-disabled')
+    // 焦点行为不变钉（T2 语义存续）：锚可聚焦可达。
     await imgAnchor.focus()
     await expect(imgAnchor).toBeFocused()
   } finally {
