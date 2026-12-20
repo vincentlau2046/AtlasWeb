@@ -9,6 +9,7 @@
 
 - **分段探针重排定谳**（首跑 pre-flight 在分段 B 拦下——硬要求兑现）：初排分段 B 期待「信任种子 + 无 flag → model_unsupported」实收 available——**引擎语义实证**：模型门 = **模型存在性**（有模型条目即 available），`supportsAutoMode` 非必需门（缺省即支持），端点健康亦非门（死端口不改判；手探死端口 + flag → available = flag 越过健康检查的旁证）；手探的 model_unsupported 实为**无模型配置**形。重排 = 每段隔离一门：A 无信任种子（有模型）→ workspace_untrusted；B +信任种子 +无模型形（`__unset__`，C 腿同款构造）→ model_unsupported；C +真 settings（模型在 + flag 显式声明）→ available=true。重排后 8/8 全绿（pre-flight 三段 + F 腿三轮 26.4s + E 腿 23.8s + 既有六腿）。
 - **supportsAutoMode 角色注记（引擎语义发现，呈 F4/review 旁证）**：该字段 = per-model 显式声明位，缺省即支持——0.1.156 的 auto 门 = 信任 ∧ 模型已配置，flag 非门。若产品意图为「仅声明模型可用 auto」，现语义与意图有缝（候引擎侧裁量，不入本卡）。
+  **F4 裁定（2026-12-21）**：现语义 **0.1.38 保留不动**——收窄缺省 = 对已发布行为收紧（旧模型 Auto 消失的破坏面），须独立波评估 + 用户裁；**记引擎语义债候选**转 atlas-mainline-f4 记档（若未来采 fail-closed 缺省：破坏面显文 + 迁移路径 + 旧消费者影响先行评估）。非阻塞项。
 
 
 ## 腿定义
