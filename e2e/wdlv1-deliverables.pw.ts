@@ -307,12 +307,35 @@ test('L6: search placeholder contrast ≥4.5 in both palettes (label-dimmed inve
   const host = await launchInstalledBinExecution(installed)
   try {
     const measure = async (): Promise<{ color: string; ratio: number }> => page.evaluate(() => {
+      // 色格式解析（T0-pw 2026-12-21，wui1 contrast 同根）：token 引入
+      // color-mix → computed 为 color(srgb …) 宽域形，旧 rgba?() 正则不认
+      // （lum -1 → 负比值假红）。canvas fillStyle 对 color(srgb) 原样回显
+      // 不归一（实探），故直接分支解析 hex/rgb(a)/color(srgb)。
       const lum = (c: string): number => {
-        const m = /rgba?\(([^)]+)\)/.exec(c)
-        if (m === null) return -1
-        const [r, g, b] = m[1]!.split(',').slice(0, 3).map(s => Number(s.trim()) / 255)
+        const srgb = /color\(srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)(?:\s*\/\s*[\d.]+)?\)/.exec(c)
+        let r: number, g: number, b: number
+        if (srgb !== null) {
+          r = Number(srgb[1])
+          g = Number(srgb[2])
+          b = Number(srgb[3])
+        } else {
+          const hex = /^#([0-9a-f]{6})$/i.exec(c)
+          if (hex !== null) {
+            const n = parseInt(hex[1]!, 16)
+            r = ((n >> 16) & 255) / 255
+            g = ((n >> 8) & 255) / 255
+            b = (n & 255) / 255
+          } else {
+            const m = /rgba?\(([^)]+)\)/.exec(c)
+            if (m === null) return -1
+            const parts = m[1]!.split(',').map(s => Number(s.trim()))
+            r = parts[0]! / 255
+            g = parts[1]! / 255
+            b = parts[2]! / 255
+          }
+        }
         const lin = (v: number): number => (v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4))
-        return 0.2126 * lin(r!) + 0.7152 * lin(g!) + 0.0722 * lin(b!)
+        return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
       }
       const input = document.querySelector('[data-nav-column] form input')
       if (input === null) return { color: '', ratio: -1 }
