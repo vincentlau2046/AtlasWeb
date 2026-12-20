@@ -95,6 +95,7 @@ packages/web-code/src/execution/executionController.ts|if (binding === null) {
 packages/web-code/src/index.tsx|disposeStrip = execution !== null
 packages/web-code/src/views/Composer.tsx|webcode-exec-composer
 packages/web-code/src/views/ApprovalCard.tsx|webcode-exec-approval-label
+packages/web-code/src/views/ApprovalCard.tsx|webcode-approval
 ```
 
 （空行兜底：无其他豁免。新增豁免须过审计——本表为审计抽验对象。B3 新命中面

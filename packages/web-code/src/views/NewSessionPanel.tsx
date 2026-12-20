@@ -14,6 +14,12 @@ export interface NewSessionPanelProps {
    *  现状形零回归）。源 = exec ready ∧ 已 attach 会话 ∧ 列表行 title。 */
   derive?: { sessionId: string; title: string } | null
   onCreate(workspaceId: string, text: string, forkFromSessionId?: string, attachments?: string[], model?: string, permission?: PermissionSelection): void | Promise<void>
+  /** W3 会话级权限受控桥（缺省 = 旧本地形零回归）。 */
+  permissionValue?: string
+  bypassEnabled?: boolean
+  onPermissionSelect?: (mode: string) => void
+  onBypassConfirm?: () => void
+  onBypassExit?: () => void
 }
 
 /** 工作区解析（单 auto / 多需选择 / 空或选择不在列表内不杜撰 → null）。 */
@@ -26,7 +32,7 @@ export function resolveCreateWorkspace(
   return null
 }
 
-export function NewSessionPanel({ transport, draft, upload, workspaces, selectedWorkspaceId, createError, derive, onCreate }: NewSessionPanelProps) {
+export function NewSessionPanel({ transport, draft, upload, workspaces, selectedWorkspaceId, createError, derive, onCreate, permissionValue, bypassEnabled, onPermissionSelect, onBypassConfirm, onBypassExit }: NewSessionPanelProps) {
   const [attempt, setAttempt] = useState(0)
   const [health, setHealth] = useState(transport ? 'checking' : '')
   useEffect(() => {
@@ -130,6 +136,11 @@ export function NewSessionPanel({ transport, draft, upload, workspaces, selected
         disabled={workspaceId === null || !!health || Boolean(model && !modelAvailable)}
         draft={draft}
         upload={upload}
+        permissionValue={permissionValue}
+        bypassEnabled={bypassEnabled}
+        onPermissionSelect={onPermissionSelect}
+        onBypassConfirm={onBypassConfirm}
+        onBypassExit={onBypassExit}
         onSubmit={async (text, attachments, permission) => {
           if (workspaceId === null) return
           setPending(true)

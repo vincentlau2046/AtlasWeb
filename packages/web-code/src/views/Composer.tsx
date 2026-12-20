@@ -71,9 +71,15 @@ export interface ComposerProps {
   onDecide: (approvalId: string, decision: ApprovalCardDecision) => void
   /** W-UPLOAD-1 T3：上传注入；缺省 = 附件面零渲染（只读宿主）。 */
   upload?: AttachmentUploader
+  /** W3 会话级权限受控桥（缺省 = 旧本地形零回归）。 */
+  permissionValue?: string
+  bypassEnabled?: boolean
+  onPermissionSelect?: (mode: string) => void
+  onBypassConfirm?: () => void
+  onBypassExit?: () => void
 }
 
-export function Composer({ draft, phase, queue, disconnected, autoAvailable, autoReason, bypassAvailable, permissionStatus, rulesAvailable, approvalScope, pendingApprovals, settledApprovals, commandError, prefill, onSubmit, onCancel, onRemove, onDecide, upload }: ComposerProps) {
+export function Composer({ draft, phase, queue, disconnected, autoAvailable, autoReason, bypassAvailable, permissionStatus, rulesAvailable, approvalScope, pendingApprovals, settledApprovals, commandError, prefill, onSubmit, onCancel, onRemove, onDecide, upload, permissionValue, bypassEnabled, onPermissionSelect, onBypassConfirm, onBypassExit }: ComposerProps) {
   const [ruleBusy, setRuleBusy] = useState<string>()
   const [ruleMessage, setRuleMessage] = useState('')
   const [ruleRevision, setRuleRevision] = useState(0)
@@ -120,7 +126,8 @@ export function Composer({ draft, phase, queue, disconnected, autoAvailable, aut
       )}
       {ruleMessage && <div role="status">{ruleMessage}</div>}
       {rulesAvailable && approvalScope && <PermissionRules workspaceId={approvalScope.workspaceId} revision={ruleRevision}/>}
-      <ComposerInput autoAvailable={autoAvailable} autoReason={autoReason} bypassAvailable={bypassAvailable} permissionStatus={permissionStatus} disabled={disconnected} draft={draft} onSubmit={onSubmit} prefill={prefill} upload={upload} />
+      <ComposerInput autoAvailable={autoAvailable} autoReason={autoReason} bypassAvailable={bypassAvailable} permissionStatus={permissionStatus} disabled={disconnected} draft={draft} onSubmit={onSubmit} prefill={prefill} upload={upload}
+        permissionValue={permissionValue} bypassEnabled={bypassEnabled} onPermissionSelect={onPermissionSelect} onBypassConfirm={onBypassConfirm} onBypassExit={onBypassExit} />
     </div>
   )
 }
@@ -137,7 +144,7 @@ function extLabel(name: string): string {
   return (ext.length > 0 ? ext : 'file').toUpperCase().slice(0, 4)
 }
 
-export function ComposerInput({ onSubmit, prefill, upload, first = false, disabled = false, draft, autoAvailable, autoReason, bypassAvailable, permissionStatus }: {
+export function ComposerInput({ onSubmit, prefill, upload, first = false, disabled = false, draft, autoAvailable, autoReason, bypassAvailable, permissionStatus, permissionValue = 'default', bypassEnabled = false, onPermissionSelect, onBypassConfirm, onBypassExit }: {
   first?: boolean
   autoAvailable?: boolean
   autoReason?: string
@@ -148,6 +155,12 @@ export function ComposerInput({ onSubmit, prefill, upload, first = false, disabl
   onSubmit: (text: string, attachments?: string[], permission?: PermissionSelection) => void | Promise<void>
   prefill?: { text: string; generation: number }
   upload?: AttachmentUploader
+  /** W3 会话级权限选择（受控——宿主态，模型类失败零复位；缺省 = 旧本地形零回归）。 */
+  permissionValue?: string
+  bypassEnabled?: boolean
+  onPermissionSelect?: (mode: string) => void
+  onBypassConfirm?: () => void
+  onBypassExit?: () => void
 }) {
   // 挂载初值 = prefill 本体（SSR renderToString 无 effect 路径——初值形让
   // 预填在首渲染即真）；后续代际由 effect 续写。
@@ -155,10 +168,26 @@ export function ComposerInput({ onSubmit, prefill, upload, first = false, disabl
   const [chips, setChips] = useState<Chip[]>(() => draft?.attachments?.map(item => ({ ...item, status: 'ready' })) ?? [])
   const inputRef = useRef<HTMLTextAreaElement | null>(null)
   const [pending, setPending] = useState(false)
-  const [selection, selectMode] = useState('default')
+  // W3 会话级权限受控形：selection/bypassConfirmed 本地态废除（模型类失败
+  // 回退重挂即丢 = 02/02b 残留缺陷根）——选择与 Bypass 开启态由宿主持有，
+  // 受控桥接（props 缺省 = 旧本地形零回归）。对话框 open 态本地（确认动作
+  // 落宿主会话态）。
+  const [selectionLocal, selectionSetLocal] = useState('default')
+  const [bypassConfirmedLocal, setBypassConfirmedLocal] = useState(false)
+  const [bypassDialogOpen, setBypassDialogOpen] = useState(false)
+  const controlled = onPermissionSelect !== undefined
+  const selection = controlled ? (bypassEnabled ? 'bypassPermissions' : permissionValue) : selectionLocal
   const bypass = selection === 'bypassPermissions'
-  const [bypassConfirmed, setBypassConfirmed] = useState(false)
-  const blockedByPermission = bypass && (!bypassAvailable || !bypassConfirmed) || selection === 'auto' && !autoAvailable
+  const bypassConfirmed = controlled ? bypassEnabled : bypassConfirmedLocal
+  const selectMode = (mode: string) => {
+    if (controlled) {
+      if (mode === 'bypassPermissions') setBypassDialogOpen(true)
+      else onPermissionSelect(mode)
+      return
+    }
+    selectionSetLocal(mode)
+  }
+  const blockedByPermission = bypass && !bypassConfirmed || selection === 'auto' && !autoAvailable
 
   const composition = useRef<ReturnType<typeof observeComposition> | null>(null)
   const previews = useRef(new Set<string>())
@@ -267,13 +296,13 @@ export function ComposerInput({ onSubmit, prefill, upload, first = false, disabl
           return
         }
         setPending(true)
-        setBypassConfirmed(false)
         void (async () => {
           await onSubmit(text, readyRels.length ? readyRels : undefined,
-            bypass ? { permissionMode: 'bypassPermissions', bypassConfirmed: true }
+            bypass && bypassConfirmed ? { permissionMode: 'bypassPermissions', bypassConfirmed: true }
               : selection === 'auto' ? { permissionMode: 'auto' } : undefined)
-          selectMode('default')
-          setBypassConfirmed(false)
+          // W3 会话级权限态：提交后零复位（旧单轮 selectMode('default')/
+          // setBypassConfirmed(false) 复位废除——权限选择与 Bypass 开启态
+          // 跨失败/跨提交常驻，正交判据本体）。
           if (draft && draft.text === text) { draft.text = ''; draft.attachments = [] }
           setText('')
           clearChips()
@@ -363,23 +392,51 @@ export function ComposerInput({ onSubmit, prefill, upload, first = false, disabl
       <span className='webcode-start-help' role='status'>
         {pending ? (first ? '正在执行首条任务…' : '正在发送…') : uploading ? '正在上传…' : 'Shift + Enter 换行'}
       </span>
-      <div className="webcode-permission-controls">
+      <div className="webcode-permission-controls" data-exec-permission-selected>
         <label>
-          本轮权限
+          会话权限
           <select aria-label="本轮权限" value={selection} disabled={pending || disabled}
-            onChange={event => { selectMode(event.currentTarget.value); setBypassConfirmed(false) }}>
+            onChange={event => { selectMode(event.currentTarget.value); if (!controlled) setBypassConfirmedLocal(false) }}>
             <option value="default">审批</option>
             <option value="auto" disabled={!autoAvailable}>{autoAvailable ? '自动' : '自动（' + (autoReason ?? '当前不可用') + '）'}</option>
-            <option value="bypassPermissions" disabled={!bypassAvailable}>Bypass</option>
+            <option value="bypassPermissions" disabled={!bypassAvailable || (controlled && bypassEnabled)}>Bypass</option>
           </select>
         </label>
-        {permissionStatus && <span role="status">{permissionStatus}</span>}
-        {bypass && <label className="webcode-permission-confirm">
+        {controlled && bypassEnabled && (
+          <span className="webcode-bypass-active" data-exec-bypass-active>
+            Bypass 已开启 · 命令与文件修改直接执行
+            <button type="button" className="webcode-bypass-exit" data-exec-bypass-exit
+              disabled={pending || disabled} onClick={() => onBypassExit?.()}>退出</button>
+          </span>
+        )}
+        {permissionStatus && <span role="status" data-exec-permission-effective>此轮正在使用 · {permissionStatus}</span>}
+        {!controlled && bypass && <label className="webcode-permission-confirm">
           <input type="checkbox" checked={bypassConfirmed} disabled={pending || disabled || !bypassAvailable}
-            onChange={event => setBypassConfirmed(event.currentTarget.checked)} />
+            onChange={event => setBypassConfirmedLocal(event.currentTarget.checked)} />
           我确认本轮跳过工具审批。命令或文件修改可直接执行。
         </label>}
       </div>
+      {bypassDialogOpen && (
+        <div className="webcode-bypass-dialog-backdrop" data-exec-bypass-dialog
+          onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); setBypassDialogOpen(false) } }}>
+          <div className="webcode-bypass-dialog" role="dialog" aria-modal="true" aria-label="开启 Bypass 确认"
+            onKeyDown={event => { if (event.key === 'Enter') event.stopPropagation() }}>
+            <strong>开启 Bypass？</strong>
+            <ul>
+              <li>作用范围：当前工作区的会话（跨会话常驻，直到退出）。</li>
+              <li>风险：命令与文件修改不经审批直接执行。</li>
+              <li>例外：安全检查与硬拒绝仍会拦截，不因 Bypass 放行。</li>
+              <li>退出方式：权限切回「审批/自动」，或点输入区「退出」。</li>
+            </ul>
+            <div className="webcode-bypass-dialog-actions">
+              <button type="button" data-exec-bypass-cancel autoFocus
+                onClick={() => setBypassDialogOpen(false)}>取消</button>
+              <button type="button" className="webcode-bypass-confirm" data-exec-bypass-confirm
+                onClick={() => { setBypassDialogOpen(false); onBypassConfirm?.() }}>确认开启</button>
+            </div>
+          </div>
+        </div>
+      )}
       <button type='submit' className='webcode-new-session-submit'
         data-new-session-submit={first || undefined} data-exec-submit={!first || undefined}
         disabled={disabled || pending || blockedByPermission || uploading || chips.some(c => c.status === 'error')}

@@ -428,6 +428,12 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
     const conversation = standard.useConversation(snapshot => snapshot)
     const title = standard.useSessionList(list => list.rows.find(row => row.id === conversation.sessionId)?.title)
     const [derive, setDerive] = useState<{ sessionId: string; title: string; workspaceId: string } | null>(null)
+    // W3 会话级权限态（宿主持有——模型类失败零复位 = 正交判据本体；Bypass
+    // 开启跨会话常驻直到退出/切回）。会话级权限控件受控源。
+    const [sessionPermission, setSessionPermission] = useState<{ mode: string; bypassEnabled: boolean }>({ mode: 'default', bypassEnabled: false })
+    const onPermissionSelect = (mode: string) => setSessionPermission({ mode, bypassEnabled: false })
+    const onBypassConfirm = () => setSessionPermission({ mode: 'bypassPermissions', bypassEnabled: true })
+    const onBypassExit = () => setSessionPermission({ mode: 'default', bypassEnabled: false })
     const projectId = config.execution?.projectId
     const storageKey = projectId && modeDraftKey(projectId, config.modeId)
     const [drafts] = useState(() => {
@@ -670,6 +676,11 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
                     setStartupError(undefined)
                     return createAndOpen(ws, text, fork, files, { ...draft, text }, model, permission).then(() => { draft.references = [] })
                   }}
+                  permissionValue={sessionPermission.mode}
+                  bypassEnabled={sessionPermission.bypassEnabled}
+                  onPermissionSelect={onPermissionSelect}
+                  onBypassConfirm={onBypassConfirm}
+                  onBypassExit={onBypassExit}
                 />
               : undefined}
             targetMessageId={bound ? target.messageId : undefined}
@@ -736,6 +747,11 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
             onRemove={turnId => { void execution!.remove(turnId).catch(() => {}) }}
             onDecide={(approvalId, decision) => { void execution!.decide(approvalId, decision).catch(() => {}) }}
             upload={uploadAttachment}
+            permissionValue={sessionPermission.mode}
+            bypassEnabled={sessionPermission.bypassEnabled}
+            onPermissionSelect={onPermissionSelect}
+            onBypassConfirm={onBypassConfirm}
+            onBypassExit={onBypassExit}
           />
         )}
         </div>

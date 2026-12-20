@@ -1917,3 +1917,69 @@ body:has([data-sessions-toggle]):not(:has(.web-code-workspaces)) .web-code-conve
 .webcode-rule-choice p { margin: 4px 0 8px; }
 .webcode-rule-choice button + button { margin-inline-start: 6px; }
 .webcode-rule-choice fieldset { margin: 8px 0 0; border: 1px solid var(--border); }
+
+/* W3 会话级权限控件：Bypass 常驻态 + 确认对话框（工作区/作用时长/风险/
+   例外/退出方式；取消 = 安全焦点，Esc 关，回车不发送）。 */
+.webcode-bypass-active {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 10px;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  color: var(--accent);
+  font-size: .8125rem;
+}
+.webcode-bypass-exit {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  text-decoration: underline;
+}
+.webcode-bypass-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgb(0 0 0 / .45);
+  display: grid;
+  place-items: center;
+  z-index: 60;
+}
+.webcode-bypass-dialog {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 18px 20px;
+  max-width: 26rem;
+  width: min(92vw, 26rem);
+  box-shadow: 0 12px 40px rgb(0 0 0 / .25);
+}
+.webcode-bypass-dialog ul {
+  margin: 10px 0;
+  padding-inline-start: 1.2em;
+  font-size: .875rem;
+  line-height: 1.6;
+}
+.webcode-bypass-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
+.webcode-bypass-dialog-actions button {
+  font: inherit;
+  padding: 6px 14px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: inherit;
+  cursor: pointer;
+}
+.webcode-bypass-dialog-actions .webcode-bypass-confirm {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}

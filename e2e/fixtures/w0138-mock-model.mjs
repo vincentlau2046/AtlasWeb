@@ -20,6 +20,16 @@ function record(kind) {
 const COMMAND = `touch ${JSON.stringify(MARKER)}`
 
 function respond(res, body) {
+  // 引擎分类错误臂（W3 两形守卫条件 1）：body.model ∉ [MockModel-1] →
+  // 400 OpenAI 错误形（message 含 "Unknown model"——引擎流内失败 → 宿主
+  // startupIssue/cliHealth.ts:19 regex 归类 atlasModelRequired →「模型尚
+  // 未配置」alert 形。02 复现 iff 形（真网关列表外 id）的 mock 同构）。
+  if (body.model && body.model !== MODEL) {
+    record('unknown_model_400')
+    res.writeHead(400, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({ error: { message: `Unknown model '${body.model}'`, type: 'invalid_request_error', code: 'model_not_found' } }))
+    return
+  }
   const messages = body.messages || []
   const hasToolResult = messages.some(m => m.role === 'tool')
   const wantsTool = Array.isArray(body.tools) && body.tools.length > 0 && !hasToolResult
