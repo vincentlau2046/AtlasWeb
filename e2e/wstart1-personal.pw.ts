@@ -25,7 +25,6 @@
  * 只入腿沙箱（mkdtemp root，finally 即焚），零回写零外传。
  */
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { test, expect } from '@playwright/test'
 import {
