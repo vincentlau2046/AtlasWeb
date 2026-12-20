@@ -575,8 +575,10 @@ export interface ExecutionHostHandle extends InstalledBinHandle {
  *   `<cfg>/projects/<encoded-ws>`（引擎落盘 project 目录，cwd 斜杠→短横）；
  *   引擎 `--resume <sessionId>` 直接命中 fixture 预置会话并追加落盘 →
  *   只读投影面（刷新回读）可见。
- * - 引擎配置隔离：ATLAS_CONFIG_DIR = 临时 cfg（settings.json + .credentials.json
- *   自 ~/.atlas 拷贝——本机引擎可跑前提；缺席即腿红，非静默跳过）。
+ * - 引擎配置隔离：ATLAS_CONFIG_DIR = 临时 cfg——settings.json = mock 合成
+ *   形（T0-pw 裁定 canon 一律 mock 种子，2026-12-21：provider inferfabric
+ *   指 w0138-mock-model.mjs 端点）+ .credentials.json 占位 `{}`；运行时
+ *   零真实 ~/.atlas 读取（真网关真回合验证移出 canon，按需活体腿）。
  * - fixture 预置：短样本 short-0001（4 条，makeMessage 形）。
  *
  * 令牌与目录路径不出本模块边界。

@@ -16,6 +16,10 @@
  * 消费形 = env 门控（launchInstalledBinExecution：ATLASWEB_E2E_MINIMAL_PROFILE=1
  * 时 settings.json 经本函数落 cfgDir）。模型角色/提供商/env/凭据面逐字不动
  * ——引擎回合语义不变，仅去 MCP 附件面（seeded 会话与判据腿零 MCP 消费）。
+ * 时点注记（2026-12-21，T0-pw mock 种子裁定）：上列「真 ~/.atlas settings」
+ * 为 2026-12-02 判别时点记录；现行 canon 种子 = mock 合成形（零真实
+ * ~/.atlas 读取），本函数现消费对象 = mock 形 settings（mcpServers 本就
+ * 缺席，门控保留 = 幂等安全网）。
  */
 export function minimalProfileSettings(raw: string): string {
   const parsed = JSON.parse(raw) as Record<string, unknown>

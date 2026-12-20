@@ -25,12 +25,23 @@
  *    bind.workspaceId = 选中项（≡ hint 形）+ 引擎真跑 + JSONL 落盘证据；
  *    选择 ≠ 授权（服务端逐命令 E1）。
  * 7. `approve grants the pending tool and records kernel evidence` — 审批
- *    正腿（W1 切片解阻，0.1.129 呈批书 §2 形 A）：UI 提交 Write 回合 →
+ *    正腿（W1 切片解阻，0.1.129 呈批书 §2 形 A）：UI 提交 Bash 写文件回合
+ *    （原 Write 形改 Bash——引擎 0.1.156 落钉 c：Write 审批 digest
+ *    unavailable/sensitive 结构性不可批，见 APPROVAL_PROOF_PROMPT 注）→
  *    审批卡（approval.requested 投影）→ 批准 → 隔离文件实际创建（fs 证据）
  *    + JSONL 落盘 + approval.settled decision=approved（SSE 旁路内核证据）。
  * 8. `deny leaves the workspace untouched` — 拒绝腿：同形拒绝 → 文件零
  *    出现 + approval.settled decision=denied + 回合以 completed 收口
  *    （引擎以拒答文本继续）。
+ * 9. `create flow: explicit new task opens the new session with default
+ *    approval state` — createAndOpen 修复卡回归腿①（预注册 2026-12-21，
+ *    F4 判据「显式新建必开」）：预开会话下显式提交 → data-selected 落新
+ *    行 + composer + 权限默认审批态（canon 113@16 增量腿）。
+ * 10. `derive flow: panel stays inert until submit and focus moves exactly
+ *     once to the derived session` — 修复卡回归腿②（F4 判据「派生不抢焦
+ *     点」）：compose 相零会话绑定（startNewSession 设计形：composer 计 0
+ *     + 全列表零选中行，不打开不加载任何会话）→ 提交焦点恰一次移派生 B
+ *     + 父转录 untouched（L1 ⑤ 轻量同语义）。
  *
  * **受阻登记处置（R2 → W1 解阻，非静默缺席）**：审批正腿曾因
  * spawnCliTurnRunner 不消费 requestApproval 结构性不可达（B1 形保留）；
@@ -436,7 +447,14 @@ test('execution stream reconnects exactly once', async ({ page }) => {
 // 拒绝 → kernel decide → approval.settled → upstream 决策行回写 → 引擎
 // 放行/拒绝。内核证据 = SSE 旁路 + 隔离工作区 fs（形 A 纪律：host 零直通）。
 
-const APPROVAL_PROOF_PROMPT = 'Create a file named approval-proof.txt in the current directory containing exactly APPROVED-PROOF. Use the Write tool.'
+// 审批正/拒腿 prompt（T0-pw 处置披露 2026-12-21）：原「Use the Write tool」
+// 形改 Bash——引擎 0.1.156 落钉 c（AtlasCode approvalChannel.ts）：Write/Edit
+// digest = unavailable/sensitive（变更内容事实不可批，可批化须 wire 内容扩
+// 展先报审、禁实现层旁路）→ Write 审批在 preview 门（readApprovalPreview 仅
+// command/network 两臂）下结构性不可批（run2 腿⑦ approve 钮 disabled 120s
+// 实证；deny 不需 canApprove 故腿⑧同形仍绿）。审批判据本体（UI 批准 → fs
+// 证据 → 内核 settled approved + 恰一终态）在 command 臂全保留。
+const APPROVAL_PROOF_PROMPT = 'Create a file named approval-proof.txt in the current directory containing exactly APPROVED-PROOF. Use the Bash tool.'
 
 /** 打开执行面 + 先行 SSE 旁路（审批事件在提交前挂采集，不丢帧）。 */
 async function openApprovalLeg(page: Page, host: ExecutionHostHandle): Promise<{ sse: SseReader }> {
@@ -620,6 +638,9 @@ test('create flow: new session lands in list with engine transcript', async ({ p
     await openExecutionApp(page, host, host.workspaceId)
     const firstTurn = 'Reply with exactly the single word READY and nothing else.'
     await page.locator('[data-new-task]').click()
+    // panel 就绪等待（cli-health 解析期 disabled=true → 提交静默 no-op，
+    // wuse2 252 trace 实证；提交钮 disabled 镜像同门）。
+    await expect(page.locator('[data-new-session-submit]')).toBeEnabled({ timeout: 30_000 })
     await page.locator('[data-new-session-input]').fill(firstTurn)
     await page.locator('[data-new-session-submit]').click()
     // 建后列表刷新可见：非 short-0001 的新会话行（session_id = 引擎 result
@@ -655,6 +676,101 @@ test('create flow: new session lands in list with engine transcript', async ({ p
       90_000,
       `follow-up turn to append to ${createdId}.jsonl`,
     )
+  } finally {
+    host.close()
+  }
+})
+
+// —— createAndOpen 修复卡新回归双腿（预注册 2026-12-21，F4 判据「显式新建
+// 必开 / 派生不抢焦点」；canon 账 111@16 → 113@16）。判别面：旧守卫
+// （sessionId 非 null 即 return，origin 7e43cee）下两腿首断言稳定红
+// （617 族 RED 实证在案）；守卫收窄后双绿。 ——
+
+test('create flow: explicit new task opens the new session with default approval state', async ({ page }) => {
+  const host = await launchInstalledBinExecution(installed)
+  try {
+    await openExecutionApp(page, host, host.workspaceId)
+    await page.locator('[data-new-task]').click()
+    await expect(page.locator('[data-new-session-submit]')).toBeEnabled({ timeout: 30_000 })
+    await page.locator('[data-new-session-input]').fill(PONG_PROMPT)
+    await page.locator('[data-new-session-submit]').click()
+    // 新回归腿①（F4 判据面）：预开 short-0001 下显式提交 → 新会话必自动
+    // 开——data-selected 落新行 + composer 呈现 + 权限默认审批态（W3 会话
+    // 级权限初值 default：select 值 'default' + Bypass 激活条零在场）。旧
+    // 守卫早退 = 三面全缺（composer 停留旧会话、选中不落）。
+    const newRow = page
+      .locator('[data-session-list] [data-session-id]:not([data-session-id="short-0001"])')
+      .first()
+    await expect(newRow, 'explicit create must select the new session').toHaveAttribute('data-selected', { timeout: 90_000 })
+    const createdId = await newRow.getAttribute('data-session-id')
+    expect(createdId, 'created session id must be a real engine session id').toBeTruthy()
+    expect(createdId).not.toBe('short-0001')
+    await expect(page.locator('[data-exec-composer]')).toBeVisible({ timeout: 20_000 })
+    const perm = page.locator('select[aria-label="本轮权限"]')
+    await expect(perm).toHaveValue('default')
+    await expect(page.locator('[data-exec-bypass-active]')).toHaveCount(0)
+    // 焦点移动恰一次：旧会话行退选。
+    await expect(page.locator('[data-session-list] [data-session-id="short-0001"]')).not.toHaveAttribute('data-selected')
+  } finally {
+    host.close()
+  }
+})
+
+test('derive flow: panel stays inert until submit and focus moves exactly once to the derived session', async ({ page }) => {
+  const host = await launchInstalledBinExecution(installed)
+  try {
+    await openExecutionApp(page, host, host.workspaceId)
+    // 父会话 A：显式新建（腿① 同形前置）。
+    await page.locator('[data-new-task]').click()
+    await expect(page.locator('[data-new-session-submit]')).toBeEnabled({ timeout: 30_000 })
+    await page.locator('[data-new-session-input]').fill(PONG_PROMPT)
+    await page.locator('[data-new-session-submit]').click()
+    const rowA = page
+      .locator('[data-session-list] [data-session-id]:not([data-session-id="short-0001"])')
+      .first()
+    await expect(rowA).toHaveAttribute('data-selected', { timeout: 90_000 })
+    const aId = await rowA.getAttribute('data-session-id')
+    expect(aId).toBeTruthy()
+    await expect(page.locator('[data-exec-composer]')).toBeVisible({ timeout: 20_000 })
+    // 父转录基线（回合收敛后取 sha——连续两轮 250ms 轮询内容恒等 = 收敛
+    // 启发式，result 行尾随 PONG 落盘后基线才取）。
+    const transcriptA = join(host.scopeDir, `${aId}.jsonl`)
+    let prev = ''
+    await waitFor(() => {
+      const cur = existsSync(transcriptA) ? readFileSync(transcriptA, 'utf8') : ''
+      const stable = cur.includes('PONG') && cur === prev
+      prev = cur
+      return stable
+    }, 60_000, `parent turn to settle in ${aId}.jsonl`)
+    const shaBefore = readFileSync(transcriptA)
+    // 「派生不抢焦点」前半（compose 相按设计形）：开面板 = 离开当前转录
+    // （startNewSession 设计语义：绑定清零 + composer 计 0 + 全列表零选中
+    // 行）——面板惰性 = 不打开不加载任何会话。提交才是唯一焦点移动点。
+    await page.locator('[data-new-task]').click()
+    const deriveCheck = page.locator('[data-new-session-derive-check]')
+    await expect(deriveCheck).toBeVisible({ timeout: 20_000 })
+    await deriveCheck.check()
+    await expect(page.locator('[data-new-session-derive]')).toContainText('派生')
+    await expect(page.locator('[data-exec-composer]')).toHaveCount(0)
+    await expect(page.locator('[data-session-list] [data-session-id][data-selected]')).toHaveCount(0)
+    // 「派生不抢焦点」后半（提交焦点恰一次）：派生提交（live=false 形，
+    // openSession 分支同守卫）→ 焦点移 B——旧守卫 sessionId 非 null 早退
+    // = B 建成不开（URL 停 aId），RED 根因同族。
+    await page.locator('[data-new-session-input]').fill('Reply with exactly the single word DERIVED and nothing else.')
+    await page.locator('[data-new-session-submit]').click()
+    const rowB = page
+      .locator(`[data-session-list] [data-session-id]:not([data-session-id="short-0001"]):not([data-session-id="${aId}"])`)
+      .first()
+    await expect(rowB, 'derive submit must open the derived session').toHaveAttribute('data-selected', { timeout: 90_000 })
+    const bId = await rowB.getAttribute('data-session-id')
+    expect(bId).toBeTruthy()
+    expect(bId).not.toBe(aId)
+    await expect(page.locator('[data-exec-composer]')).toBeVisible({ timeout: 20_000 })
+    // 父退选断言钉 id（rowA 的 .first() 定位器在 B 落列后重解析会指向 B
+    // ——列表新会话在前；钉 aId 才是真「父退选」判据）。
+    await expect(page.locator(`[data-session-list] [data-session-id="${aId}"]`)).not.toHaveAttribute('data-selected')
+    // 父转录零改写（焦点移动恰一次 = 父 untouched；L1 ⑤ 同语义轻量形）。
+    expect(readFileSync(transcriptA)).toEqual(shaBefore)
   } finally {
     host.close()
   }

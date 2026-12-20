@@ -1,9 +1,28 @@
 // 02b 回归腿 · 确定性假模型端点（node http，无依赖）。
-// 行为形（02 卡 F4 mock 同源改造；只计调用、不记正文）：
-// - 带 tools 且无 tool 结果的首轮 → 固定 Bash 工具调用（touch $MOCK_MARKER）
-// - 含 tool 结果 → 终局固定文本
-// - 其余 → 文本
+// 行为形（02 卡 F4 mock 同源改造；T0-pw prompt 感知适配 2026-12-21——原
+// 内容盲 Bash 默认形令 first-wave 族全数审批悬置/工具错配：每条首回合都
+// 带 Bash 工具调用 → 默认审批态下审批卡无人应 → 回合不终；审批腿期待的
+// Write 也不落。规则化分派如下，首条命中即应答）：
+// 1. body.model ∉ [MockModel-1] → 400 unknown_model（W3 两形守卫臂，不变）。
+// 2. 末条 user 消息含 'calc.js'（first-wave-deliverables 全程腿）→ 脚本化
+//    工具链，按历史 tool 结果计数推进：0 → Bash 写修好 calc.js；1 → Bash
+//    写 test.js；2 → Bash node test.js；≥3 → 文本 'PASS'。（全 Bash 形同
+//    规则 4 注：Write 审批不可批，审批循环腿须 command 臂可批形。）
+// 3. 含 tool 结果（非 calc 链）→ 终局文本 'done'（02 卡原形不变）。
+// 4. 末条 user 消息含 'approval-proof'（first-wave 审批正/拒腿）→ Bash
+//    echo 写 approval-proof.txt（内容恰 APPROVED-PROOF，引擎 cwd 工作区）。
+//    形注：不用 Write 工具——引擎 0.1.156 落钉 c（approvalChannel.ts）：
+//    Write/Edit digest = unavailable/sensitive（变更内容事实不可批，可批化
+//    须 wire 内容扩展先报审）→ Write 审批在 preview 门下结构性不可批
+//    （run2 腿⑦ disabled 实证）；command 臂 canApprove:true（run1 实证）。
+// 5. 含 '请用 Bash 工具'/'Use the Bash tool'（wperm1 族）→ Bash touch
+//    $MOCK_MARKER（02 卡原形不变）。
+// 6. 默认 → 纯文本回合：/single word (\w+)/i → 该词（PONG/ONE/THREE…），
+//    否则 'done'。文本回合前置 2500ms 时延（first-wave leg4 队列语义
+//    「T1 运行中 T2 入队」+ leg6 断连窗口所需；wuse2 413 判据锚 = 首
+//    delta 后 500ms，时延在其前零涉）。
 // GET /v1/models → 恰 [{id: MockModel-1}]（C 腿坏模型形依赖此列表不含配置 id）。
+// 中途取消（leg4 T3 形）：res 挂 error 吞纳（引擎 abort 后写零崩）。
 import http from 'node:http'
 import fs from 'node:fs'
 
@@ -11,6 +30,7 @@ const PORT = Number(process.env.MOCK_PORT || 0)
 const COUNT_FILE = process.env.MOCK_COUNT_FILE ?? ''
 const MARKER = process.env.MOCK_MARKER ?? '/tmp/w0138-default-marker'
 const MODEL = 'MockModel-1'
+const TEXT_DELAY_MS = 2500
 let n = 0
 function record(kind) {
   if (!COUNT_FILE) return
@@ -18,9 +38,35 @@ function record(kind) {
   fs.appendFileSync(COUNT_FILE, JSON.stringify({ n, kind, ts: Date.now() }) + '\n')
 }
 const COMMAND = `touch ${JSON.stringify(MARKER)}`
+const PROOF_COMMAND = 'echo APPROVED-PROOF > approval-proof.txt'
+// 全 Bash 链（落钉 c：Write 审批不可批——见头注规则 2/4）。printf 多参 =
+// 逐行输出；内容串只用双引号（shell 单引号包裹零冲突）。
+const CALC_FIX_COMMAND = 'printf \'%s\\n\' \'function add(a, b) { return a + b }\' \'module.exports = { add }\' > calc.js'
+const CALC_TEST_COMMAND = 'printf \'%s\\n\' \'const assert = require("node:assert")\' \'const { add } = require("./calc.js")\' \'assert.strictEqual(add(2, 2), 4)\' \'console.log("PASS")\' > test.js'
+
+/** 末条 user 消息文本（string 或 content parts 拼接；引擎两形兼容）。 */
+function lastUserText(messages) {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i]
+    if (!m || m.role !== 'user') continue
+    if (typeof m.content === 'string') return m.content
+    if (Array.isArray(m.content)) {
+      return m.content.map(p => (p && typeof p === 'object' ? (p.text ?? '') : String(p ?? ''))).join('')
+    }
+  }
+  return ''
+}
+
+function toolResultCount(messages) {
+  return messages.filter(m => m.role === 'tool').length
+}
+
+function toolCall(id, name, args, description) {
+  return { id, type: 'function', function: { name, arguments: JSON.stringify({ command: undefined, description, ...args }) } }
+}
 
 function respond(res, body) {
-  // 引擎分类错误臂（W3 两形守卫条件 1）：body.model ∉ [MockModel-1] →
+  // 规则 1：引擎分类错误臂（W3 两形守卫条件 1）——body.model ∉ 列表 →
   // 400 OpenAI 错误形（message 含 "Unknown model"——引擎流内失败 → 宿主
   // startupIssue/cliHealth.ts:19 regex 归类 atlasModelRequired →「模型尚
   // 未配置」alert 形。02 复现 iff 形（真网关列表外 id）的 mock 同构）。
@@ -31,32 +77,83 @@ function respond(res, body) {
     return
   }
   const messages = body.messages || []
-  const hasToolResult = messages.some(m => m.role === 'tool')
-  const wantsTool = Array.isArray(body.tools) && body.tools.length > 0 && !hasToolResult
-  record(wantsTool ? 'tool_call' : hasToolResult ? 'final_after_tool' : 'text')
-  if (!body.stream) {
-    const message = wantsTool
-      ? { role: 'assistant', content: null, tool_calls: [{ id: 'call_mk1', type: 'function', function: { name: 'Bash', arguments: JSON.stringify({ command: COMMAND, description: 'create temp marker in test project' }) } }] }
-      : { role: 'assistant', content: 'done' }
-    res.writeHead(200, { 'content-type': 'application/json' })
-    res.end(JSON.stringify({ id: 'mock-1', object: 'chat.completion', created: Math.floor(Date.now() / 1000), model: MODEL, choices: [{ index: 0, message, finish_reason: wantsTool ? 'tool_calls' : 'stop' }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } }))
-    return
-  }
-  res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' })
-  const base = { id: 'mock-1', object: 'chat.completion.chunk', created: Math.floor(Date.now() / 1000), model: MODEL }
-  const send = chunk => res.write(`data: ${JSON.stringify({ ...base, choices: [{ index: 0, ...chunk }] })}\n\n`)
-  if (wantsTool) {
-    send({ delta: { role: 'assistant', content: null, tool_calls: [{ index: 0, id: 'call_mk1', type: 'function', function: { name: 'Bash', arguments: JSON.stringify({ command: COMMAND, description: 'create temp marker in test project' }) } }] } })
-    send({ delta: {}, finish_reason: 'tool_calls' })
+  const userText = lastUserText(messages)
+  const toolResults = toolResultCount(messages)
+  let kind
+  let message
+  let finish
+  let delay = false
+  if (userText.includes('calc.js')) {
+    // 规则 2：deliverables 全程腿脚本化工具链（Bash/Bash/Bash/文本）。
+    if (toolResults === 0) {
+      kind = 'calc_fix'
+      message = { role: 'assistant', content: null, tool_calls: [toolCall('call_mk_c1', 'Bash', { command: CALC_FIX_COMMAND }, 'fix add(2,2) off-by-one')] }
+      finish = 'tool_calls'
+    } else if (toolResults === 1) {
+      kind = 'calc_test'
+      message = { role: 'assistant', content: null, tool_calls: [toolCall('call_mk_c2', 'Bash', { command: CALC_TEST_COMMAND }, 'create task test')] }
+      finish = 'tool_calls'
+    } else if (toolResults === 2) {
+      kind = 'calc_run'
+      message = { role: 'assistant', content: null, tool_calls: [toolCall('call_mk_c3', 'Bash', { command: 'node test.js' }, 'run task test')] }
+      finish = 'tool_calls'
+    } else {
+      kind = 'calc_final'
+      message = { role: 'assistant', content: 'PASS' }
+      finish = 'stop'
+    }
+  } else if (toolResults > 0) {
+    // 规则 3：工具结果后终局（02 卡原形）。
+    kind = 'final_after_tool'
+    message = { role: 'assistant', content: 'done' }
+    finish = 'stop'
+  } else if (userText.includes('approval-proof')) {
+    // 规则 4：审批正/拒腿 Bash echo 形（Write 不可批——见头注）。
+    kind = 'write_proof'
+    message = { role: 'assistant', content: null, tool_calls: [toolCall('call_mk2', 'Bash', { command: PROOF_COMMAND }, 'create approval proof file')] }
+    finish = 'tool_calls'
+  } else if (userText.includes('请用 Bash 工具') || userText.includes('Use the Bash tool')) {
+    // 规则 5：wperm1 族标记文件形（02 卡原形）。
+    kind = 'tool_call'
+    message = { role: 'assistant', content: null, tool_calls: [toolCall('call_mk1', 'Bash', { command: COMMAND }, 'create temp marker in test project')] }
+    finish = 'tool_calls'
   } else {
-    send({ delta: { role: 'assistant', content: 'done' } })
-    send({ delta: {}, finish_reason: 'stop' })
+    // 规则 6：默认纯文本回合（词回显 + 时延）。
+    const w = /single word (\w+)/i.exec(userText)
+    kind = w ? `text:${w[1]}` : 'text'
+    message = { role: 'assistant', content: w ? w[1] : 'done' }
+    finish = 'stop'
+    delay = true
   }
-  res.write('data: [DONE]\n\n')
-  res.end()
+  record(kind)
+  const emit = () => {
+    res.on('error', () => {})
+    if (!body.stream) {
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ id: 'mock-1', object: 'chat.completion', created: Math.floor(Date.now() / 1000), model: MODEL, choices: [{ index: 0, message, finish_reason: finish }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } }))
+      return
+    }
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' })
+    const base = { id: 'mock-1', object: 'chat.completion.chunk', created: Math.floor(Date.now() / 1000), model: MODEL }
+    const send = chunk => res.write(`data: ${JSON.stringify({ ...base, choices: [{ index: 0, ...chunk }] })}\n\n`)
+    if (finish === 'tool_calls') {
+      const tc = message.tool_calls[0]
+      send({ delta: { role: 'assistant', content: null, tool_calls: [{ index: 0, id: tc.id, type: 'function', function: tc.function }] } })
+      send({ delta: {}, finish_reason: 'tool_calls' })
+    } else {
+      send({ delta: { role: 'assistant', content: message.content } })
+      send({ delta: {}, finish_reason: 'stop' })
+    }
+    res.write('data: [DONE]\n\n')
+    res.end()
+  }
+  if (delay) setTimeout(emit, TEXT_DELAY_MS)
+  else emit()
 }
 
 const server = http.createServer((req, res) => {
+  res.on('error', () => {})
+  req.on('error', () => {})
   if (req.method === 'GET' && req.url === '/v1/models') {
     res.writeHead(200, { 'content-type': 'application/json' })
     res.end(JSON.stringify({ object: 'list', data: [{ id: MODEL, object: 'model' }] }))

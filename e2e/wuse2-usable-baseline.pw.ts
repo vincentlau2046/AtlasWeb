@@ -272,6 +272,13 @@ test('new session: Enter submits; IME composition Enter does not', async ({ page
     // expect.poll 自动重试（裸 count 无重试，React 刷新竞态假红）。预算 =
     // 引擎真回合时延（LLM 往返 10-120s+ 实测方差；leg 26 家规 90s，此处
     // 180s 吸收负载峰——轮询只增等待不减正确路径时延）。
+    // 提交前等 panel 就绪（T0-pw 处置 2026-12-21，trace 网络实证）：panel
+    // cli-health/models 解析期 disabled=true → form onSubmit 静默 no-op
+    // （Composer.tsx:293 disabled 门）——自动化 pacing 快于 health 解析时
+    // Enter 落空零 POST（run2/trace252 实证）。提交钮 disabled 镜像同门 →
+    // toBeEnabled = 就绪信号。
+    const submitBtn = panel.locator('[data-new-session-submit]')
+    await expect(submitBtn).toBeEnabled({ timeout: 30_000 })
     await input.fill('Fresh session from Enter')
     await input.press('Enter')
     await expect.poll(rowCount, { timeout: 180_000 }).toBe(baseRows + 1)

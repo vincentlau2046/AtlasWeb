@@ -68,6 +68,9 @@ test('L1: derive creates fresh session with inherited context (parent transcript
     // ① 建 A：创建回合携种子（真引擎）。
     await openExecApp(page, host, 'short-0001')
     await page.locator('[data-new-task]').click()
+    // panel 就绪等待（cli-health 解析期 disabled=true → 提交静默 no-op——
+    // wuse2 252 trace 实证 2026-12-21；提交钮 disabled 镜像同门）。
+    await expect(page.locator('[data-new-session-submit]')).toBeEnabled({ timeout: 30_000 })
     await page.locator('[data-new-session-input]').fill('请记住数字 424242（后续我会问你）。')
     await page.locator('[data-new-session-submit]').click()
     await expect(page.locator('[data-exec-composer]')).toBeVisible({ timeout: 90_000 })
