@@ -388,3 +388,31 @@ test('完整预览按当前待批的工作区、会话和回合读取，结算�
     payload: { approvalId: id, decision: 'approved' } } as never)).status).toBe(200)
   expect(routes.approvalPreview('ws1', 'sess1', id)).toBeUndefined()
 })
+
+test('权限选项由宿主验证，非本机、未确认和不支持的模式不入队', async () => {
+  const workspaceAuth = createWorkspaceAuthorizer()
+  workspaceAuth.grantWorkspace('ws1', '/tmp/ws1')
+  const upstream = fixtureUpstream({
+    actorId: () => 'conn-1',
+    workspaceDir: id => workspaceAuth.workspaceDir(id),
+    runTurn: async () => 'completed',
+  })
+  upstream.bypassAvailable = async () => true
+  const modes: string[] = []
+  const dispatch = upstream.handleSubmit!
+  upstream.handleSubmit = (command, mode) => {
+    modes.push(mode)
+    expect(command.payload).not.toHaveProperty('permissionMode')
+    expect(command.payload).not.toHaveProperty('bypassConfirmed')
+    return dispatch(command, mode)
+  }
+  const routes = createExecutionRoutes({ workspaceAuth, upstream })
+  const push = (permissionMode: string, bypassConfirmed: boolean, local: boolean) =>
+    routes.dispatch({ ...submit, payload: { ...submit.payload, permissionMode, bypassConfirmed } } as never, local)
+  expect((await push('auto', true, true)).status).toBe(400)
+  expect((await push('bypassPermissions', true, false)).status).toBe(400)
+  expect((await push('bypassPermissions', false, true)).status).toBe(400)
+  expect((await push('bypassPermissions', true, true)).status).toBe(200)
+  expect(modes).toEqual(['bypassPermissions'])
+  routes.dispose()
+})

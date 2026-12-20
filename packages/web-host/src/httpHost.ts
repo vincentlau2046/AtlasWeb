@@ -346,6 +346,34 @@ export function createHttpHost(options: HttpHostOptions): Server {
             return
           }
           const sub = path.slice('/execution/'.length)
+          if (sub === 'approval-save' || sub === 'permission-rules-revoke') {
+            res.setHeader('Cache-Control', 'no-store')
+            if (origin !== 'http://' + req.headers.host || !isLoopbackRequest({ host: req.headers.host, origin })) {
+              sendJson(res, 403, { error: 'localConfirmationRequired' })
+              return
+            }
+            const body = await readJsonBody(req) as Record<string, unknown> | null
+            const { workspaceAuth, upstream } = options.execution!
+            const ws = body?.workspaceId
+            if (typeof ws !== 'string' || !workspaceAuth.isGranted(ws)) {
+              sendJson(res, 403, { error: 'workspaceNotGranted' })
+              return
+            }
+            if (sub === 'permission-rules-revoke' && body?.confirmed === true && typeof body.ruleId === 'string'
+              && /^[a-f0-9-]{36}$/i.test(body.ruleId)) {
+              sendJson(res, 200, await upstream.permissionRules?.(ws, body.ruleId) ?? { error: 'unavailable' })
+              return
+            }
+            const scope = body?.scope
+            if (sub === 'approval-save' && body?.confirmed === true && typeof body.sessionId === 'string'
+              && typeof body.approvalId === 'string' && (scope === 'session' || scope === 'workspace')
+              && (scope === 'session' || body.workspaceConfirmed === true)) {
+              sendJson(res, 200, await executionRoutes.saveApprovalRule(ws, body.sessionId, body.approvalId, scope))
+              return
+            }
+            sendJson(res, 400, { error: 'invalidRuleRequest' })
+            return
+          }
           if (sub === 'provider-read' || sub === 'provider-update' || sub === 'provider-test') {
             const action = sub === 'provider-read' ? 'read' : sub === 'provider-update' ? 'update' : 'test'
             const editable = Boolean(project && origin && origin === 'http://' + req.headers.host &&
@@ -457,6 +485,9 @@ export function createHttpHost(options: HttpHostOptions): Server {
               rec.live === true,
               rec.references,
               rec.model,
+              rec.permissionMode,
+              rec.bypassConfirmed,
+              origin === 'http://' + req.headers.host && isLoopbackRequest({ host: req.headers.host, origin }),
             )
             sendJson(res, result.status, result.body)
             return
@@ -466,7 +497,8 @@ export function createHttpHost(options: HttpHostOptions): Server {
             sendJson(res, 413, { error: 'resource limit' })
             return
           }
-          const result = await executionRoutes.dispatch(body as Parameters<typeof executionRoutes.dispatch>[0])
+          const result = await executionRoutes.dispatch(body as Parameters<typeof executionRoutes.dispatch>[0],
+            origin === 'http://' + req.headers.host && isLoopbackRequest({ host: req.headers.host, origin }))
           sendJson(res, result.status, result.body)
           return
         }
@@ -591,6 +623,30 @@ export function createHttpHost(options: HttpHostOptions): Server {
             const id = url.searchParams.get('approvalId') ?? ''
             const preview = executionRoutes.approvalPreview(ws, session, id)
             sendJson(res, preview ? 200 : 404, preview ?? { error: 'approvalPreviewUnavailable' })
+            return
+          }
+          if (sub === 'permission-rules') {
+            res.setHeader('Cache-Control', 'no-store')
+            if (!isLoopbackRequest({ host: req.headers.host, origin })) {
+              sendJson(res, 403, { error: 'localConfirmationRequired' })
+              return
+            }
+            sendJson(res, 200, await options.execution!.upstream.permissionRules?.(ws) ?? { error: 'unavailable' })
+            return
+          }
+          if (sub === 'permission-mode') {
+            res.setHeader('Cache-Control', 'no-store')
+            const id = url.searchParams.get('sessionId') ?? ''
+            const turn = url.searchParams.get('turnId') ?? undefined
+            const { upstream } = options.execution!
+            const caps = await upstream.permissionCapabilities?.(ws)
+            const actual = id ? upstream.observedPermission?.(ws, id, turn) : undefined
+            sendJson(res, 200, {
+              auto: caps?.auto === true, reason: caps?.reason, model: caps?.model, rules: caps?.rules === true && isLoopbackRequest({ host: req.headers.host, origin }),
+              bypass: (caps?.bypass ?? true) && isLoopbackRequest({ host: req.headers.host, origin }) && Boolean(await upstream.bypassAvailable?.(ws)),
+              effective: actual?.startsWith('failed:') ? undefined : actual,
+              failure: actual?.startsWith('failed:') ? actual.slice(7) : undefined,
+            })
             return
           }
           if (sub === 'task-snapshot') {

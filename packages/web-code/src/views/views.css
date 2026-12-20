@@ -1894,3 +1894,26 @@ body:has([data-sessions-toggle]):not(:has(.web-code-workspaces)) .web-code-conve
 .webcode-task-list li { padding: 8px 0; border-top: 1px solid var(--border); }
 .webcode-task-list li div { color: var(--text-secondary); line-height: 1.6; }
 .webcode-approval-command { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; max-height: 40vh; overflow: auto; }
+
+.webcode-permission-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  font-size: .875rem;
+}
+.webcode-permission-controls label { display: flex; align-items: center; gap: 6px; }
+.webcode-permission-controls select {
+  font: inherit;
+  color: inherit;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px 8px;
+  max-width: 13rem;
+}
+.webcode-permission-confirm { flex-basis: 100%; }
+.webcode-rule-choice { padding: 4px 0; }
+.webcode-rule-choice p { margin: 4px 0 8px; }
+.webcode-rule-choice button + button { margin-inline-start: 6px; }
+.webcode-rule-choice fieldset { margin: 8px 0 0; border: 1px solid var(--border); }

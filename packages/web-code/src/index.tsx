@@ -1,3 +1,4 @@
+import { permissionReason, permissionLabels, usePermissionMode, type PermissionSelection } from './execution/permissionMode'
 import { ModeSlot, modeDraftKey, type ModeSlotProps } from './views/ModeSlot.tsx'
 import { FilePreviewDialog } from './views/WorkspaceFiles'
 import { LightConeMark } from './views/brandMark.tsx'
@@ -300,10 +301,10 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
   })
 
   const firstTurns = new Map<string, TaskDraft>()
-  async function createAndOpen(workspaceId: string, text: string, forkFromSessionId?: string, attachments?: string[], submitted?: TaskDraft, model?: string) {
+  async function createAndOpen(workspaceId: string, text: string, forkFromSessionId?: string, attachments?: string[], submitted?: TaskDraft, model?: string, permission?: PermissionSelection) {
     if (!execution) throw new Error('当前工作区无法执行任务')
     const selection = workspaceSelection?.getSnapshot()
-    const { sessionId, live } = await execution.createSession({ live: !forkFromSessionId, workspaceId, text, forkFromSessionId, attachments, references: submitted?.references, model })
+    const { sessionId, live } = await execution.createSession({ live: !forkFromSessionId, workspaceId, text, forkFromSessionId, attachments, references: submitted?.references, model, permission })
     if (!live) await controller.refreshSessions()
     if (controller.sessionId.getSnapshot() !== null || workspaceSelection?.getSnapshot() !== selection) return
     workspaceSelection?.select(workspaceId)
@@ -514,7 +515,14 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
         }).catch(() => {})
       return () => { active = false }
     }, [fileApiWsId, conversation.sessionId, draftKey, exec?.terminal?.id, exec?.queue?.runningTurnId])
-    const [taskView, setTaskView] = useState<{ key: string; snapshot: unknown; permissionMode?: string }>()
+    const running = exec?.queue.runningTurnId
+    const permissions = usePermissionMode(fileApiWsId ?? undefined, conversation.sessionId, running ?? exec?.terminal?.turnId, !!running)
+    const effectivePermission = permissions?.effective
+    const permissionStatus = exec?.streamError ? undefined : permissions?.failure
+      ? '自动模式未启用 · ' + permissionReason(permissions.failure) : effectivePermission
+      ? '实际生效 · ' + (permissionLabels[effectivePermission] ?? effectivePermission)
+      : running ? '等待 AtlasCode 回执' : exec?.terminal ? '本轮未收到权限模式回执' : undefined
+    const [taskView, setTaskView] = useState<{ key: string; snapshot: unknown }>()
     useEffect(() => {
       const session = conversation.sessionId
       if (!fileApiWsId || !session || exec?.phase !== 'ready') return
@@ -527,8 +535,7 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
           const result = await res.json()
           if (abort.signal.aborted) return
           setTaskView(previous => {
-            if (res.ok && result.state === 'ready') return { key: draftKey, snapshot: result.snapshot,
-              permissionMode: typeof result.permissionMode === 'string' ? result.permissionMode : undefined }
+            if (res.ok && result.state === 'ready') return { key: draftKey, snapshot: result.snapshot }
             return previous?.key === draftKey && result.state !== 'unsupported'
               ? { key: draftKey, snapshot: undefined } : undefined
           })
@@ -659,9 +666,9 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
                   selectedWorkspaceId={wsSelected}
                   createError={exec.error?.operation === 'createSession' ? exec.error : startupError ? {code: startupError, message: startupError, httpStatus: 502} : undefined}
                   transport={config.execution.transport}
-                  onCreate={(ws, text, fork, files, model) => {
+                  onCreate={(ws, text, fork, files, model, permission) => {
                     setStartupError(undefined)
-                    return createAndOpen(ws, text, fork, files, { ...draft, text }, model).then(() => { draft.references = [] })
+                    return createAndOpen(ws, text, fork, files, { ...draft, text }, model, permission).then(() => { draft.references = [] })
                   }}
                 />
               : undefined}
@@ -709,14 +716,19 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
             disconnected={!!exec.streamError || exec.reconnecting}
             approvalScope={fileApiWsId && conversation.sessionId
               ? { workspaceId: fileApiWsId, sessionId: conversation.sessionId } : undefined}
+            rulesAvailable={permissions?.rules}
+            autoAvailable={permissions?.auto}
+            autoReason={permissionReason(permissions?.reason)}
+            bypassAvailable={permissions?.bypass}
+            permissionStatus={permissionStatus}
             pendingApprovals={exec.pendingApprovals}
             settledApprovals={exec.settledApprovals}
             commandError={exec.error?.operation === 'createSession' ? undefined : exec.error}
             prefill={editPrefill?.draftKey === draftKey ? editPrefill : undefined}
             // submit 拒绝透传给 Composer（保输入 + status.error 明示面）；
             // 其余命令错误面由 status.error 承载，此处防 unhandled rejection。
-            onSubmit={async (text, attachments) => {
-              await execution!.submit(text, { attachments, references: draft.references })
+            onSubmit={async (text, attachments, permission) => {
+              await execution!.submit(text, { attachments, references: draft.references, permission })
               draft.references = []
               setSent(prev => ({ key: draftKey, generation: (prev?.generation ?? 0) + 1 }))
             }}
@@ -727,8 +739,6 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
           />
         )}
         </div>
-        {taskView?.key === draftKey && taskView.permissionMode &&
-          <div role="status">实际权限模式 <code>{taskView.permissionMode}</code></div>}
         {taskView?.key === draftKey && conversation.sessionId &&
           <TaskListPanel sessionId={conversation.sessionId} snapshot={taskView.snapshot} />}
         <DeliverablesCard key={'delivery:' + draftKey} conversation={conversation} workspace={fileApiWsId}

@@ -1,3 +1,4 @@
+import { permissionReason, usePermissionMode, type PermissionSelection } from '../execution/permissionMode'
 import { useEffect, useState } from 'react'
 import { ComposerInput, type AttachmentUploader, type TaskDraft } from './Composer.tsx'
 
@@ -12,7 +13,7 @@ export interface NewSessionPanelProps {
   /** W-DLV-1 T1 派生源（在场 → 复选「从「<title>」派生」；null = 零复选，
    *  现状形零回归）。源 = exec ready ∧ 已 attach 会话 ∧ 列表行 title。 */
   derive?: { sessionId: string; title: string } | null
-  onCreate(workspaceId: string, text: string, forkFromSessionId?: string, attachments?: string[], model?: string): void | Promise<void>
+  onCreate(workspaceId: string, text: string, forkFromSessionId?: string, attachments?: string[], model?: string, permission?: PermissionSelection): void | Promise<void>
 }
 
 /** 工作区解析（单 auto / 多需选择 / 空或选择不在列表内不杜撰 → null）。 */
@@ -42,6 +43,7 @@ export function NewSessionPanel({ transport, draft, upload, workspaces, selected
     return () => { active = false }
   }, [transport, attempt])
   const workspaceId = resolveCreateWorkspace(workspaces, selectedWorkspaceId)
+  const permissions = usePermissionMode(transport ? workspaceId ?? undefined : undefined)
   const [catalog, setCatalog] = useState<{
     workspaceId: string; state: string; choices?: Array<{ ref: string; displayName: string; selectable: boolean; credentialStatus: string }>
     effectiveDefault?: { status: string; ref?: string }
@@ -122,14 +124,17 @@ export function NewSessionPanel({ transport, draft, upload, workspaces, selected
       </label>}
       <ComposerInput
         first
+        autoAvailable={permissions?.auto && (!model || permissions.model === model)}
+        autoReason={model && permissions?.model !== model ? '所选模型未经验证' : permissionReason(permissions?.reason)}
+        bypassAvailable={permissions?.bypass}
         disabled={workspaceId === null || !!health || Boolean(model && !modelAvailable)}
         draft={draft}
         upload={upload}
-        onSubmit={async (text, attachments) => {
+        onSubmit={async (text, attachments, permission) => {
           if (workspaceId === null) return
           setPending(true)
           try {
-            await onCreate(workspaceId, text, deriveOn ? derive?.sessionId : undefined, attachments, model || undefined)
+            await onCreate(workspaceId, text, deriveOn ? derive?.sessionId : undefined, attachments, model || undefined, permission)
           } finally {
             setPending(false)
           }

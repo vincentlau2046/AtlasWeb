@@ -1,3 +1,5 @@
+import { PermissionRules } from './PermissionRules'
+import type { PermissionSelection } from '../execution/permissionMode'
 // B 附表 §3 —— 执行面对话输入区：输入 + 排队区（QueueList）+ 待批卡
 // （ApprovalCard）+ settled 展示（actorId 取自 approval.settled 事件）。
 // gate：probe ≠ ready 时零渲染（合同 §10：能力关闭 = 纯只读，不是
@@ -47,6 +49,11 @@ export interface ComposerProps {
   phase: ExecutionPhase
   queue: ExecutionStatusModel['queue']
   disconnected?: boolean
+  autoAvailable?: boolean
+  autoReason?: string
+  bypassAvailable?: boolean
+  permissionStatus?: string
+  rulesAvailable?: boolean
   approvalScope?: { workspaceId: string; sessionId: string }
   pendingApprovals: ExecutionStatusModel['pendingApprovals']
   settledApprovals: ExecutionStatusModel['settledApprovals']
@@ -58,7 +65,7 @@ export interface ComposerProps {
    */
   prefill?: { text: string; generation: number }
   /** W-UPLOAD-1 T3：附件随回合提交（ready rels；无附件 = 二参不传，wire 原形）。 */
-  onSubmit: (text: string, attachments?: string[]) => void | Promise<void>
+  onSubmit: (text: string, attachments?: string[], permission?: PermissionSelection) => void | Promise<void>
   onCancel: (turnId: string) => void
   onRemove: (turnId: string) => void
   onDecide: (approvalId: string, decision: ApprovalCardDecision) => void
@@ -66,14 +73,35 @@ export interface ComposerProps {
   upload?: AttachmentUploader
 }
 
-export function Composer({ draft, phase, queue, disconnected, approvalScope, pendingApprovals, settledApprovals, commandError, prefill, onSubmit, onCancel, onRemove, onDecide, upload }: ComposerProps) {
+export function Composer({ draft, phase, queue, disconnected, autoAvailable, autoReason, bypassAvailable, permissionStatus, rulesAvailable, approvalScope, pendingApprovals, settledApprovals, commandError, prefill, onSubmit, onCancel, onRemove, onDecide, upload }: ComposerProps) {
+  const [ruleBusy, setRuleBusy] = useState<string>()
+  const [ruleMessage, setRuleMessage] = useState('')
+  const [ruleRevision, setRuleRevision] = useState(0)
+  async function saveRule(approvalId: string, scope: 'session' | 'workspace') {
+    if (!approvalScope || ruleBusy) return
+    setRuleBusy(approvalId)
+    setRuleMessage('')
+    try {
+      const result = await fetch('/execution/approval-save', { method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...approvalScope, approvalId, scope, confirmed: true, workspaceConfirmed: scope === 'workspace' }) })
+      const body = await result.json()
+      if (body.state === 'committed') setRuleMessage('规则已保存。')
+      else if (body.error === 'expired') setRuleMessage('审批已过期，规则未保存。请重新发起请求。')
+      else if (body.error === 'stale') setRuleMessage('规则列表已变化，本次操作可能已执行。未保存新规则。')
+      else if (body.error === 'already_consumed') setRuleMessage('该审批已处理，请勿重复提交。')
+      else setRuleMessage('未确认规则保存成功。请核对授权规则及本轮执行结果。')
+    } catch { setRuleMessage('连接中断。请核对授权规则及本轮执行结果。') }
+    finally { setRuleBusy(undefined); setRuleRevision(value => value + 1) }
+  }
   // probe=off / disabled / error / probing → 零渲染（执行面不存在，非禁用态）。
   if (phase !== 'ready') return null
   return (
     <div className='webcode-exec-composer' data-exec-composer>
       <QueueList runningTurnId={queue.runningTurnId} queuedTurnIds={queue.queuedTurnIds} onCancel={onCancel} onRemove={onRemove} />
       {pendingApprovals.map(approval => (
-        <ApprovalCard key={approval.approvalId} approvalId={approval.approvalId} turnId={approval.turnId} toolName={approval.toolName} path={approval.path} previewUrl={approvalScope && !approval.path ? '/execution/approval-preview?' + new URLSearchParams({ ...approvalScope, approvalId: approval.approvalId }) : undefined} disabled={disconnected} onDecide={onDecide} />
+        <ApprovalCard key={approval.approvalId} approvalId={approval.approvalId} turnId={approval.turnId} toolName={approval.toolName} path={approval.path} previewUrl={approvalScope && !approval.path ? '/execution/approval-preview?' + new URLSearchParams({ ...approvalScope, approvalId: approval.approvalId }) : undefined} disabled={disconnected} ruleBusy={ruleBusy === approval.approvalId}
+          onSaveRule={rulesAvailable ? scope => { void saveRule(approval.approvalId, scope) } : undefined} onDecide={onDecide} />
       ))}
       {settledApprovals.length > 0 && <details className="approval-history">
         <summary>审批记录 · {settledApprovals.length} 项</summary>
@@ -90,7 +118,9 @@ export function Composer({ draft, phase, queue, disconnected, approvalScope, pen
           <details><summary>错误详情</summary>{commandError.message}</details>
         </div>
       )}
-      <ComposerInput disabled={disconnected} draft={draft} onSubmit={onSubmit} prefill={prefill} upload={upload} />
+      {ruleMessage && <div role="status">{ruleMessage}</div>}
+      {rulesAvailable && approvalScope && <PermissionRules workspaceId={approvalScope.workspaceId} revision={ruleRevision}/>}
+      <ComposerInput autoAvailable={autoAvailable} autoReason={autoReason} bypassAvailable={bypassAvailable} permissionStatus={permissionStatus} disabled={disconnected} draft={draft} onSubmit={onSubmit} prefill={prefill} upload={upload} />
     </div>
   )
 }
@@ -107,11 +137,15 @@ function extLabel(name: string): string {
   return (ext.length > 0 ? ext : 'file').toUpperCase().slice(0, 4)
 }
 
-export function ComposerInput({ onSubmit, prefill, upload, first = false, disabled = false, draft }: {
+export function ComposerInput({ onSubmit, prefill, upload, first = false, disabled = false, draft, autoAvailable, autoReason, bypassAvailable, permissionStatus }: {
   first?: boolean
+  autoAvailable?: boolean
+  autoReason?: string
+  bypassAvailable?: boolean
+  permissionStatus?: string
   disabled?: boolean
   draft?: TaskDraft
-  onSubmit: (text: string, attachments?: string[]) => void | Promise<void>
+  onSubmit: (text: string, attachments?: string[], permission?: PermissionSelection) => void | Promise<void>
   prefill?: { text: string; generation: number }
   upload?: AttachmentUploader
 }) {
@@ -121,6 +155,11 @@ export function ComposerInput({ onSubmit, prefill, upload, first = false, disabl
   const [chips, setChips] = useState<Chip[]>(() => draft?.attachments?.map(item => ({ ...item, status: 'ready' })) ?? [])
   const inputRef = useRef<HTMLTextAreaElement | null>(null)
   const [pending, setPending] = useState(false)
+  const [selection, selectMode] = useState('default')
+  const bypass = selection === 'bypassPermissions'
+  const [bypassConfirmed, setBypassConfirmed] = useState(false)
+  const blockedByPermission = bypass && (!bypassAvailable || !bypassConfirmed) || selection === 'auto' && !autoAvailable
+
   const composition = useRef<ReturnType<typeof observeComposition> | null>(null)
   const previews = useRef(new Set<string>())
   useEffect(() => {
@@ -222,14 +261,19 @@ export function ComposerInput({ onSubmit, prefill, upload, first = false, disabl
       aria-busy={pending}
       onSubmit={event => {
         event.preventDefault()
-        if (pending || disabled || uploading || chips.some(c => c.status === 'error')) return
+        if (pending || disabled || blockedByPermission || uploading || chips.some(c => c.status === 'error')) return
         if (!text.trim() && !readyRels.length) {
           inputRef.current?.focus()
           return
         }
         setPending(true)
+        setBypassConfirmed(false)
         void (async () => {
-          await onSubmit(text, readyRels.length ? readyRels : undefined)
+          await onSubmit(text, readyRels.length ? readyRels : undefined,
+            bypass ? { permissionMode: 'bypassPermissions', bypassConfirmed: true }
+              : selection === 'auto' ? { permissionMode: 'auto' } : undefined)
+          selectMode('default')
+          setBypassConfirmed(false)
           if (draft && draft.text === text) { draft.text = ''; draft.attachments = [] }
           setText('')
           clearChips()
@@ -319,9 +363,26 @@ export function ComposerInput({ onSubmit, prefill, upload, first = false, disabl
       <span className='webcode-start-help' role='status'>
         {pending ? (first ? '正在执行首条任务…' : '正在发送…') : uploading ? '正在上传…' : 'Shift + Enter 换行'}
       </span>
+      <div className="webcode-permission-controls">
+        <label>
+          本轮权限
+          <select aria-label="本轮权限" value={selection} disabled={pending || disabled}
+            onChange={event => { selectMode(event.currentTarget.value); setBypassConfirmed(false) }}>
+            <option value="default">审批</option>
+            <option value="auto" disabled={!autoAvailable}>{autoAvailable ? '自动' : '自动（' + (autoReason ?? '当前不可用') + '）'}</option>
+            <option value="bypassPermissions" disabled={!bypassAvailable}>Bypass</option>
+          </select>
+        </label>
+        {permissionStatus && <span role="status">{permissionStatus}</span>}
+        {bypass && <label className="webcode-permission-confirm">
+          <input type="checkbox" checked={bypassConfirmed} disabled={pending || disabled || !bypassAvailable}
+            onChange={event => setBypassConfirmed(event.currentTarget.checked)} />
+          我确认本轮跳过工具审批。命令或文件修改可直接执行。
+        </label>}
+      </div>
       <button type='submit' className='webcode-new-session-submit'
         data-new-session-submit={first || undefined} data-exec-submit={!first || undefined}
-        disabled={disabled || pending || uploading || chips.some(c => c.status === 'error')}
+        disabled={disabled || pending || blockedByPermission || uploading || chips.some(c => c.status === 'error')}
       >发送</button>
     </form>
   )

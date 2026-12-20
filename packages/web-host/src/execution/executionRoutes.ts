@@ -1,3 +1,6 @@
+import { randomUUID } from 'node:crypto'
+import type { RuleScope } from './approvalPreview'
+import { verifyPermissionSelection, type PermissionMode } from './permissionMode'
 import { captureAttachments, referencePrompt, saveAttachments } from '../workspaceAttachments'
 /**
  * B 附表 §3 —— executionRoutes（POST 路由域，auth fence 之后由 httpHost
@@ -61,7 +64,7 @@ export interface ExecutionDispatchResult {
 
 export interface ExecutionRoutes {
   probe: () => { enabled: boolean; supportedV: number }
-  dispatch: (command: WebExecutionCommand) => Promise<ExecutionDispatchResult>
+  dispatch: (command: WebExecutionCommand, local?: boolean) => Promise<ExecutionDispatchResult>
   /** 格 5（④ 新建会话）：POST /execution/sessions——host 侧预校验同族
    * （workspace 授权对表 + text 非空）后直调 upstream.createSession（route
    * 层新入口，不经 kernel 命令并型——pinned 0.1.146 无 session.create
@@ -72,12 +75,13 @@ export interface ExecutionRoutes {
    * 注入钉，§5-3）→ 违 400 {code:'invalidRequest'} 且 engine 零触达。
    * v1.2/v1.3 类型钉：签名 unknown（拆包裸值透传）——键在场非 string
    * 静默降 undefined = 200 假新会话缺口，预验在此 fail-closed。 */
-  createSession(workspaceId: string, text: string, forkFromSessionId?: unknown, attachments?: unknown, live?: boolean, references?: unknown, model?: unknown): Promise<ExecutionDispatchResult>
+  createSession(workspaceId: string, text: string, forkFromSessionId?: unknown, attachments?: unknown, live?: boolean, references?: unknown, model?: unknown, permission?: unknown, bypassConfirmed?: unknown, local?: boolean): Promise<ExecutionDispatchResult>
   /** B2 队列读投影（纯投影，零执法）。 */
   terminalSnapshot: (ws: string, session: string) => WebExecutionEvent | undefined
   pendingSnapshot: (ws: string, session: string) => WebExecutionEvent[]
   queueSnapshot: (workspaceId: string, sessionId: string) => ExecutionQueueSnapshot
   /** B2 审批证据查询（服务端面；workspace 强制限定）。 */
+  saveApprovalRule(ws: string, session: string, id: string, scope: RuleScope): Promise<unknown>
   approvalPreview: (ws: string, session: string, id: string, turn?: string) => import("./approvalPreview").ApprovalPreview | undefined
   approvalEvidence: (workspaceId: string, filter?: { sessionId?: string; turnId?: string }) => ApprovalEvidence[]
   /** B2 事件回放（kernel replaySince 三态透传：baseline/delta/expired）。 */
@@ -174,10 +178,46 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
     return options.upstream.pendingPreview?.(ws, session, event.bind.turnId, digest.previewRef)
   }
 
+  async function permissionSelection(ws: string, value: unknown, confirmed: unknown, local: boolean, model?: unknown) {
+    const caps = value === 'auto' || value === 'bypassPermissions' ? await options.upstream.permissionCapabilities?.(ws) : undefined
+    const available = value === 'auto' ? caps?.auto === true && (model === undefined || model === caps.model)
+      : value === 'bypassPermissions' && local && (caps?.bypass ?? true) && Boolean(await options.upstream.bypassAvailable?.(ws))
+    return verifyPermissionSelection(value, confirmed, local, available)
+  }
+  const rejectPermission = (message: string) => ({ status: 400,
+    body: { code: 'permissionModeUnavailable', message, retryable: false } })
   return {
+    async saveApprovalRule(ws, session, id, scope) {
+      if (!options.workspaceAuth.isGranted(ws)) return { state: 'failed', error: 'scope_denied' }
+      const event = pending.get(JSON.stringify([ws, session, id]))
+      if (event?.type !== 'approval.requested' || !event.bind.turnId) return { state: 'failed', error: 'expired' }
+      const ref = (event.payload as { actionDigest?: { previewRef?: unknown } }).actionDigest?.previewRef
+      if (typeof ref !== 'string') return { state: 'failed', error: 'expired' }
+      const stage = options.upstream.stageRule?.(ws, session, event.bind.turnId, ref, scope)
+      if (!stage) return { state: 'failed', error: 'unavailable' }
+      try {
+        const result = await options.upstream.handleCommand({
+          v: 0, ts: Date.now(), id: randomUUID(), type: 'approval.decide', bind: { ...event.bind, turnId: event.bind.turnId },
+          payload: { approvalId: id, decision: 'approved' },
+        })
+        if (!('type' in result) || result.payload && 'decision' in result.payload && result.payload.decision !== 'approved') {
+          stage.undo()
+          return { state: 'failed', error: 'expired' }
+        }
+      } catch {
+        stage.undo()
+        return { state: 'failed', error: 'unavailable' }
+      }
+      let timeout: ReturnType<typeof setTimeout> | undefined
+      try {
+        return await Promise.race([stage.result, new Promise(resolve => {
+          timeout = setTimeout(() => resolve({ state: 'unknown' }), 8000)
+        })])
+      } finally { clearTimeout(timeout) }
+    },
     approvalPreview,
     probe: () => ({ enabled: true, supportedV: 0 }),
-    dispatch: async (command) => {
+    dispatch: async (command, local = false) => {
       if (typeof command?.type !== 'string' || !(WRITE_COMMAND_TYPES as readonly string[]).includes(command.type)) {
         return {
           status: 400,
@@ -211,6 +251,7 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
       // 换组后形，attachments 键剥除（wire 协议零新增 §0#8——upstream 收到
       // 纯净 payload）；原 command 对象零变异（调用方复用面安全）。
       // 非 turn.submit 命令 attachments 零语义（仅首发/续回合携件）。
+      let permissionMode: PermissionMode = 'default'
       let forwarded = command
       let attachmentFiles: Awaited<ReturnType<typeof captureAttachments>> = []
       let attachmentRoot: string | undefined
@@ -218,7 +259,10 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
       if (command.type === 'turn.submit') {
         const denied = await modelRejection(command.bind.workspaceId)
         if (denied) return rejectModel(denied)
-        const payload = command.payload as { text?: unknown; attachments?: unknown; references?: unknown; submitId?: unknown } | undefined
+        const payload = command.payload as { text?: unknown; attachments?: unknown; references?: unknown; submitId?: unknown; permissionMode?: unknown; bypassConfirmed?: unknown } | undefined
+        const permission = await permissionSelection(command.bind.workspaceId, payload?.permissionMode, payload?.bypassConfirmed, local)
+        if (permission.error) return rejectPermission(permission.error)
+        permissionMode = permission.mode
         if (payload !== null && typeof payload === 'object' && (payload.attachments !== undefined || payload.references !== undefined)) {
           const wsDir = options.workspaceAuth.workspaceDir(command.bind.workspaceId)
           if (wsDir === undefined) {
@@ -247,7 +291,14 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
           forwarded = { ...command, payload: { ...rest, text: composed.prompt + references } } as typeof command
         }
       }
-      const result = await options.upstream.handleCommand(forwarded)
+      if (forwarded.type === 'turn.submit' && forwarded.payload && typeof forwarded.payload === 'object') {
+        const { permissionMode: _mode, bypassConfirmed: _confirmed, ...payload } = forwarded.payload as typeof forwarded.payload
+          & { permissionMode?: unknown; bypassConfirmed?: unknown }
+        forwarded = { ...forwarded, payload }
+      }
+      const result = forwarded.type === 'turn.submit' && options.upstream.handleSubmit
+        ? await options.upstream.handleSubmit(forwarded, permissionMode)
+        : await options.upstream.handleCommand(forwarded)
       if ('type' in result && submitId && attachmentRoot) saveAttachments(options.deliveryStorage, attachmentRoot, command.bind.sessionId, submitId, attachmentFiles)
       if ('type' in result) return { status: 200, body: result } // WebExecutionEvent
       return { status: errorStatus(result.code), body: result } // WebExecutionError
@@ -255,13 +306,15 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
     // 格 5（④ 新建会话）：host 侧预校验同族（E1 授权对表 + 首发 turn 必携
     // 文本），拒且 upstream 零触达；引擎失败 → 502（上游面，非客户端错形
     // 4xx）——message 透传（诊断面），code=engineSessionCreateFailed。
-    createSession: async (workspaceId, text, forkFromSessionId, attachments, live, references, model) => {
+    createSession: async (workspaceId, text, forkFromSessionId, attachments, live, references, model, mode, bypassConfirmed, local = false) => {
       if (typeof workspaceId !== 'string' || workspaceId.length === 0 || !options.workspaceAuth.isGranted(workspaceId)) {
         return {
           status: 403,
           body: { code: 'workspaceNotGranted', message: `workspace "${String(workspaceId)}" is not granted for execution`, retryable: false },
         }
       }
+      const permission = await permissionSelection(workspaceId, mode, bypassConfirmed, local, model)
+      if (permission.error) return rejectPermission(permission.error)
       const denied = await modelRejection(workspaceId, model)
       if (denied) return rejectModel(denied)
       // W-UPLOAD-1 T2：首发回合同组（turn.submit/createSession 共组——否则
@@ -336,12 +389,12 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
         const files = root && options.deliveryStorage ? await captureAttachments(root, attachments) : []
         const save = (id: string) => { if (root) saveAttachments(options.deliveryStorage, root, id, 'initial', files) }
         if (live && forkFromSessionId === undefined && options.upstream.startSession) {
-          const body = await options.upstream.startSession(workspaceId, effectiveText, model as string | undefined)
+          const body = await options.upstream.startSession(workspaceId, effectiveText, model as string | undefined, permission.mode)
           save(body.sessionId)
           return { status: 202, body }
         }
         const { sessionId } = await options.upstream.createSession(
-          { workspaceId, text: effectiveText, ...(forkFromSessionId === undefined ? {} : { forkFromSessionId }), ...(typeof model === 'string' ? { model } : {}) },
+          { workspaceId, text: effectiveText, ...(permission.mode !== 'default' ? { permissionMode: permission.mode } : {}), ...(forkFromSessionId === undefined ? {} : { forkFromSessionId }), ...(typeof model === 'string' ? { model } : {}) },
         )
         save(sessionId)
         return { status: 200, body: { sessionId } }

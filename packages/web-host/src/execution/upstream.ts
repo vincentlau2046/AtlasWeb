@@ -77,15 +77,22 @@ import { deliveryPath, withTurnDiff } from './turnDiff'
 import { randomUUID } from 'node:crypto'
 import { refreshPersonalConfig } from '../personalMode'
 import { checkCli, startupIssue } from './cliHealth'
-import { readApprovalPreview, type ApprovalPreview } from './approvalPreview'
+import { readPermissionReceipt, queryPermissionCapabilities, permissionCommand, supportsPermissionRules, type PermissionCapabilities, type PermissionMode } from './permissionMode'
+import { readApprovalPreview, readRuleOffer, type ApprovalPreview, type RuleScope, type RuleResult } from './approvalPreview'
 import { readTaskSnapshot, supportsTaskAndApprovalWire, taskSessionId } from './taskSnapshot'
 import { observedModels, queryModels, supportsModelContract } from './modelChoices'
 
 export interface ExecutionUpstream {
-  startSession?(workspaceId: string, text: string, model?: string): Promise<{ sessionId: string }>
+  startSession?(workspaceId: string, text: string, model?: string, mode?: PermissionMode): Promise<{ sessionId: string }>
   taskSnapshot?: (workspace: string, session: string) => ReturnType<typeof readTaskSnapshot>
   queryModels?: (workspaceId: string, ref?: string) => ReturnType<typeof queryModels>
-  observedPermission?: (workspace: string, session: string) => string | undefined
+  permissionCapabilities?: (workspace: string) => Promise<PermissionCapabilities | undefined>
+  bypassAvailable?: (workspace: string) => Promise<boolean>
+  handleSubmit?: (command: WebExecutionCommand, mode: PermissionMode) => Promise<ExecutionResult>
+  observedPermission?: (workspace: string, session: string, turn?: string) => string | undefined
+  permissionRules?: (workspace: string, ruleId?: string) => Promise<unknown>
+  stageRule?: (ws: string, session: string, turn: string, ref: string, scope: RuleScope) =>
+    { result: Promise<RuleResult>; undo(): void } | undefined
   pendingPreview?: (workspace: string, session: string, turn: string, ref: string) => ApprovalPreview | undefined
   observedModels?: (workspaceId: string, sessionId: string) => string[]
   checkCli?: () => ReturnType<typeof checkCli>
@@ -99,7 +106,7 @@ export interface ExecutionUpstream {
    *  W-DLV-1 T1：forkFromSessionId 在场 = 派生（spawn `--resume <id>
    *  --fork-session`——引擎语义 restore.ts:131-170：保留新启动 session id，
    *  父转录入上下文，父转录零改写；host 零 transcript 写红线不变）。 */
-  createSession(input: { workspaceId: string; text: string; forkFromSessionId?: string; model?: string }): Promise<{ sessionId: string }>
+  createSession(input: { workspaceId: string; text: string; forkFromSessionId?: string; model?: string; permissionMode?: PermissionMode }): Promise<{ sessionId: string }>
   /** W-DLV-1 T3 收尸 rider：活引擎全量组杀（宿主优雅退出钩子消费面——
    *  launchCli shutdown 首步）。C 先验实勘引擎零自收口契约（判定单既记）。 */
   reapAll(): Promise<void>
@@ -107,7 +114,7 @@ export interface ExecutionUpstream {
 
 /** 格 5：会话创建器 seam（缺省 = createSpawnCliSessionCreator 真体；单测注入）。
  *  W-DLV-1 T1：forkFromSessionId 透传（派生面）。 */
-export type SessionCreator = (input: { workspaceId: string; text: string; forkFromSessionId?: string; model?: string }) => Promise<string>
+export type SessionCreator = (input: { workspaceId: string; text: string; forkFromSessionId?: string; model?: string; permissionMode?: PermissionMode }) => Promise<string>
 
 export interface ExecutionUpstreamOptions {
   deliveryStorage?: string
@@ -140,8 +147,11 @@ const mountedAuthorizers = new WeakSet<object>()
  * createExecutionComposition 注入。
  */
 export function createSpawnCliTurnRunner(options: {
-  savePermission?: (workspace: string, session: string, mode?: string) => void
+  capabilities?: (workspace: string) => Promise<PermissionCapabilities | undefined>
+  permissionMode?: (bind: Parameters<ExecutionTurnRunner>[0]['bind']) => PermissionMode
+  savePermission?: (workspace: string, session: string, mode?: string, turn?: string) => void
   livePreviews?: Map<string, ApprovalPreview>
+  ruleSavers?: Map<string, (scope: RuleScope) => { result: Promise<RuleResult>; undo(): void } | undefined>
   enableModelMetadata?: boolean
   saveModels?: (workspace: string, session: string, models: string[]) => void
   modelForSession?: (id: string) => string | undefined
@@ -168,11 +178,17 @@ export function createSpawnCliTurnRunner(options: {
     const model = options.modelForSession?.(deps.bind.sessionId)
     const version = options.enableModelMetadata ? (await checkCli(cliPath)).version : undefined
     const metadata = supportsModelContract(version)
+    const selectedPermission = options.permissionMode?.(deps.bind) ?? 'default'
+    const caps = supportsPermissionRules(version) && options.capabilities ? await options.capabilities(deps.bind.workspaceId) : undefined
+    if (selectedPermission === 'auto' && !caps?.auto) throw new Error('permissionModeUnavailable')
+    if (selectedPermission === 'bypassPermissions' && (!supportsTaskAndApprovalWire(version) || (supportsPermissionRules(version) && !caps?.bypass))) {
+      throw new Error('permissionModeUnavailable')
+    }
     const taskOptIn = supportsTaskAndApprovalWire(version) && taskSessionId.test(deps.bind.sessionId)
       && (options.takeNewSession?.(deps.bind.sessionId)
         || (await readTaskSnapshot(cliPath, dir, deps.bind.sessionId)).state === 'ready')
     if (deps.signal.aborted) return 'cancelled'
-    options.savePermission?.(deps.bind.workspaceId, deps.bind.sessionId)
+    options.savePermission?.(deps.bind.workspaceId, deps.bind.sessionId, undefined, deps.bind.turnId)
     options.saveModels?.(deps.bind.workspaceId, deps.bind.sessionId, [])
     const child = doSpawn(
       spawnTarget.command,
@@ -188,6 +204,7 @@ export function createSpawnCliTurnRunner(options: {
         options.takeNewSession?.(deps.bind.sessionId) ? '--session-id' : '--resume',
         deps.bind.sessionId,
         ...(model ? ['--model', model] : []),
+        ...(selectedPermission !== 'default' ? ['--permission-mode', selectedPermission] : []),
         ...(metadata ? ['--model-metadata-version', '1'] : []),
         ...(taskOptIn ? ['--task-snapshot-version', '1'] : []),
         '--output-format',
@@ -216,6 +233,7 @@ export function createSpawnCliTurnRunner(options: {
     // 非法行跳过——CLI stderr 混流不腐蚀回合记录）；approval_request 行
     // → kernel 审批链（W1-b：decide 经 kernel requestApproval 权威，runner
     // 只做 wire ↔ kernel 双向翻译，零 host 直通旁路）。
+    const ruleResults = new Map<string, (result: RuleResult) => void>()
     const handleApprovalRequest = async (req: StreamJsonApprovalRequest): Promise<void> => {
       const target = ['Read', 'Write', 'Edit', 'MultiEdit'].includes(req.toolName) ? req.inputDigest.file_path : undefined
       // 0.1.152 silently slices the original input at 200 UTF-16 units.
@@ -228,19 +246,49 @@ export function createSpawnCliTurnRunner(options: {
       const ref = modern && req.v2?.session === deps.bind.sessionId && options.livePreviews ? randomUUID() : undefined
       const key = ref ? JSON.stringify([deps.bind.workspaceId, deps.bind.sessionId, deps.bind.turnId, ref]) : undefined
       const preview = key && req.v2 ? readApprovalPreview(req.toolName, req.v2.kind, req.inputDigest, req.v2.purpose) : undefined
-      if (key && preview) options.livePreviews?.set(key, preview)
-      const clear = () => { if (key) options.livePreviews?.delete(key) }
-      deps.signal.addEventListener('abort', clear, { once: true })
-      child.on('close', clear)
+      const offer = selectedPermission === 'default' && caps?.rules && preview?.canApprove && req.toolName === 'WebSearch'
+        ? readRuleOffer(req.v2?.ruleOffer) : undefined
+      if (key && preview) {
+        if (offer) preview.offer = { preview: offer.preview, scopes: offer.scopes }
+        options.livePreviews?.set(key, preview)
+      }
+      let staged: { scope: RuleScope; done: (value: RuleResult) => void } | undefined
+      if (key && offer && req.v2 && options.ruleSavers) {
+        options.ruleSavers.set(key, scope => {
+          if (staged || !offer.scopes.includes(scope) || deps.signal.aborted) return
+          const { promise, resolve } = Promise.withResolvers<RuleResult>()
+          staged = { scope, done: resolve }
+          return { result: promise, undo: () => { staged = undefined; resolve({ state: 'failed', error: 'cancelled' }) } }
+        })
+      }
+      const clear = () => {
+        if (key) {
+          options.livePreviews?.delete(key)
+          options.ruleSavers?.delete(key)
+        }
+      }
+      const cancel = () => {
+        clear()
+        staged?.done({ state: 'failed', error: 'cancelled' })
+      }
+      deps.signal.addEventListener('abort', cancel, { once: true })
+      child.on('close', cancel)
       const decision = await deps.requestApproval({
         toolName: req.toolName,
         actionDigest: ref ? { previewRef: ref } : !modern && path.length <= 240 && deliveryPath(path) ? { path } : {},
       }).finally(() => {
         clear()
-        deps.signal.removeEventListener('abort', clear)
+        deps.signal.removeEventListener('abort', cancel)
       })
       // voidedByCancel（回合取消）不走 wire（C1-e）：零写入——引擎 abort→kill
       // 收口，EOF 即 fail-closed deny。
+      if (decision === 'approved' && staged && offer && req.v2 && preview?.canApprove) {
+        ruleResults.set(JSON.stringify([req.approvalId, req.v2.operation]), staged.done)
+        child.stdin?.write(JSON.stringify({ type: 'approval_decide_and_save', approval_id: req.approvalId,
+          operation_id: req.v2.operation, offer_id: offer.id, scope: staged.scope, expected_revision: offer.revision }) + '\n')
+        return
+      }
+      if (staged) staged.done({ state: 'failed', error: decision === 'expired' ? 'expired' : 'cancelled' })
       if (decision === 'voidedByCancel') return
       const decisionLine = JSON.stringify({
         type: 'approval_response',
@@ -250,6 +298,7 @@ export function createSpawnCliTurnRunner(options: {
       child.stdin?.write(`${decisionLine}\n`)
     }
     let issue: string | undefined
+    let permissionFailed = false
     let failedResult = false
     let diagnostics = ''
     let lineBuf = ''
@@ -265,6 +314,24 @@ export function createSpawnCliTurnRunner(options: {
           void handleApprovalRequest(approvalReq)
           continue
         }
+        if (line.includes('"approval_rule_result"')) {
+          try {
+            const event = JSON.parse(line)
+            if (event.type === 'approval_rule_result' && event.v === 1) {
+              const key = JSON.stringify([event.approval_id, event.operation_id])
+              const resolve = ruleResults.get(key)
+              if (resolve) {
+                if (event.status === 'committed' && typeof event.rule_id === 'string' && Number.isSafeInteger(event.revision)) {
+                  resolve({ state: 'committed' })
+                } else {
+                  const error = typeof event.error === 'string' && /^[a-z_]{1,40}$/.test(event.error) ? event.error : 'unknown'
+                  resolve({ state: 'failed', error })
+                }
+                ruleResults.delete(key)
+              }
+            }
+          } catch { /* Malformed acknowledgments do not authorize. */ }
+        }
         // result 行 = 引擎回合出口（结算仍以 close/exit code 为权威——
         // e429130 预注册形不变）。此刻起 stdin 零用途：end() 释放管道。
         // 根因定谳（2026-11-27 隔离复现 ctl2）：三 pipe 形下 host 若永持
@@ -279,15 +346,13 @@ export function createSpawnCliTurnRunner(options: {
           if (failedResult) issue = startupIssue(line.slice(0, 8192))
           child.stdin?.end()
         }
-        if (options.savePermission && line.includes('"permission_mode"')) {
-          try {
-            const event = JSON.parse(line)
-            if (event.type === 'system' && event.subtype === 'permission_mode'
-              && event.session_id === deps.bind.sessionId &&
-              ['default', 'acceptEdits', 'plan', 'dontAsk', 'bypassPermissions', 'auto'].includes(event.effective)) {
-              options.savePermission(deps.bind.workspaceId, deps.bind.sessionId, event.effective)
-            }
-          } catch { /* Ignore malformed receipts. */ }
+        const receipt = options.savePermission ? readPermissionReceipt(line) : undefined
+        if (receipt && !deps.signal.aborted && receipt.sessionId === deps.bind.sessionId
+          && (receipt.version === 1 ? caps?.workspaceId === receipt.workspaceId && receipt.requested === selectedPermission : !caps)) {
+          if (receipt.failed) {
+            permissionFailed = true
+            options.savePermission?.(deps.bind.workspaceId, deps.bind.sessionId, 'failed:' + receipt.failed, deps.bind.turnId)
+          } else options.savePermission?.(deps.bind.workspaceId, deps.bind.sessionId, receipt.mode, deps.bind.turnId)
         }
         const text = streamJsonTextDelta(line)
         if (text !== null) deps.emitDelta(text)
@@ -313,6 +378,7 @@ export function createSpawnCliTurnRunner(options: {
     deps.signal.removeEventListener('abort', onAbort)
     rider.unregister(child.pid)
     if (deps.signal.aborted) return 'cancelled'
+    if (permissionFailed) throw new Error('permissionModeUnavailable')
     if (exitCode !== 0) issue ??= startupIssue(diagnostics)
     if (issue) throw new Error(issue)
     return exitCode === 0 && !failedResult ? 'completed' : 'failed'
@@ -342,7 +408,7 @@ export interface StreamJsonApprovalRequest {
   approvalId: string
   toolName: string
   inputDigest: Record<string, unknown>
-  v2?: { session: string; kind: unknown; purpose: unknown }
+  v2?: { session: string; operation: string; kind: unknown; purpose: unknown; ruleOffer: unknown }
 }
 
 /**
@@ -373,7 +439,7 @@ export function streamJsonApprovalRequest(line: string): StreamJsonApprovalReque
     toolName: typeof rec.tool_name === 'string' ? rec.tool_name : 'unknown',
     inputDigest,
     ...(typeof rec.operation_id === 'string' && rec.operation_id.length > 0 && typeof rec.session_id === 'string'
-      ? { v2: { session: rec.session_id, kind: rec.kind, purpose: rec.purpose } } : {}),
+      ? { v2: { session: rec.session_id, operation: rec.operation_id, kind: rec.kind, purpose: rec.purpose, ruleOffer: rec.rule_offer } } : {}),
   }
 }
 
@@ -450,6 +516,7 @@ export function createSpawnCliSessionCreator(options: {
    *  可达时 setpriv --pdeathsig TERM -- 包装；'off' = 直 spawn 原形）。 */
   pdeathsig?: 'auto' | 'off'
   saveModels?: (workspace: string, session: string, models: string[]) => void
+  savePermission?: (workspace: string, session: string, mode: string) => void
 }): SessionCreator {
   const doSpawn = options.spawn ?? nodeSpawn
   const cliPath = options.cliPath ?? 'atlas'
@@ -468,6 +535,11 @@ export function createSpawnCliSessionCreator(options: {
     }
     const version = options.saveModels ? (await checkCli(cliPath)).version : undefined
     const metadata = supportsModelContract(version)
+    const caps = supportsPermissionRules(version) ? await queryPermissionCapabilities(cliPath, dir) : undefined
+    if (input.permissionMode === 'auto' && !caps?.auto) throw new Error('permissionModeUnavailable')
+    if (input.permissionMode === 'bypassPermissions' && (!supportsTaskAndApprovalWire(version) || (supportsPermissionRules(version) && !caps?.bypass))) {
+      throw new Error('permissionModeUnavailable')
+    }
     const child = doSpawn(
       spawnTarget.command,
       // 无 --resume：新会话语义（格 5）。--output-format/--verbose/
@@ -480,6 +552,7 @@ export function createSpawnCliSessionCreator(options: {
       [
         ...spawnTarget.argsPrefix,
         '-p', input.text,
+        ...(input.permissionMode && input.permissionMode !== 'default' ? ['--permission-mode', input.permissionMode] : []),
         ...(input.model ? ['--model', input.model] : []),
         ...(metadata ? ['--model-metadata-version', '1'] : []),
         ...(supportsTaskAndApprovalWire(version) ? ['--task-snapshot-version', '1'] : []),
@@ -494,6 +567,7 @@ export function createSpawnCliSessionCreator(options: {
     child.stdin?.on('error', () => {})
     let sessionId: string | null = null
     let models: string[] = []
+    let receipt: ReturnType<typeof readPermissionReceipt>
     let diagnostics = ''
     let issue: string | undefined
     const handleApprovalRequest = (req: StreamJsonApprovalRequest): void => {
@@ -518,6 +592,7 @@ export function createSpawnCliSessionCreator(options: {
           handleApprovalRequest(approvalReq)
           continue
         }
+        receipt = readPermissionReceipt(line) ?? receipt
         const id = streamJsonSessionId(line)
         if (id !== null && sessionId === null) sessionId = id
         // result 行（id 有无皆然）即 stdin 出口：end() 释放管道（引擎 stdin
@@ -551,6 +626,7 @@ export function createSpawnCliSessionCreator(options: {
       throw new Error('engine session creation failed: no session_id in result (exit 0)')
     }
     options.saveModels?.(input.workspaceId, sessionId, models)
+    if (receipt?.sessionId === sessionId && !receipt.failed && (receipt.version === 1 ? receipt.workspaceId === caps?.workspaceId && receipt.requested === (input.permissionMode ?? 'default') : !caps)) options.savePermission?.(input.workspaceId, sessionId, receipt.mode)
     return sessionId
   }
 }
@@ -584,11 +660,12 @@ export function createExecutionUpstream(options: ExecutionUpstreamOptions): Exec
   // 自建（abort 面单飞也组杀——runTurn/creator 共享同实例，注册表单一真源）。
   const reapRider = options.reapRider ?? createReapRider()
   const livePreviews = new Map<string, ApprovalPreview>()
-  const observedPermissions = new Map<string, string>()
-  const savePermission = (ws: string, session: string, mode?: string) => {
+  const ruleSavers = new Map<string, (scope: RuleScope) => { result: Promise<RuleResult>; undo(): void } | undefined>()
+  const observedPermissions = new Map<string, { mode: string; turn?: string }>()
+  const savePermission = (ws: string, session: string, mode?: string, turn?: string) => {
     const key = JSON.stringify([ws, session])
     observedPermissions.delete(key)
-    if (mode) observedPermissions.set(key, mode)
+    if (mode) observedPermissions.set(key, { mode, turn })
     if (observedPermissions.size > 512) observedPermissions.delete(observedPermissions.keys().next().value!)
   }
   const recentModels = new Map<string, string[]>()
@@ -600,9 +677,20 @@ export function createExecutionUpstream(options: ExecutionUpstreamOptions): Exec
   }
   const newSessions = new Map<string, string | undefined>()
   const firstTurnModels = new Map<string, string>()
+  const submitting = new Map<string, PermissionMode>()
+  const queuedModes = new Map<string, PermissionMode>()
+  const modeKey = (bind: { workspaceId: string; sessionId: string }, id?: string) =>
+    JSON.stringify([bind.workspaceId, bind.sessionId, id])
+  const permissionCapabilities = async (ws: string) => {
+    const cwd = options.workspaceDir(ws)
+    const cli = options.cliPath ?? 'atlas'
+    return cwd && supportsPermissionRules((await checkCli(cli)).version) ? queryPermissionCapabilities(cli, cwd) : undefined
+  }
   const makeRunner = (first: boolean) => createSpawnCliTurnRunner({
     takeNewSession: () => first,
-    ...(!options.spawn ? { enableModelMetadata: true, saveModels, livePreviews, savePermission } : {}),
+    ...(!options.spawn ? { capabilities: permissionCapabilities } : {}),
+    permissionMode: bind => queuedModes.get(modeKey(bind, bind.turnId)) ?? 'default',
+    ...(!options.spawn ? { enableModelMetadata: true, saveModels, livePreviews, ruleSavers, savePermission } : {}),
     ...(first ? { modelForSession: id => firstTurnModels.get(id) } : {}),
     workspaceDir: options.workspaceDir,
     ...(options.spawn !== undefined ? { spawn: options.spawn } : {}),
@@ -612,7 +700,7 @@ export function createExecutionUpstream(options: ExecutionUpstreamOptions): Exec
   })
   // 格 5：会话创建器（缺省真体；route 层直调入口，不经 kernel 命令并型）。
   const sessionCreator = options.sessionCreator ?? createSpawnCliSessionCreator({
-    ...(!options.spawn ? { saveModels } : {}),
+    ...(!options.spawn ? { saveModels, savePermission } : {}),
     workspaceDir: options.workspaceDir,
     ...(options.spawn !== undefined ? { spawn: options.spawn } : {}),
     ...(options.cliPath !== undefined ? { cliPath: options.cliPath } : {}),
@@ -637,20 +725,69 @@ export function createExecutionUpstream(options: ExecutionUpstreamOptions): Exec
     actorId: options.actorId,
     ...(options.now !== undefined ? { now: options.now } : {}),
   })
+  composition.kernel.onEvent(event => {
+    const key = modeKey(event.bind, event.bind.turnId)
+    if (event.type === 'turn.accepted') {
+      const submitKey = modeKey(event.bind, event.payload.submitId)
+      const mode = submitting.get(submitKey)
+      if (mode) queuedModes.set(key, mode)
+      submitting.delete(submitKey)
+    } else if (event.type === 'turn.completed' || event.type === 'turn.failed' || event.type === 'turn.cancelled') {
+      queuedModes.delete(key)
+    }
+  })
+  async function handleSubmit(command: WebExecutionCommand, mode: PermissionMode) {
+    if (command.type !== 'turn.submit') return composition.kernel.handleCommand(command)
+    const key = modeKey(command.bind, command.payload.submitId)
+    if (!submitting.has(key)) submitting.set(key, mode)
+    try { return await composition.kernel.handleCommand(command) }
+    finally { submitting.delete(key) }
+  }
   return {
-    startSession: async (workspaceId, text, model) => {
+    permissionCapabilities,
+    bypassAvailable: async ws => {
+      if (/^(1|true|yes|on)$/i.test(process.env.ATLAS_RESTRICTED ?? '')) return false
+      const version = (await checkCli(options.cliPath)).version
+      return supportsPermissionRules(version) ? (await permissionCapabilities(ws))?.bypass === true
+        : supportsTaskAndApprovalWire(version)
+    },
+    handleSubmit,
+    startSession: async (workspaceId, text, model, mode = 'default') => {
       const dir = options.workspaceDir(workspaceId)
       if (!dir) throw new Error('workspaceNotGranted')
       refreshPersonalConfig(dir)
       const sessionId = randomUUID()
       newSessions.set(sessionId, model)
       try {
-        const result = await composition.kernel.handleCommand({ v: 0, ts: Date.now(), id: randomUUID(), type: 'turn.submit', bind: { workspaceId, sessionId }, payload: { text, submitId: randomUUID() } })
+        const result = await handleSubmit({ v: 0, ts: Date.now(), id: randomUUID(), type: 'turn.submit', bind: { workspaceId, sessionId }, payload: { text, submitId: randomUUID() } }, mode)
         if (!('type' in result)) throw new Error(result.message)
         return { sessionId }
       } finally { newSessions.delete(sessionId) }
     },
-    observedPermission: (ws, session) => observedPermissions.get(JSON.stringify([ws, session])),
+    observedPermission: (ws, session, turn) => {
+      const receipt = observedPermissions.get(JSON.stringify([ws, session]))
+      return receipt && (!turn || receipt.turn === turn) ? receipt.mode : undefined
+    },
+    stageRule: (ws, session, turn, ref, scope) => ruleSavers.get(JSON.stringify([ws, session, turn, ref]))?.(scope),
+    permissionRules: async (ws, ruleId) => {
+      const cwd = options.workspaceDir(ws)
+      if (!cwd) return { v: 1, error: 'scope_denied' }
+      const cli = options.cliPath ?? 'atlas'
+      if (!(await permissionCapabilities(ws))?.rules) return { v: 1, error: 'unavailable' }
+      const raw = await permissionCommand(cli, cwd, ['rules', 'list']) as { v?: unknown; revision?: unknown; rules?: unknown } | undefined
+      if (raw?.v !== 1 || !Number.isSafeInteger(raw.revision) || !Array.isArray(raw.rules)) return { v: 1, error: 'unavailable' }
+      const rules = raw.rules.flatMap(rule => {
+        if (typeof rule?.rule_id !== 'string' || !/^[a-f0-9-]{36}$/i.test(rule.rule_id)
+          || typeof rule.display_name !== 'string' || rule.display_name.length > 256
+          || !['session', 'workspace'].includes(rule.scope)) return []
+        return [{ id: rule.rule_id, name: rule.display_name, scope: rule.scope }]
+      })
+      if (ruleId === undefined) return { v: 1, rules, revision: raw.revision }
+      if (!rules.some(rule => rule.id === ruleId)) return { v: 1, error: 'not_found' }
+      const result = await permissionCommand(cli, cwd, ['rules', 'revoke', '--rule-id', ruleId]) as { v?: number; revoked?: boolean; error?: string } | undefined
+      return result?.v === 1 && result.revoked === true ? { v: 1, revoked: true }
+        : { v: 1, error: result?.error === 'stale' ? 'stale' : 'unavailable' }
+    },
     pendingPreview: (ws, session, turn, ref) => livePreviews.get(JSON.stringify([ws, session, turn, ref])),
     taskSnapshot: async (ws, session) => {
       const dir = options.workspaceDir(ws)

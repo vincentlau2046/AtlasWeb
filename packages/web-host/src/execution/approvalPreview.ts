@@ -1,5 +1,7 @@
 export interface ApprovalPreview {
   command?: string
+  target?: string
+  offer?: { preview: string; scopes: RuleScope[] }
   purpose?: string
   canApprove: boolean
 }
@@ -13,5 +15,35 @@ export function readApprovalPreview(tool: string, kind: unknown, digest: Record<
     && typeof command === 'string' && command.trim() && Buffer.byteLength(command) <= 8192 && !unsafe.test(command)) {
     return { ...description, command, canApprove: true }
   }
+  const query = (digest.fields as { query?: unknown } | undefined)?.query
+  if (tool === 'WebSearch' && kind === 'network' && digest.state === 'complete' && typeof query === 'string'
+    && query.trim() && Buffer.byteLength(query) <= 8192 && !unsafe.test(query)) {
+    return { ...description, target: query, canApprove: true }
+  }
   return { ...description, canApprove: false }
+}
+
+export type RuleScope = 'session' | 'workspace'
+
+interface RuleOffer {
+  id: string
+  revision: number
+  preview: string
+  scopes: RuleScope[]
+}
+
+export function readRuleOffer(value: unknown): RuleOffer | undefined {
+  if (!value || typeof value !== 'object') return
+  const rec = value as Record<string, unknown>
+  if (rec.v !== 1 || typeof rec.offer_id !== 'string' || !/^[a-f0-9-]{36}$/i.test(rec.offer_id)
+    || typeof rec.revision !== 'number' || !Number.isSafeInteger(rec.revision) || rec.revision < 0
+    || typeof rec.preview !== 'string' || rec.preview.length > 256 || !Array.isArray(rec.scopes)) return
+  const scopes = rec.scopes.filter((scope): scope is RuleScope => scope === 'session' || scope === 'workspace')
+  if (scopes.length) return { id: rec.offer_id, preview: rec.preview, revision: rec.revision, scopes: [...new Set(scopes)] }
+}
+
+export type RuleResult = { state: 'committed' } | { state: 'failed'; error: string }
+export interface PendingRule {
+  offer: RuleOffer
+  choose(scope: RuleScope): Promise<RuleResult> | undefined
 }

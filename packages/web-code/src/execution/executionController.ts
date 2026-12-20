@@ -1,3 +1,4 @@
+import type { PermissionSelection } from './permissionMode'
 // B 附表 §3 —— web-code 执行通道（排队、取消、审批的客户端面）。
 // 职责边界（合同 §2/§4/§5/§8 对表）：
 //  - UI 状态只读投影 + 命令发送；queue/approval 状态机在上游内核，
@@ -74,7 +75,7 @@ export interface ExecutionStatusModel {
    */
   stream: { turnId: string | null; text: string }
   /** 事件 cursor（单调；reconnect 续传源）。 */
-  terminal?: { id: string; type: string; message?: string }
+  terminal?: { id: string; type: string; turnId?: string; message?: string }
   lastCursor: string | null
 }
 
@@ -214,7 +215,7 @@ export class ExecutionController {
   /** 提交回合：submitId 客户端产一次（UUID）；reuse=true 复用上一次（E3 幂等重试）。
    *  W-UPLOAD-1 T3：attachments 透传（host 组 prompt 面；空数组 = 键不落
    *  wire 与零附件同形——wire 协议零新增回归守）。 */
-  async submit(text: string, opts?: { reuseLastSubmitId?: boolean; attachments?: string[]; references?: string[] }): Promise<{ submitId: string }> {
+  async submit(text: string, opts?: { reuseLastSubmitId?: boolean; attachments?: string[]; references?: string[]; permission?: PermissionSelection }): Promise<{ submitId: string }> {
     const binding = this.requireReady()
     const reuse = opts?.reuseLastSubmitId === true && this.lastSubmit !== undefined
     const submitId = reuse ? this.lastSubmit!.submitId : crypto.randomUUID()
@@ -222,7 +223,7 @@ export class ExecutionController {
     const attachments = opts?.attachments
     await this.postCommand('turn.submit', '/execution/turn.submit',
       { workspaceId: binding.workspaceId, sessionId: binding.sessionId },
-      { submitId, text, ...(opts?.references?.length ? { references: opts.references } : {}), ...(attachments !== undefined && attachments.length > 0 ? { attachments } : {}) })
+      { submitId, text, ...opts?.permission, ...(opts?.references?.length ? { references: opts.references } : {}), ...(attachments !== undefined && attachments.length > 0 ? { attachments } : {}) })
     return { submitId }
   }
 
@@ -269,11 +270,12 @@ export class ExecutionController {
    * 面——config.execution 缺则控制器不构造，见 index.tsx）。transport.post
    * 网络拒 → commandRejected 明示 + throw（终审 Important 2：不静默）。
    */
-  async createSession(input: { live?: boolean; workspaceId: string; text: string; forkFromSessionId?: string; attachments?: string[]; references?: string[]; model?: string }): Promise<{ sessionId: string; live?: boolean }> {
+  async createSession(input: { live?: boolean; workspaceId: string; text: string; forkFromSessionId?: string; attachments?: string[]; references?: string[]; model?: string; permission?: PermissionSelection }): Promise<{ sessionId: string; live?: boolean }> {
     let res: { status: number; body: unknown }
     try {
       // W-DLV-1 T1：forkFromSessionId 透传（派生面；undefined 键不落 wire）。
       res = await this.transport.post('/execution/sessions', {
+        ...input.permission,
         ...(input.model ? { model: input.model } : {}),
         ...(input.live ? { live: true } : {}),
         workspaceId: input.workspaceId,
@@ -504,7 +506,7 @@ export class ExecutionController {
       pendingApprovals: pending,
       settledApprovals: settled,
       ...(rec.type === 'turn.started' ? { terminal: undefined } : {}),
-      ...(['turn.completed', 'turn.cancelled', 'turn.failed'].includes(rec.type) ? { terminal: { id, type: rec.type, message: (rec.payload as {message?: string})?.message } } : {}),
+      ...(['turn.completed', 'turn.cancelled', 'turn.failed'].includes(rec.type) ? { terminal: { id, type: rec.type, turnId: turnId ?? undefined, message: (rec.payload as {message?: string})?.message } } : {}),
       stream,
       ...(cursor !== null ? { lastCursor: cursor } : {}),
     })
