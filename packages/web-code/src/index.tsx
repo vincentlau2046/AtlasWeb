@@ -306,7 +306,12 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
     const selection = workspaceSelection?.getSnapshot()
     const { sessionId, live } = await execution.createSession({ live: !forkFromSessionId, workspaceId, text, forkFromSessionId, attachments, references: submitted?.references, model, permission })
     if (!live) await controller.refreshSessions()
-    if (controller.sessionId.getSnapshot() !== null || workspaceSelection?.getSnapshot() !== selection) return
+    // createAndOpen 修复卡（F4 裁升阻塞随 0.1.38）：用户显式提交的新建必
+    // 开新会话（composer 呈现 + data-selected 落 + 默认审批态）——旧
+    // 「sessionId 非 null 即 return」守卫令预开/已有会话时新建后停留旧
+    // 会话（first-wave 六腿同根实证，RED @e2e/first-wave-execution:617
+    // 等）。工作区切换守卫保留（用户创建期间切走工作区 = 不抢）。
+    if (workspaceSelection?.getSnapshot() !== selection) return
     workspaceSelection?.select(workspaceId)
     if (live) {
       firstTurns.set(sessionId, submitted ?? { text })
