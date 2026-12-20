@@ -65,6 +65,14 @@ function makeAtlasShim(): Shim {
   writeFileSync(cliPath, [
     '#!/bin/sh',
     `printf '%s\\n' "$*" >> '${logPath}'`,
+    // T0-pw：0.1.31+ createSession 前置模型契约（checkCli --version +
+    // models resolve）——shim 须应答契约面（旧一行 echo rig → 503
+    // modelQueryFailed）。argv 录制语义不变。
+    'if [ "$1" = "--version" ]; then echo "0.1.156 (AtlasCode)"; exit 0; fi',
+    'if [ "$1" = "models" ]; then',
+    '  printf \'{"schemaVersion":1,"effectiveDefault":{"status":"resolved","ref":"inferfabric/fabric-lite","source":"user"},"choices":[]}\'',
+    '  exit 0',
+    'fi',
     `printf '%s\\n' '{"type":"result","session_id":"gw-seed-0001"}'`,
     'sleep 0.8',
     'exit 0',
@@ -269,12 +277,15 @@ test('WUPLOAD1 ④: rejected ext shows inline error chip with retry; guarded sub
     await expect(chip.locator('[data-exec-chip-error]')).toContainText('不支持的文件类型', { timeout: 15_000 })
 
     // 空文本 + 零 ready rels 提交 = 守卫零出手（无 turn.submit wire 请求）。
+    // T0-pw 断言迁移（UI 守卫升级形）：error chip 在场时提交钮直接
+    // disabled（比旧「可点但 guard 拒」更严——守卫语义等价增强），断言
+    // 钮禁用 + 零 wire。
     const bodies: Array<Record<string, unknown>> = []
     await page.route('**/execution/turn.submit', async route => {
       bodies.push(JSON.parse(route.request().postData() ?? '{}') as Record<string, unknown>)
       await route.continue()
     })
-    await page.locator('[data-exec-submit]').click()
+    await expect(page.locator('[data-exec-submit]')).toBeDisabled()
     await page.waitForTimeout(500)
     expect(bodies.length, 'guarded submit must not wire turn.submit').toBe(0)
 

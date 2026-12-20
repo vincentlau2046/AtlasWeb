@@ -20,9 +20,9 @@
  */
 import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { basename, dirname, join } from 'node:path'
+import { basename, dirname, join, relative } from 'node:path'
 import { sanitizePathLikeEngine } from './sanitizePath.ts'
 import { minimalProfileSettings } from './engineProfile.ts'
 import { reapChild, registerChild } from './childRegistry'
@@ -115,6 +115,30 @@ export function installTgz(tgzPath: string): InstalledApp {
   if (!existsSync(manifestPath)) {
     process.stderr.write('fatal: installed package manifest missing (@atlaswork/atlasweb)\n')
     process.exit(1)
+  }
+  // T0-pw 引擎钉（02 卡教训 fixture 化）：ATLASCODE_TGZ 在场 → 同槽 tar 直
+  // 置隔离 atlascode（bundle 自包含包体 + bin 映射手链，零 npm）——launcher
+  // PATH 首段（installDir/node_modules/.bin）从此命中隔离引擎，杜绝全局同
+  // 名 bin 错配（0.1.31+ createSession 前置模型契约面对引擎版本敏感）。缺
+  // 省 = 不钉（腿侧按需条件 skip/自担 PATH）。
+  const codeTgz = process.env.ATLASCODE_TGZ
+  if (codeTgz && codeTgz.startsWith('/') && existsSync(codeTgz)) {
+    const scopeDir = join(installDir, 'node_modules', '@atlaswork', 'atlascode')
+    const binDir = join(installDir, 'node_modules', '.bin')
+    mkdirSync(scopeDir, { recursive: true })
+    mkdirSync(binDir, { recursive: true })
+    const tar = spawnSync('tar', ['-xzf', codeTgz, '-C', scopeDir, '--strip-components=1'])
+    if (tar.status !== 0) {
+      process.stderr.write(`fatal: atlascode co-extract failed:\n${tar.stderr}\n`)
+      process.exit(1)
+    }
+    const codeManifest = JSON.parse(readFileSync(join(scopeDir, 'package.json'), 'utf8')) as InstalledManifest
+    for (const [name, rel] of Object.entries(codeManifest.bin ?? {})) {
+      const target = join(scopeDir, rel)
+      const link = join(binDir, name)
+      try { rmSync(link) } catch { /* 不存在 */ }
+      symlinkSync(relative(dirname(link), target), link)
+    }
   }
   return {
     installDir,
