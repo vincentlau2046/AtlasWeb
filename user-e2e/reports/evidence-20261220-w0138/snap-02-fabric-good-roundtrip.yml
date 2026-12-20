@@ -1,0 +1,41 @@
+- generic [ref=f4e4]:
+  - button "会话" [ref=f4e5] [cursor=pointer]
+  - generic [ref=f4e9]:
+    - generic [ref=f4e10]:
+      - generic [ref=f4e11]:
+        - generic [ref=f4e12]: 工作区
+        - button "主工作区" [pressed] [ref=f4e15] [cursor=pointer]
+        - button "新建任务" [ref=f4e40] [cursor=pointer]: ＋ 新建任务
+      - generic [ref=f4e16]:
+        - generic [ref=f4e41]:
+          - strong [ref=f4e42]: 连通性测试：请只回复 PONG。
+          - generic [ref=f4e43]: 任务已提交
+          - button "分享" [disabled] [ref=f4e45]
+        - generic [ref=f4e46]:
+          - strong [ref=f4e48]: 你
+          - generic [ref=f4e49]: 连通性测试：请只回复 PONG。
+      - generic [ref=f4e50]:
+        - generic [ref=f4e52]:
+          - generic [ref=f4e53]: 正在处理本轮请求…
+          - button "停止本轮" [ref=f4e54] [cursor=pointer]
+        - generic [ref=f4e55]:
+          - button "附加文件" [ref=f4e56] [cursor=pointer]: ＋
+          - textbox "发送消息" [ref=f4e57]:
+            - /placeholder: 继续对话，或补充任务要求…
+          - status [ref=f4e58]: Shift + Enter 换行
+          - generic [ref=f4e59]:
+            - generic [ref=f4e60]:
+              - text: 本轮权限
+              - combobox "本轮权限" [ref=f4e61]:
+                - option "审批" [selected]
+                - option "自动（当前不可用）" [disabled]
+                - option "Bypass" [disabled]
+            - status [ref=f4e62]: 等待 AtlasCode 回执
+          - button "发送" [ref=f4e63] [cursor=pointer]
+    - group [ref=f4e64]:
+      - generic "文件与交付 查看" [ref=f4e65] [cursor=pointer]:
+        - strong [ref=f4e66]: 文件与交付
+        - generic [ref=f4e67]: 查看
+  - generic [ref=f4e70]:
+    - generic [ref=f4e71]: ●已连接
+    - generic [ref=f4e72]: 执行中

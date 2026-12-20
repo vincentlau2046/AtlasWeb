@@ -1,0 +1,66 @@
+- generic [ref=f6e4]:
+  - button "会话" [ref=f6e5] [cursor=pointer]
+  - generic [ref=f6e9]:
+    - generic [ref=f6e10]:
+      - generic [ref=f6e11]:
+        - generic [ref=f6e12]: 工作区
+        - button "主工作区" [pressed] [ref=f6e15] [cursor=pointer]
+        - button "新建任务" [ref=f6e38] [cursor=pointer]: ＋ 新建任务
+      - generic [ref=f6e16]:
+        - generic [ref=f6e39]:
+          - strong [ref=f6e40]: 复验：请用 Bash 工具执行 touch marker-reverify.txt。
+          - button "分享" [ref=f6e42] [cursor=pointer]
+        - generic [ref=f6e43]:
+          - generic [ref=f6e44]:
+            - generic [ref=f6e45]:
+              - strong [ref=f6e46]: 你
+              - time [ref=f6e47]: 22:36
+            - paragraph [ref=f6e51]: 复验：请用 Bash 工具执行 touch marker-reverify.txt。
+            - button "编辑：历史保留，将追加新回合" [ref=f6e52] [cursor=pointer]: ✎
+            - button "重新生成：历史保留，将追加新回合" [ref=f6e53] [cursor=pointer]: ⟳
+            - button "复制消息" [ref=f6e54] [cursor=pointer]: ⧉
+          - generic [ref=f6e55]:
+            - generic [ref=f6e56]:
+              - strong [ref=f6e57]: Atlas
+              - time [ref=f6e58]: 22:36
+            - generic [ref=f6e59]:
+              - button "思考过程" [ref=f6e63] [cursor=pointer]
+              - generic [ref=f6e73]: 终端命令
+          - generic [ref=f6e75]:
+            - generic [ref=f6e76]:
+              - strong [ref=f6e77]: Atlas
+              - time [ref=f6e78]: 22:36
+            - generic [ref=f6e79]:
+              - button "思考过程" [ref=f6e83] [cursor=pointer]
+              - paragraph [ref=f6e95]:
+                - text: 已执行
+                - code [ref=f6e96]: touch marker-reverify.txt
+                - text: ",命令成功(exit code 0),文件已在当前工作目录"
+                - code [ref=f6e97]: /home/vince/.claude/jobs/889f2409/tmp/w0138/work/proj-parent-a/demo
+                - text: 中创建。
+            - button "复制消息" [ref=f6e98] [cursor=pointer]: ⧉
+      - status [ref=f6e99]: 实际模型 inferfabric/fabric-lite
+      - generic [ref=f6e100]:
+        - group [ref=f6e101]:
+          - generic "授权规则" [ref=f6e102]
+        - generic [ref=f6e103]:
+          - button "附加文件" [ref=f6e104] [cursor=pointer]: ＋
+          - textbox "发送消息" [ref=f6e105]:
+            - /placeholder: 继续对话，或补充任务要求…
+          - status [ref=f6e106]: Shift + Enter 换行
+          - generic [ref=f6e107]:
+            - generic [ref=f6e108]:
+              - text: 本轮权限
+              - combobox "本轮权限" [ref=f6e109]:
+                - option "审批" [selected]
+                - option "自动（工作区未在 AtlasCode 信任）" [disabled]
+                - option "Bypass"
+            - status [ref=f6e110]: 实际生效 · Bypass
+          - button "发送" [ref=f6e111] [cursor=pointer]
+    - group [ref=f6e112]:
+      - generic "任务交付 · 本轮 1 个文件 查看" [ref=f6e113] [cursor=pointer]:
+        - strong [ref=f6e114]: 任务交付
+        - generic [ref=f6e115]: · 本轮 1 个文件
+        - generic [ref=f6e116]: 查看
+      - option "最近一轮 · 2026/12/20 22:36:41" [selected]
+  - generic [ref=f6e117]: ●已连接

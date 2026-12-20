@@ -1,0 +1,39 @@
+- generic [ref=f3e4]:
+  - button "会话" [ref=f3e5] [cursor=pointer]
+  - generic [ref=f3e9]:
+    - generic [ref=f3e10]:
+      - generic [ref=f3e11]:
+        - generic [ref=f3e12]: 工作区
+        - button "主工作区" [pressed] [ref=f3e15] [cursor=pointer]
+      - generic [ref=f3e75]:
+        - generic [ref=f3e80]: 今天想完成什么任务？
+        - generic [ref=f3e81]:
+          - alert [ref=f3e82]:
+            - text: 模型尚未配置。请在终端运行 atlas 完成模型设置，确认可以对话后再次发送。
+            - button "刷新模型" [ref=f3e83]
+            - group [ref=f3e84]:
+              - generic "查看错误详情" [active] [ref=f3e85] [cursor=pointer]
+              - text: atlasModelRequired
+          - generic [ref=f3e86]:
+            - text: 首轮模型
+            - combobox "首轮模型" [ref=f3e87]:
+              - option "跟随 AtlasCode 默认 · iff/fabric-nonexistent" [selected]
+              - option "iff/fabric-nonexistent"
+          - generic [ref=f3e88]:
+            - button "附加文件" [ref=f3e89] [cursor=pointer]: ＋
+            - textbox "首条消息" [ref=f3e90]:
+              - /placeholder: 描述任务，或粘贴代码和日志…
+              - text: 测试发送：请回复 PONG。
+            - status [ref=f3e91]: Shift + Enter 换行
+            - generic [ref=f3e93]:
+              - text: 本轮权限
+              - combobox "本轮权限" [ref=f3e94]:
+                - option "审批" [selected]
+                - option "自动（工作区未在 AtlasCode 信任）" [disabled]
+                - option "Bypass"
+            - button "发送" [ref=f3e95] [cursor=pointer]
+    - group [ref=f3e96]:
+      - generic "文件与交付 查看" [ref=f3e97] [cursor=pointer]:
+        - strong [ref=f3e98]: 文件与交付
+        - generic [ref=f3e99]: 查看
+  - generic: ●
