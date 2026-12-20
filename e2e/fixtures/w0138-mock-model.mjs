@@ -9,14 +9,20 @@
 //    写 test.js；2 → Bash node test.js；≥3 → 文本 'PASS'。（全 Bash 形同
 //    规则 4 注：Write 审批不可批，审批循环腿须 command 臂可批形。）
 // 3. 含 tool 结果（非 calc 链）→ 终局文本 'done'（02 卡原形不变）。
+//    续点判据（T06 多轮族）：末条非 user（= tool 结果续点）才入本规则；
+//    末条 = 新 user prompt（新回合首发，历史 tool 结果属前回合）→ 落后序
+//    规则重发工具调用（否则规则 3 遮蔽规则 5，多轮标记族轮 2+ 全数哑火）。
 // 4. 末条 user 消息含 'approval-proof'（first-wave 审批正/拒腿）→ Bash
 //    echo 写 approval-proof.txt（内容恰 APPROVED-PROOF，引擎 cwd 工作区）。
 //    形注：不用 Write 工具——引擎 0.1.156 落钉 c（approvalChannel.ts）：
 //    Write/Edit digest = unavailable/sensitive（变更内容事实不可批，可批化
 //    须 wire 内容扩展先报审）→ Write 审批在 preview 门下结构性不可批
 //    （run2 腿⑦ disabled 实证）；command 臂 canApprove:true（run1 实证）。
-// 5. 含 '请用 Bash 工具'/'Use the Bash tool'（wperm1 族）→ Bash touch
-//    $MOCK_MARKER（02 卡原形不变）。
+// 5. 含 '请用 Bash 工具'/'Use the Bash tool'（wperm1 族 + T06 腿）→ Bash
+//    touch：prompt 显式「创建标记文件 marker-<名>」→ 同名文件落
+//    $MOCK_MARKER 同目录（T06 逐轮编号 marker-t06-N =「各执行一次」fs 主
+//    判据）；无显式名 → $MOCK_MARKER（02 卡原形；wperm1 族 prompt 名 =
+//    markerPath 文件名，重建路径逐字同 $MOCK_MARKER，零波及）。
 // 6. 默认 → 纯文本回合：/single word (\w+)/i → 该词（PONG/ONE/THREE…），
 //    否则 'done'。文本回合前置 2500ms 时延（first-wave leg4 队列语义
 //    「T1 运行中 T2 入队」+ leg6 断连窗口所需；wuse2 413 判据锚 = 首
@@ -25,6 +31,7 @@
 // 中途取消（leg4 T3 形）：res 挂 error 吞纳（引擎 abort 后写零崩）。
 import http from 'node:http'
 import fs from 'node:fs'
+import { dirname, join } from 'node:path'
 
 const PORT = Number(process.env.MOCK_PORT || 0)
 const COUNT_FILE = process.env.MOCK_COUNT_FILE ?? ''
@@ -102,8 +109,9 @@ function respond(res, body) {
       message = { role: 'assistant', content: 'PASS' }
       finish = 'stop'
     }
-  } else if (toolResults > 0) {
-    // 规则 3：工具结果后终局（02 卡原形）。
+  } else if (toolResults > 0 && messages[messages.length - 1]?.role !== 'user') {
+    // 规则 3：工具结果后终局（02 卡原形）——续点判据：末条为 tool 结果
+    // （回合续点）。末条 = 新 user prompt（多轮族新回合首发）不入本规则。
     kind = 'final_after_tool'
     message = { role: 'assistant', content: 'done' }
     finish = 'stop'
@@ -113,9 +121,13 @@ function respond(res, body) {
     message = { role: 'assistant', content: null, tool_calls: [toolCall('call_mk2', 'Bash', { command: PROOF_COMMAND }, 'create approval proof file')] }
     finish = 'tool_calls'
   } else if (userText.includes('请用 Bash 工具') || userText.includes('Use the Bash tool')) {
-    // 规则 5：wperm1 族标记文件形（02 卡原形）。
+    // 规则 5：标记文件形（02 卡原形 + T06 逐轮编号扩展）——prompt 显式
+    // 「创建标记文件 marker-<名>」→ touch 同名文件于 MOCK_MARKER 同目录；
+    // 无显式名 → 原 $MOCK_MARKER 形不变。
     kind = 'tool_call'
-    message = { role: 'assistant', content: null, tool_calls: [toolCall('call_mk1', 'Bash', { command: COMMAND }, 'create temp marker in test project')] }
+    const named = /创建标记文件\s*(marker-[\w-]+)/.exec(userText)
+    const cmd = named !== null ? `touch ${JSON.stringify(join(dirname(MARKER), named[1]))}` : COMMAND
+    message = { role: 'assistant', content: null, tool_calls: [toolCall('call_mk1', 'Bash', { command: cmd }, 'create temp marker in test project')] }
     finish = 'tool_calls'
   } else {
     // 规则 6：默认纯文本回合（词回显 + 时延）。

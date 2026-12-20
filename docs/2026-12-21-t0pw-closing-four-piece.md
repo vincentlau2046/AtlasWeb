@@ -30,7 +30,7 @@
 
 ## ④ 收口 canon 终账
 
-- **111 passed / 2 failed @113 文件 16**（workers=1，4.7m；`/tmp/canon-final.log` 全量日志；候选件 sha256 007db08c，bun 无代理 1008/1/3 恒定并行在档）。
+- **111 passed / 2 failed @113 腿 16 文件**（workers=1，4.7m；`/tmp/canon-final.log` 全量日志；候选件 sha256 007db08c，bun 无代理 1008/1/3 恒定并行在档）。
 - 唯二红 = 243（裁定随 W1）+ L5（W2 rider）——手册 §07「旧失败要有明确处置」守约，零静默零未归属。
 - 增量腿 6（修复卡双腿 + wperm1/T06 前置面）：canon 111@16 → **113@16**（T06 预注册 +1 → 114@16 候实施，docs/2026-12-21-t06-core-preregistration.md review 预审过 + F4 会签候）。
 
