@@ -3,9 +3,9 @@
 - 成文：2026-12-21（全量重录收口）；回票对象：Atlasweb-F4（复核 + 05 双端验收触发）+ Atlasweb-review（复验）
 - 工单：docs/2026-12-20-w0138-web-w1-w5-ticket.md §W5；W5-a 预检 = docs/2026-12-21-w5a-precheck.md（F4 已销账）；引擎侧 = 0.1.158 rider 在役（F4 裁定 ④，亲核令「宿主链即时开闸」）
 - 波链（本卡）：9654b25（carrier bump 0.1.158——双 manifest + 双锁）→ 47a4c9a（fix(d1) 修形 A 复用 + forkTurns 竞态修复）→ 64a5169（bump 0.1.38 四点契约 + 双锁随行）
-- 候选件：`@atlaswork/atlasweb` **0.1.38**（/tmp/w2-t7/cand038/atlaswork-atlasweb-0.1.38.tgz）
-  - sha256：`12beb925537d0ea56062b9de7de6afec8bd6bd1eede4d6e57e1d6726b5a01592`
-  - sha512Base64：`sha512-jWZGACNsvJ077ck7kyBAVkBwxAKeGxH/laZLiAWVyhFGFNfyrRVWRaiUlEmKgD6Lss8Y7WOmnA+QH56uVmpsLQ==`
+- 候选件：`@atlaswork/atlasweb` **0.1.38 终候选**（/tmp/w2-t7/cand038[c]/atlaswork-atlasweb-0.1.38.tgz）
+  - **终 sha256：`d6222050d49acacc07afbbde662c997832002c7f248b4a3202e5dc92a9dc05dd`**（§5 rider 链后重建 = 发布件；前值 12beb925→fd85bb2c 均被后续 rider 废弃，pw 终账对此件跑出）
+  - sha512Base64：`sha512-fPxHvF4Fh5FdcXToJwL3re9crQdW7xFUn+BO16BCZPFYeLrlxIqYT1k76zwvcTgVqV5XznOdVwksJvYjmxaBKA==`
 - **配对：Web 0.1.38 ↔ Code 0.1.158**——包内 manifest `atlaswebCarrier = {version: "0.1.158", runtimeSha256: 31cfde30…a49b}` 实证（tar 解包直读）。
 - 定向验证候选（竞态修复首验）：891a5c1953829912（0.1.37 树 + carrier 0.1.158，d1/S3/L1 三绿在案；0.1.38 终账候选随之重建覆盖）。
 
@@ -25,7 +25,8 @@
 
 ## 3. 门面账（终账，候选 sha256 12beb925…）
 
-- **bun 全仓**：1081 = **1077 pass / 1 skip / 3 fail**（46.3s 无代理复跑定谳账）——恒红 = 格J G1/G2 gate truth table ×3（**review 口径全等**）。**零新红，零未归属**。
+- **bun 全仓**：1085 = **1081 pass / 1 skip / 3 fail**（46s 无代理复跑定谳账，rider 链后终值）——恒红 = 格J G1/G2 gate truth table ×3（**review 口径全等**）。**零新红，零未归属**。
+- **pw 全量终账（终候选 d6222050，三 env：0.1.158 carrier + 0.1.156 守腿 tgz + 宿主候选；--workers=1）**：`--list` = **128@19**（canon 基准整）；实跑 = **128 pass / 0 fail（8.9m，EXIT=0）——全绿**。L5 冻结红解除（§6 探针修复 @a4b64a1——纯探针误归属，非产品差）；W4 账三红全消（d1 GREEN / S3 满断言 GREEN / L5 解冻 GREEN）。**零红终账**。
 - **第 4 红勘正（F4 澄清令兑现——命名归属，不许笼统）**：初报 4 fail 含 launchCli seam W-USE-1 格 4 --host happy（fence 拒绝腿 Expected 403 Received **502**）。根因一行 = **宿主 rig ambient 代理（http_proxy=127.0.0.1:7897）劫持 Bun fetch：no_proxy 豁免表只列 127.0.0.1/localhost 而不含 extraAuthority 127.0.0.2（loopback 族）→ 拒绝腿经代理 → 代理 502 假红**（502 = 代理跳板产物，atlasweb 服务端不产 502；同测试 401 放行腿经 no_proxy 命中面差异可过——负载下代理上游建立失败面）。既有族归属三证：①launchCli 测试族零触 carrier 元数据（源树 CLI spawn，--host/--scope 参数面）；②第 4 红先于 0.1.158 bump（W2 收口账即 4 红 @1072/4/1，bump 前多日）；③同树同候选无代理复跑即刻 1077/3。**答 F4 问：0.1.158 后 launchCli 命中行为零变化——变化的是我跑账 env 未带 runbook 级代理卸载（pw runbook 的 `env -u` 约束在 bun 侧同适用，执行疏漏非产品/版本因子）**。初报「spawn 因子」归属 = 未实证命名，本条勘正（归属亦须实证，证据课自处）。
 - **pw 全量**（三 env：0.1.158 carrier + 0.1.156 守腿 tgz + 0.1.38 宿主候选；--workers=1）：`--list` = **128@19**（canon 基准整）；实跑 = **127 pass / 1 fail（8.8m）**——唯一红 = wdlv1 L5 冻结既知红（reap rider detached 组断言「engine leads its own process group」，rig spawn 因子，canon 在案；bun 侧 L5 腿 T5 清账恒绿）。
   - W4 收口账三红归属消解：d1 = 裁定 ④ 预期红 → **GREEN**；wperm2 S3 = 腿先行 → **满断言 GREEN**；wdlv1 L5 = 冻结 → 维持（唯一存留）。**零未归属红**；wperm1 8/8 + 全部 W4/W2 无关族绿。
@@ -40,4 +41,12 @@
 
 - **rider 本体**：launchCli.test.ts 进程级卸载代理变量（`HTTP_PROXY`/`http_proxy`/`HTTPS_PROXY`/`https_proxy`/`ALL_PROXY`/`all_proxy` 六键 delete）——spawn 子进程继承 + 本进程 fetch 双面同收；服务端 seam 测试零出网需求，卸载零副作用。选型 = 测试显式 env 卸载（repo 面，任何 rig 复现稳定），优于 rig no_proxy 补 127.0.0.2（非 repo 面、他 rig 不保）。
 - **判据兑现（有代理 env 下腿绿）**：ambient 代理（127.0.0.1:7897）满载全仓跑 rider 后 = **1077 pass / 3 fail**——第 4 红（--host fence 拒绝腿 502 假红）消；无代理跑同 1077/3（前证）。RED 在案 = rider 前两次全仓实跑（2441.93ms / 3093.85ms，实败正文 Expected 403 Received 502 @launchCli.test.ts:530）。
-- **恒红集终态**：bun = 格J×3（预发布态；格J 重签 = gate 本体动作——pair-rollback 活体重验，候 F4 gate 程序）；pw = wdlv1 L5 冻结（W2 卡在册，不静默 Drop——review 提请记档兑现）。零环境翻转成员在 gate 恒红集。
+- **恒红集终态**：bun = 格J×3（预发布态；格J 重签 = gate 本体动作——pair-rollback 活体重验，候 F4 gate 程序）；pw = **零红**（L5 冻结解除，§6）。零环境翻转成员在 gate 恒红集。
+
+## 6. 附记：05 验收 rider 链 + L5 冻结红破译（2026-12-21/22，判定单收口前全落）
+
+- **launchCli seam 禁代理加固**（§5 @930a622）+ **v2-gate-installed 第二处补落**（review 回票，@144647b 共享 helper tests/loopbackNoProxy.ts；带件+ambient 代理全仓 1088 = 1084/1skip/3 判据兑现）。review 双处签认。
+- **copyPersonalConfig 跳拷 rider**（F4 裁定，@b0b2176）：personal boot 镜像随拷无条件覆盖 root cfg（引擎 ATLAS_CONFIG_DIR）→ 引擎后写（token 刷新）被打回 = 凭据回退类丢失。修 = per-file last-writer-wins（byte 等跳写 + dst 新于 src 跳拷）；三腿 RED→GREEN（npmEntryPersonal ①③ RED 实证）。live :8940 执行模式不受涉。源起 = Mac boot 冒烟偏差善后的源码定性（F4 升格真缺陷）。
+- **W1 信任对话框实例作用域显文**（F-05-01 裁定，@79fe8d8）：「此授权作用于当前实例的 AtlasCode 配置根；其他实例需在其内另行授权」；SSR 腿 RED→GREEN。跨根写透 = 契约扩展候选（P42 池）。
+- **L5 探针归属修复**（F4 派单，@a4b64a1）：pw 冻结红根因 = pgrep -P 首行法归属歧义（宿主直子含短命 CLI 探针——--version/permissions/tasks snapshot 回合中 ~2s 轮询，tee argv 实锚；探针 pgid = 宿主组 → detached 断言假红）。修 = 全量直子扫描 + 引擎双形标记（早期 argv `--output-format stream-json` ∨ 预热后引擎自改写进程标题 `atlascode`——进程表实勘）+ ps -ww 全宽（管道截断坑）。**L5 ×3 GREEN → pw 128@19 = 128/0 全绿——冻结账解除，canon 零红**。判据不松（detached 硬断言不动）。
+- **05 双端验收 Ubuntu 列**：docs/2026-12-22-05-ubuntu-acceptance-receipt.md（T01–T12 逐腿账 + F-05-01…04 发现账 + 证据目录 ~/atlasweb-acceptance/05-ubuntu-0138/evidence/——16 图 + 引擎 wire tee 留档）。
