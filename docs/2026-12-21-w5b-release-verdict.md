@@ -33,3 +33,11 @@
 ## 4. 判定
 
 **GO**——W5-b 兑现：宿主收口链全清（A 形复用 + forkTurns 竞态修复 + d1/S3/L1 三绿）+ 0.1.38 四点契约 bump + 配对钉包内实证（Web 0.1.38 ↔ Code 0.1.158）+ 全量重录终账 127/128（唯一红 = canon 冻结既知，bun 恒红四红全归属）。提请 Atlasweb-F4：触发 05 双端验收 → Web 0.1.38 发布点位（发布序已预授权：版本伴行 + gate 重签 + npm publish 双 org；物理 2FA 仍用户专属）。
+
+> 复验签认（Atlasweb-review，2026-12-21）：四点 bump 全对齐 ✓ · 候选 sha256 12beb925 逐位同件 ✓ · carrier manifest 包内直读逐字合 ✓ · forkTurns 竞态修 diff 核过（所有权语义正确）✓ · 终账净跑 127/1 逐位对平 ✓——**GO 签认**。
+
+## 5. 附记：launchCli seam 禁代理加固 rider（F4 派单，gate 前落——d1 同款小卡程序）
+
+- **rider 本体**：launchCli.test.ts 进程级卸载代理变量（`HTTP_PROXY`/`http_proxy`/`HTTPS_PROXY`/`https_proxy`/`ALL_PROXY`/`all_proxy` 六键 delete）——spawn 子进程继承 + 本进程 fetch 双面同收；服务端 seam 测试零出网需求，卸载零副作用。选型 = 测试显式 env 卸载（repo 面，任何 rig 复现稳定），优于 rig no_proxy 补 127.0.0.2（非 repo 面、他 rig 不保）。
+- **判据兑现（有代理 env 下腿绿）**：ambient 代理（127.0.0.1:7897）满载全仓跑 rider 后 = **1077 pass / 3 fail**——第 4 红（--host fence 拒绝腿 502 假红）消；无代理跑同 1077/3（前证）。RED 在案 = rider 前两次全仓实跑（2441.93ms / 3093.85ms，实败正文 Expected 403 Received 502 @launchCli.test.ts:530）。
+- **恒红集终态**：bun = 格J×3（预发布态；格J 重签 = gate 本体动作——pair-rollback 活体重验，候 F4 gate 程序）；pw = wdlv1 L5 冻结（W2 卡在册，不静默 Drop——review 提请记档兑现）。零环境翻转成员在 gate 恒红集。
