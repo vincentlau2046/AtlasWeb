@@ -182,6 +182,16 @@ describe('自举序（必改 4）', () => {
     expect(r2.warnings.some(w => w.includes('.atlas.json'))).toBe(false)
     expect(existsSync(join(personalPaths(join(home2, '.atlasweb')).cfgDir, '.atlas.json'))).toBe(false)
   })
+  test('permission-state.json 不随 bootstrap 拷贝（安全复审③负控：bypass 授权零跨实例传播）', () => {
+    const home = tempHome()
+    mkdirSync(join(home, '.atlas'), { recursive: true })
+    writeFileSync(join(home, '.atlas', 'settings.json'), '{"v":1}')
+    // 源侧残留授权态（如全局误置）——新实例 bootstrap 后必须零在场。
+    writeFileSync(join(home, '.atlas', 'permission-state.json'), '{"x":1}', { mode: 0o600 })
+    bootstrapPersonalData(join(home, '.atlasweb'), home)
+    expect(existsSync(join(personalPaths(join(home, '.atlasweb')).cfgDir, 'permission-state.json')),
+      'bypass 授权态禁随 bootstrap 传播（跨工作区授权态传播面 = fail-closed 负控）').toBe(false)
+  })
   test('cfg 缺席 → 告警行非致命（settings/credentials 逐一点名）', () => {
     const home = tempHome()
     const { warnings } = bootstrapPersonalData(join(home, '.atlasweb'), home)
