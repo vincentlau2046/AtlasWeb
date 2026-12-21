@@ -102,6 +102,10 @@ export interface ExecutionRoutes {
   confirmPermissionMode(actor: string, workspaceId: string, sessionKey: string, mode: 'bypassPermissions' | 'auto' | 'default', confirmed: boolean): Promise<ExecutionDispatchResult>
   /** W2-T2 模式设定（R4/R6）：expectedRevision 乐观锁——陈旧 = 409。 */
   setPermissionMode(actor: string, workspaceId: string, sessionKey: string, mode: 'bypassPermissions' | 'auto' | 'default', expectedRevision: number): Promise<ExecutionDispatchResult>
+  /** W2-T7 授权态回显（echo 版本柄）：store 在场且 bypass 已确认才出值——
+   *  显示/hydrate 面（revision 非密钥；提交门仍逐命令对表 409 兜底），
+   *  零授权态 = undefined（零杜撰）。 */
+  permissionAuthorization(actor: string, workspaceId: string, sessionKey: string): { revision: number; bypassAuthorized: boolean } | undefined
   /** 释放 kernel tap（host 生命周期内零调用；测试收尾用）。 */
   dispose: () => void
 }
@@ -542,6 +546,12 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
     terminalSnapshot: (ws, session) => terminals.get(JSON.stringify([ws, session])),
     pendingSnapshot: (ws, session) => [...pending.values()].filter(e => e.bind.workspaceId === ws && e.bind.sessionId === session),
     queueSnapshot: (workspaceId, sessionId) => queue.snapshot(workspaceId, sessionId),
+    permissionAuthorization: (actor, workspaceId, sessionKey) => {
+      if (!options.permissionState) return undefined
+      const entry = options.permissionState.get(actor, workspaceId, sessionKey)
+      if (!entry.bypassAuthorized || entry.revision <= 0) return undefined
+      return { revision: entry.revision, bypassAuthorized: true }
+    },
     approvalEvidence: (workspaceId, filter) => evidence.query(workspaceId, filter),
     replay: (workspaceId, sessionId, cursor) => options.upstream.replaySince(workspaceId, sessionId, cursor),
     subscribe: (listener) => {

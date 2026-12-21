@@ -562,6 +562,10 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
       const effective = bindEcho?.effective
       if (typeof effective !== 'string') return
       setSessionPermission({ mode: effective, bypassEnabled: effective === 'bypassPermissions' })
+      // W2-T7 hydrate：引擎生效 = bypass ∧ 宿主授权态在场 → 版本柄落局
+      // （刷新续接后 bypass 提交仍携版本）；零授权态（legacy 会话/已退出）
+      // = 版本清零 → 载荷 fail-closed（宿主提交门对表兜底）。
+      setPermissionRevision(effective === 'bypassPermissions' && typeof bindEcho?.revision === 'number' ? bindEcho.revision : undefined)
       setPermissionEchoPending(false)
     }, [permissionEchoPending, bindEcho, exec])
     const displayPermission = permissionEchoPending ? { mode: 'default', bypassEnabled: false } : sessionPermission

@@ -11,7 +11,7 @@ export const permissionLabels: Record<string, string> = {
 
 export function usePermissionMode(workspaceId?: string, sessionId?: string | null, turnId?: string | null, running = false) {
   const key = JSON.stringify([workspaceId, sessionId, turnId])
-  const [state, setState] = useState<{ key: string; bypass: boolean; auto?: boolean; reason?: string; model?: string; rules?: boolean; effective?: string; failure?: string }>()
+  const [state, setState] = useState<{ key: string; bypass: boolean; auto?: boolean; reason?: string; model?: string; rules?: boolean; effective?: string; failure?: string; revision?: number; bypassAuthorized?: boolean }>()
   useEffect(() => {
     if (!workspaceId) return
     const abort = new AbortController()
@@ -29,7 +29,11 @@ export function usePermissionMode(workspaceId?: string, sessionId?: string | nul
           reason: typeof value.reason === 'string' ? value.reason : undefined,
           model: typeof value.model === 'string' ? value.model : undefined,
           failure: typeof value.failure === 'string' ? value.failure : undefined,
-          effective: typeof value.effective === 'string' ? value.effective : undefined })
+          effective: typeof value.effective === 'string' ? value.effective : undefined,
+          // W2-T7：宿主授权态字段（hydrate 版本柄——刷新续接后 bypass 提交
+          // 仍携版本；零授权态字段缺席 = undefined → 载荷 fail-closed）。
+          revision: typeof value.revision === 'number' ? value.revision : undefined,
+          bypassAuthorized: value.bypassAuthorized === true })
       } catch {
         if (!abort.signal.aborted) setState({ key, bypass: false })
       } finally {

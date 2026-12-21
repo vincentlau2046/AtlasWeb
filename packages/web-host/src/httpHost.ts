@@ -701,11 +701,18 @@ export function createHttpHost(options: HttpHostOptions): Server {
             const { upstream } = options.execution!
             const caps = await upstream.permissionCapabilities?.(ws)
             const actual = id ? upstream.observedPermission?.(ws, id, turn) : undefined
+            // W2-T7：宿主授权态随 echo（hydrate 版本柄——刷新续接后 bypass
+            // 提交仍携版本）。actor 绑定同 POST 面（credentialActor 同源）；
+            // 零授权态 = 字段缺席零杜撰（revision 非密钥，提交门逐命令对表）。
+            const trustActor = credentialActor(req, cookieName)
+            const authorization = trustActor !== undefined && id
+              ? executionRoutes.permissionAuthorization(trustActor, ws, id) : undefined
             sendJson(res, 200, {
               auto: caps?.auto === true, reason: caps?.reason, model: caps?.model, rules: caps?.rules === true && isLoopbackRequest({ host: req.headers.host, origin }),
               bypass: (caps?.bypass ?? true) && isLoopbackRequest({ host: req.headers.host, origin }) && Boolean(await upstream.bypassAvailable?.(ws)),
               effective: actual?.startsWith('failed:') ? undefined : actual,
               failure: actual?.startsWith('failed:') ? actual.slice(7) : undefined,
+              ...(authorization ? { revision: authorization.revision, bypassAuthorized: true } : { bypassAuthorized: false }),
             })
             return
           }
