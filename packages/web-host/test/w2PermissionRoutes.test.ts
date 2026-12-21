@@ -1,0 +1,119 @@
+/**
+ * W2-T2/T3 routes×store 状态机判据（04 工单 §W2 + 手册七行表；预注册 v2 会签）。
+ *
+ * 宿主授权态 = 唯一依据（接缝显文）：客户端单一布尔值不能授予持续 Bypass——
+ * bypass 提交必经 store 确认态（actor 绑 + revision 版本校验）。七行禁止行为
+ * 逐行断言（review 复验重点）。
+ */
+import { describe, expect, test } from 'bun:test'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createExecutionRoutes } from '../src/execution/executionRoutes'
+import { createExecutionUpstream } from '../src/execution/upstream'
+import { createWorkspaceAuthorizer } from '../src/execution/workspaceAuth'
+import { PermissionStateStore } from '../src/execution/permissionState'
+
+function makeEnv(opts: { bypassAvailable?: boolean } = {}) {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'w2routes-')))
+  const cfgDir = join(dir, 'cfg')
+  mkdirSync(cfgDir, { recursive: true })
+  const auth0 = createWorkspaceAuthorizer()
+  auth0.grantWorkspace('ws1', join(dir, 'ws1'))
+  mkdirSync(join(dir, 'ws1'), { recursive: true })
+  const store = new PermissionStateStore(cfgDir)
+  const upstream = createExecutionUpstream({
+    actorId: () => 'actor-a',
+    workspaceDir: (id) => auth0.workspaceDir(id),
+    runTurn: async () => 'completed',
+  })
+  // 家法（executionRoutes.test fixtureUpstream 同形）：capability 注入 = 构造后赋值覆写。
+  upstream.queryModels = async () => ({ state: 'ready', choices: [], effectiveDefault: { status: 'resolved', ref: 'fixture/model', source: 'user' } })
+  upstream.permissionCapabilities = async () => ({ auto: true, bypass: true, model: 'm1' })
+  upstream.bypassAvailable = async () => opts.bypassAvailable ?? true
+  upstream.createSession = async () => ({ sessionId: 'sess-' + Math.random().toString(36).slice(2, 8) })
+  const routes = createExecutionRoutes({ upstream, workspaceAuth: auth0, permissionState: store, actorId: () => 'actor-a' })
+  return { dir, cfgDir, store, routes, cleanup: () => rmSync(dir, { recursive: true, force: true }) }
+}
+
+const submitBypass = (revision: number) => ({
+  v: 0, type: 'turn.submit',
+  bind: { workspaceId: 'ws1', sessionId: 'sess1', turnId: '' },
+  payload: { submitId: 's1', text: 'hi', permissionMode: 'bypassPermissions', bypassConfirmed: true, authorizationRevision: revision },
+})
+
+describe('W2-T2 七行状态机 routes×store 判据', () => {
+  test('R2+接缝：未确认（store 零授权态）的 bypass 提交 → 400，客户端布尔不授权', async () => {
+    const env = makeEnv()
+    try {
+      const r = await env.routes.dispatch(submitBypass(0) as never)
+      expect(r.status).toBe(400)
+      expect((r.body as { code?: string }).code).toBe('permissionModeUnavailable')
+    } finally { env.cleanup() }
+  })
+
+  test('R2:宿主确认（confirm）→ bypass 提交放行（真实执行模式随 spawn）', async () => {
+    const env = makeEnv()
+    try {
+      const confirm = await env.routes.confirmPermissionMode('actor-a', 'ws1', 'sess1', 'bypassPermissions', true)
+      expect(confirm.status).toBe(200)
+      expect((confirm.body as { revision?: number }).revision).toBeGreaterThanOrEqual(1)
+      const r = await env.routes.dispatch(submitBypass((confirm.body as { revision: number }).revision) as never, true)
+      expect(r.status).toBe(200)
+    } finally { env.cleanup() }
+  })
+
+  test('R2 失败保留:capabilities 不可用 → 确认 400 + store 零变更', async () => {
+    const env = makeEnv({ bypassAvailable: false })
+    try {
+      const confirm = await env.routes.confirmPermissionMode('actor-a', 'ws1', 'sess1', 'bypassPermissions', true)
+      expect(confirm.status).toBe(400)
+      expect(env.store.get('actor-a', 'ws1', 'sess1').bypassAuthorized).toBe(false)
+    } finally { env.cleanup() }
+  })
+
+  test('R4 退出拒复用:setMode default 后 bypass 提交 → 400（旧授权不复用）', async () => {
+    const env = makeEnv()
+    try {
+      const confirm = await env.routes.confirmPermissionMode('actor-a', 'ws1', 'sess1', 'bypassPermissions', true)
+      const revision = (confirm.body as { revision: number }).revision
+      env.store.setMode('actor-a', 'ws1', 'sess1', 'default')
+      const r = await env.routes.dispatch(submitBypass(revision) as never)
+      expect(r.status).toBe(400)
+      expect((r.body as { code?: string }).code).toBe('permissionModeUnavailable')
+    } finally { env.cleanup() }
+  })
+
+  test('R6 陈旧版本:setMode expectedRevision 过时 → 409（多标签冲突面）', async () => {
+    const env = makeEnv()
+    try {
+      const confirm = await env.routes.confirmPermissionMode('actor-a', 'ws1', 'sess1', 'bypassPermissions', true)
+      const revision = (confirm.body as { revision: number }).revision
+      const stale = await env.routes.setPermissionMode('actor-a', 'ws1', 'sess1', 'default', revision - 1)
+      expect(stale.status).toBe(409)
+      expect((stale.body as { code?: string }).code).toBe('stalePermissionRevision')
+    } finally { env.cleanup() }
+  })
+
+  test('R7 绝不继承:源会话 bypass 态对新 sessionKey 零影响（新建/派生/切工作区）', async () => {
+    const env = makeEnv()
+    try {
+      await env.routes.confirmPermissionMode('actor-a', 'ws1', 'sess1', 'bypassPermissions', true)
+      expect(env.store.get('actor-a', 'ws1', 'sess2').bypassAuthorized).toBe(false)
+      expect(env.store.get('actor-a', 'ws1', 'draft-1').bypassAuthorized).toBe(false)
+      // 他工作区同理
+      expect(env.store.get('actor-a', 'ws2', 'sess1').bypassAuthorized).toBe(false)
+    } finally { env.cleanup() }
+  })
+
+  test('R3 接收结果与实际执行分列:确认回执带 mode + revision（显示态单源）', async () => {
+    const env = makeEnv()
+    try {
+      const confirm = await env.routes.confirmPermissionMode('actor-a', 'ws1', 'sess1', 'bypassPermissions', true)
+      const body = confirm.body as { mode?: string; revision?: number; bypassAuthorized?: boolean }
+      expect(body.mode).toBe('bypassPermissions')
+      expect(typeof body.revision).toBe('number')
+      expect(body.bypassAuthorized).toBe(true)
+    } finally { env.cleanup() }
+  })
+})

@@ -52,6 +52,15 @@ export interface ExecutionRoutesOptions {
    * 触达。缺省（undefined）= fail-closed（fork 全拒），禁静默放宽缺省形。
    */
   forkTargetInDomain?: (workspaceId: string, sessionId: string) => boolean | Promise<boolean>
+  /**
+   * W2-T1/T2 宿主 revision 授权态（会签 2026-12-21）：bypass 授权唯一依据 =
+   * 宿主 store 确认态（actor 绑 + revision 版本校验）——客户端单一布尔值不能
+   * 授予持续 Bypass（接缝显文：引擎回显/客户端标志 = 展示态）。缺省 =
+   * 未接线（bypass 面维持 T06-B 过渡形，store 判据跳过——组合根逐台接线）。
+   */
+  permissionState?: import('./permissionState').PermissionStateStore
+  /** 授权态 actor 派生（凭据指纹同源——W1 credentialActor 同族）；缺省 = upstream.actorId。 */
+  actorId?: () => string
   /** 注入面（单测 / 组合根共享）；缺省 = 本域内构造。 */
   queue?: ReturnType<typeof createQueueProjection>
   evidence?: ReturnType<typeof createApprovalEvidenceStore>
@@ -88,6 +97,11 @@ export interface ExecutionRoutes {
   replay: (workspaceId: string, sessionId: string, cursor?: string) => ExecutionReplay
   /** B2 事件流订阅（单一 kernel tap 的扇出面；返回退订）。 */
   subscribe: (listener: (event: WebExecutionEvent) => void) => () => void
+  /** W2-T2 宿主确认（R2）：bypass/auto 授权态写入（capabilities 校验前置——
+   *  失败 400 store 零变更 = 保留原选择显原因不自动发送）。 */
+  confirmPermissionMode(actor: string, workspaceId: string, sessionKey: string, mode: 'bypassPermissions' | 'auto' | 'default', confirmed: boolean): Promise<ExecutionDispatchResult>
+  /** W2-T2 模式设定（R4/R6）：expectedRevision 乐观锁——陈旧 = 409。 */
+  setPermissionMode(actor: string, workspaceId: string, sessionKey: string, mode: 'bypassPermissions' | 'auto' | 'default', expectedRevision: number): Promise<ExecutionDispatchResult>
   /** 释放 kernel tap（host 生命周期内零调用；测试收尾用）。 */
   dispose: () => void
 }
@@ -259,9 +273,16 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
       if (command.type === 'turn.submit') {
         const denied = await modelRejection(command.bind.workspaceId)
         if (denied) return rejectModel(denied)
-        const payload = command.payload as { text?: unknown; attachments?: unknown; references?: unknown; submitId?: unknown; permissionMode?: unknown; bypassConfirmed?: unknown } | undefined
+        const payload = command.payload as { text?: unknown; attachments?: unknown; references?: unknown; submitId?: unknown; permissionMode?: unknown; bypassConfirmed?: unknown; authorizationRevision?: unknown } | undefined
         const permission = await permissionSelection(command.bind.workspaceId, payload?.permissionMode, payload?.bypassConfirmed, local)
         if (permission.error) return rejectPermission(permission.error)
+        // W2-T2 宿主授权态唯一依据（接缝显文）：store 已接线时 bypass 提交
+        // 必经确认态（actor 绑 + 授权 revision 校验）——客户端布尔不授权。
+        if (permission.mode === 'bypassPermissions' && options.permissionState) {
+          const actor = options.actorId?.() ?? options.upstream.actorId()
+          const authorized = options.permissionState.bypassAuthorizedFor(actor, command.bind.workspaceId, command.bind.sessionId)
+          if (!authorized) return rejectPermission('Bypass 未在宿主确认或授权已退出（未确认 · 按审批呈现）。')
+        }
         permissionMode = permission.mode
         if (payload !== null && typeof payload === 'object' && (payload.attachments !== undefined || payload.references !== undefined)) {
           const wsDir = options.workspaceAuth.workspaceDir(command.bind.workspaceId)
@@ -403,6 +424,52 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
           status: 502,
           body: { code: 'engineSessionCreateFailed', message: (error as Error).message, retryable: false },
         }
+      }
+    },
+    // W2-T2 宿主确认（R2）：capabilities 校验前置——失败 400 store 零变更
+    //（保留原选择显原因不自动发送）；成功 = store 确认态（actor 绑）+ 回执
+    // mode/revision/bypassAuthorized 分列（R3 显示态单源）。
+    confirmPermissionMode: async (actor, workspaceId, sessionKey, mode, confirmed) => {
+      if (!options.workspaceAuth.isGranted(workspaceId)) {
+        return { status: 403, body: { code: 'workspaceNotGranted', message: `workspace "${workspaceId}" is not granted for execution`, retryable: false } }
+      }
+      if (!options.permissionState) {
+        return { status: 501, body: { code: 'notImplemented', message: 'permission state store not wired', retryable: false } }
+      }
+      if (mode === 'bypassPermissions' && confirmed !== true) {
+        return { status: 400, body: { code: 'permissionModeUnavailable', message: 'Bypass 须显式确认。', retryable: false } }
+      }
+      if (mode !== 'default') {
+        const caps = await options.upstream.permissionCapabilities?.(workspaceId)
+        const available = mode === 'auto'
+          ? caps?.auto === true
+          : (caps?.bypass ?? true) && Boolean(await options.upstream.bypassAvailable?.(workspaceId))
+        if (!available) {
+          return { status: 400, body: { code: 'permissionModeUnavailable', message: mode === 'auto' ? '当前工作区或模型不支持自动模式。' : '当前 AtlasCode 运行环境不支持 Bypass。', retryable: false } }
+        }
+      }
+      const entry = mode === 'bypassPermissions'
+        ? options.permissionState.confirmBypass(actor, workspaceId, sessionKey)
+        : options.permissionState.setMode(actor, workspaceId, sessionKey, mode)
+      return { status: 200, body: { mode: entry.mode, revision: entry.revision, bypassAuthorized: entry.bypassAuthorized } }
+    },
+    // W2-T2 模式设定（R4/R6）：expectedRevision 乐观锁——陈旧 = 409
+    // stalePermissionRevision（多标签冲突面；宿主 revision = 唯一依据）。
+    setPermissionMode: async (actor, workspaceId, sessionKey, mode, expectedRevision) => {
+      if (!options.workspaceAuth.isGranted(workspaceId)) {
+        return { status: 403, body: { code: 'workspaceNotGranted', message: `workspace "${workspaceId}" is not granted for execution`, retryable: false } }
+      }
+      if (!options.permissionState) {
+        return { status: 501, body: { code: 'notImplemented', message: 'permission state store not wired', retryable: false } }
+      }
+      try {
+        const entry = options.permissionState.setMode(actor, workspaceId, sessionKey, mode, { expectedRevision })
+        return { status: 200, body: { mode: entry.mode, revision: entry.revision, bypassAuthorized: entry.bypassAuthorized } }
+      } catch (error) {
+        if ((error as Error).message.includes('stale')) {
+          return { status: 409, body: { code: 'stalePermissionRevision', message: (error as Error).message, retryable: false } }
+        }
+        return { status: 400, body: { code: 'invalidRequest', message: (error as Error).message, retryable: false } }
       }
     },
     terminalSnapshot: (ws, session) => terminals.get(JSON.stringify([ws, session])),
