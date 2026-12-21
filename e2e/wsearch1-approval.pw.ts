@@ -43,6 +43,8 @@ import {
   cleanupInstalled, installTgz, launchInstalledBinExecution, mkdtempSafe,
   type ExecutionHostHandle, type InstalledApp,
 } from './fixtures/installedApp'
+import { installReclaimBarrier } from './fixtures/reclaimBarrier'
+installReclaimBarrier('wsearch1-approval')
 
 let installed: InstalledApp
 

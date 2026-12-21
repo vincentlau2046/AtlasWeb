@@ -33,6 +33,8 @@ import {
   launchInstalledBin, launchInstalledBinExecution, mkdtempSafe,
   type ExecutionHostHandle, type InstalledApp, type InstalledBinHandle,
 } from './fixtures/installedApp'
+import { installReclaimBarrier } from './fixtures/reclaimBarrier'
+installReclaimBarrier('wuse3-alignment')
 
 let installed: InstalledApp
 

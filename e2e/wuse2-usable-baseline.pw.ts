@@ -36,6 +36,8 @@ import {
   launchInstalledBinExecution, makeMessage, mkdtempSafe, type ExecutionHostHandle,
   type InstalledApp, type InstalledBinHandle,
 } from './fixtures/installedApp'
+import { installReclaimBarrier } from './fixtures/reclaimBarrier'
+installReclaimBarrier('wuse2-usable-baseline')
 
 let installed: InstalledApp
 

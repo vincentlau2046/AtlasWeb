@@ -25,6 +25,8 @@ import {
   cleanupInstalled, createSessionRoot, installTgz, launchInstalledBin,
   launchInstalledBinExecution, mkdtempSafe,
 } from './fixtures/installedApp'
+import { installReclaimBarrier } from './fixtures/reclaimBarrier'
+installReclaimBarrier('sidebar-pin-group')
 
 let installed: ReturnType<typeof installTgz>
 

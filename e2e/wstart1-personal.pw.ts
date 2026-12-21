@@ -38,6 +38,8 @@ import {
 // 监督器同一派生函数（工单 §T2①「路径走监督器同一派生函数禁字面」）——
 // fixture sanitizePath 桥同例：e2e → 产品 src 单向引用，零反向。
 import { personalPaths } from '../packages/web-host/src/personalMode'
+import { installReclaimBarrier } from './fixtures/reclaimBarrier'
+installReclaimBarrier('wstart1-personal')
 
 const PONG_PROMPT = 'Reply with exactly the single word PONG and nothing else.'
 

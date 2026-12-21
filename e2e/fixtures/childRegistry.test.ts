@@ -138,4 +138,29 @@ describe('W-MAINT-3 T1 子进程注册表判别', () => {
     rmDir(dirInt)
     rmDir(dirStop)
   }, 90_000)
+
+  test('文件界回收屏障：reapAllRegisteredChildren 正形清尽 + 残留显名（review 裁 2026-12-21 顺序敏感账根因）', async () => {
+    const reg = await import('./childRegistry')
+
+    // —— 全清形：两个存活假子 → 屏障 reap → 零残留零幸存者
+    const m1 = `wr3-barrier-a-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+    const m2 = `wr3-barrier-b-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+    const fakeA = spawnSilentFakeChild(m1)
+    const fakeB = spawnSilentFakeChild(m2)
+    reg.registerChild(fakeA, 'barrier fake a')
+    reg.registerChild(fakeB, 'barrier fake b')
+    const survivors = await reg.reapAllRegisteredChildren({ graceMs: 10_000, killWaitMs: 3_000 })
+    expect(survivors).toEqual([])
+    expect(reg.registeredCount()).toBe(0)
+    await waitForAllDead('屏障 reap 后假子 A 仍存活', m1, 10_000)
+    await waitForAllDead('屏障 reap 后假子 B 仍存活', m2, 10_000)
+
+    // —— 残留显名形：unregister 绕过收尾的「野生」子不在注册表 = 屏障零波及
+    //（负控：屏障仅限注册身份——扫杀面同一纪律）。
+    const wild = spawn('/bin/sleep', ['300'])
+    await waitFor('野生负控子起跑', () => pidAlive(wild.pid), 5_000)
+    expect(await reg.reapAllRegisteredChildren({ graceMs: 1_000, killWaitMs: 1_000 })).toEqual([])
+    expect(pidAlive(wild.pid)).toBe(true)
+    wild.kill('SIGKILL')
+  }, 60_000)
 })

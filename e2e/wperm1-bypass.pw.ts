@@ -51,6 +51,8 @@ import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import { cleanupInstalled, installTgz, requireCandidateTgz, type InstalledApp } from './fixtures/installedApp'
 import { requireAtlascodeTgz, startW0138Env, type W0138Handle } from './fixtures/w0138Harness'
+import { installReclaimBarrier } from './fixtures/reclaimBarrier'
+installReclaimBarrier('wperm1-bypass')
 
 const codeTgz = requireAtlascodeTgz()
 const SKIP_REASON = 'ATLASCODE_TGZ not set — wperm1 legs run as placeholder pass (v2-gate conditional-arm precedent); set ATLASCODE_TGZ to the isolated atlascode 0.1.156 tgz to exercise for real'

@@ -24,6 +24,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import { cleanupInstalled, installTgz, type InstalledApp } from './fixtures/installedApp'
+import { installReclaimBarrier } from './fixtures/reclaimBarrier'
+installReclaimBarrier('first-wave-readonly')
 
 // registry 0.1.3 实件指纹（2026-12-01 实取定谳；dist.integrity 交叉值
 // sha512-uWpxGDzuop1V8xo4LHHDy1VS+gYV4LT6NJR5eC9kecXB0B09dgbMqefhjnP3YxFkSrhJgflggKAZKcHACS+2GQ==）。

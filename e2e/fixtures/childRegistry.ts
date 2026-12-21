@@ -34,6 +34,21 @@ export function registeredCount(): number {
   return live.size
 }
 
+/**
+ * 文件界回收屏障（reclaimBarrier 消费；review 复验裁定 2026-12-21）：对全部
+ * 存活注册子走 reapChild 正形（TERM → 宽限 → KILL 等退出），返回 reap 后仍
+ * 存活者的「label(pid)」列表——空 = 屏障过。出口扫杀（进程级）不变；
+ * 仅限注册身份（野生子零波及——扫杀面同一纪律，判别腿负控在案）。
+ */
+export async function reapAllRegisteredChildren(opts: ReapOptions = {}): Promise<string[]> {
+  const survivors: string[] = []
+  for (const [proc, label] of [...live]) {
+    const outcome = await reapChild(proc, opts)
+    if (outcome === 'unknown') survivors.push(`${label}(pid=${proc.pid})`)
+  }
+  return survivors
+}
+
 export interface ReapOptions {
   /** TERM 后等退出的宽限（默认 20s，勿低于 launchCli 自收预算）。 */
   graceMs?: number

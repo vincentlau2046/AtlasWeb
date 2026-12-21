@@ -32,6 +32,8 @@ import {
   cleanupInstalled, installTgz, launchInstalledBinExecution, mkdtempSafe,
   type ExecutionHostHandle, type InstalledApp,
 } from './fixtures/installedApp'
+import { installReclaimBarrier } from './fixtures/reclaimBarrier'
+installReclaimBarrier('wupload1-attach')
 
 let installed: InstalledApp
 

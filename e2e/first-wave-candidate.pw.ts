@@ -40,6 +40,8 @@ import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import { anchorKey } from '../packages/web-code/src/readingAnchor.ts'
 import { cleanupInstalled, createSessionRoot, installTgz, launchInstalledBin, makeMessage, mkdtempSafe, type InstalledApp, type InstalledBinHandle } from './fixtures/installedApp'
+import { installReclaimBarrier } from './fixtures/reclaimBarrier'
+installReclaimBarrier('first-wave-candidate')
 
 let installed: InstalledApp
 let sessionsBase: string

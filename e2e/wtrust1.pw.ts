@@ -37,6 +37,8 @@ import {
 } from './fixtures/installedApp'
 // 监督器同一派生函数（wstart1 桥同例：e2e → 产品 src 单向引用，零反向）。
 import { personalPaths } from '../packages/web-host/src/personalMode'
+import { installReclaimBarrier } from './fixtures/reclaimBarrier'
+installReclaimBarrier('wtrust1')
 
 const PONG_PROMPT = 'Reply with exactly the single word PONG and nothing else.'
 

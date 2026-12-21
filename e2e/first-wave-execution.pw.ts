@@ -61,6 +61,8 @@ import { request as httpRequest } from 'node:http'
 import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import { cleanupInstalled, createSessionRoot, installTgz, launchInstalledBin, launchInstalledBinExecution, mkdtempSafe, type ExecutionHostHandle, type InstalledApp } from './fixtures/installedApp'
+import { installReclaimBarrier } from './fixtures/reclaimBarrier'
+installReclaimBarrier('first-wave-execution')
 
 let installed: InstalledApp
 

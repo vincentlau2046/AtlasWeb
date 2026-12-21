@@ -51,6 +51,7 @@
   - 唯一红 = **wdlv1 L5（reap rider）= T06 终账既列 W2-rider 既有账**（时序敏感探针「engine still mid-turn at host-kill time」——防自然终假阳断言，非本波触及面）。
   - T06 另一常驻红 first-wave:257（243 rider）**本波转绿**（243 意图预选 + 豁免集四条 @079f3e7）。
   - **零新增红**；wtrust1 七腿首入 canon 全绿。
+- **rig 顺序鲁棒化（review 复验裁定 + F4 执行令 2026-12-21）**：review 全量 116/6 Non-Reproduced（wtrust1 邻接序徽标断言呈异实例 registry 态）= rig 顺序敏感非产品回归。根因 = childRegistry 出口扫杀为**进程出口**（单 worker 全文件后），腿级 close 未清尽子跨文件存活。修 = 文件界回收屏障（fixtures/reclaimBarrier.ts + childRegistry.reapAllRegisteredChildren RED→GREEN 判据在案；17 个 spawn 族 pw 文件 afterAll 全接线，残留 throw fail-visible）。屏障后复账 = 123@17 = 122/1 零屏障异常零兜底扫杀；顺序敏感账不进 0.1.38 gate 基准（F4）。gate runbook 注记：DEG-a 依赖 `ATLASCODE_156_TGZ` env，漏设即条件 skip 静默缩账（review 首跑诚实记档）——跑账必带三 env（ATLASWEB_TGZ + ATLASCODE_TGZ + ATLASCODE_156_TGZ）。
 
 ## 6. 集成缝记档（呈 F4，非本卡阻塞）
 

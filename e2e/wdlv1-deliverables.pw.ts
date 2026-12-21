@@ -24,6 +24,8 @@ import {
   cleanupInstalled, installTgz, launchInstalledBinExecution, makeMessage,
   type ExecutionHostHandle, type InstalledApp,
 } from './fixtures/installedApp'
+import { installReclaimBarrier } from './fixtures/reclaimBarrier'
+installReclaimBarrier('wdlv1-deliverables')
 
 /** 1×1 红点 PNG（70B；workspaceFile.test.ts 同源 fixture）。 */
 const PNG_1X1 = Buffer.from(

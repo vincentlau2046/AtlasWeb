@@ -21,6 +21,8 @@ import {
   cleanupInstalled, installTgz, launchInstalledBinExecution,
   type ExecutionHostHandle, type InstalledApp,
 } from './fixtures/installedApp'
+import { installReclaimBarrier } from './fixtures/reclaimBarrier'
+installReclaimBarrier('wweb1-control')
 
 let installed: InstalledApp
 

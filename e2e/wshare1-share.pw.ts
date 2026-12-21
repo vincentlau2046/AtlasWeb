@@ -36,6 +36,8 @@ import {
   cleanupInstalled, createSessionRoot, installTgz, launchInstalledBin, makeMessage,
   mkdtempSafe, type InstalledApp, type InstalledBinHandle,
 } from './fixtures/installedApp'
+import { installReclaimBarrier } from './fixtures/reclaimBarrier'
+installReclaimBarrier('wshare1-share')
 
 // 真剪贴板腿③：Chromium 权限授予（file-wide，其余腿无感）。
 test.use({ permissions: ['clipboard-read', 'clipboard-write'] })

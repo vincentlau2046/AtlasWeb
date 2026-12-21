@@ -24,6 +24,8 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import { cleanupInstalled, installTgz, launchInstalledBinExecution, type ExecutionHostHandle, type InstalledApp } from './fixtures/installedApp'
+import { installReclaimBarrier } from './fixtures/reclaimBarrier'
+installReclaimBarrier('first-wave-deliverables')
 
 let installed: InstalledApp
 

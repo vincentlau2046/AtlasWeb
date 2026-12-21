@@ -24,6 +24,8 @@ import {
   launchInstalledBinExecution, mkdtempSafe, type ExecutionHostHandle,
   type InstalledApp, type InstalledBinHandle,
 } from './fixtures/installedApp'
+import { installReclaimBarrier } from './fixtures/reclaimBarrier'
+installReclaimBarrier('wui1-visual')
 
 let installed: InstalledApp
 let sessionsRoot: string
