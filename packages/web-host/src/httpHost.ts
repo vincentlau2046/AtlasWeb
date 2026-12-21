@@ -33,18 +33,13 @@ import { serveWorkspaceFile } from './workspaceFile'
 
 export const SESSION_COOKIE = 'atlas_session'
 
-/** W1 actor 服务端派生（安全复审核 1）：认证 cookie 值 SHA-256 指纹前 24 位——
- *  客户端自报身份不作绑定依据。 */
-function cookieActor(req: IncomingMessage, cookieName: string): string {
-  const header = req.headers.cookie ?? ''
-  for (const pair of header.split(';')) {
-    const eq = pair.indexOf('=')
-    if (eq === -1) continue
-    if (pair.slice(0, eq).trim() === cookieName) {
-      return createHash('sha256').update(pair.slice(eq + 1).trim()).digest('hex').slice(0, 24)
-    }
-  }
-  return 'anonymous'
+/** W1 actor 服务端派生 v2（安全复审核 2）：从**实际通过认证的凭据**派生
+ *  （readCredential 同源——cookie 或 Bearer 一视同仁，同一凭据面同 actor）；
+ *  无凭据 = undefined（信任动作拒绝，零 anonymous 共享 actor）。 */
+function credentialActor(req: IncomingMessage, cookieName: string): string | undefined {
+  const credential = readCredential(req, cookieName)
+  if (credential === undefined || credential.length === 0) return undefined
+  return createHash('sha256').update(credential).digest('hex').slice(0, 24)
 }
 
 export interface HttpHostOptions {
@@ -538,9 +533,11 @@ export function createHttpHost(options: HttpHostOptions): Server {
             sendJson(res, 403, { error: 'local browser required' })
             return
           }
-          // W1 actor = 服务端派生（认证 cookie 指纹——安全复审核 1：客户端自报
-          // 身份不作绑定依据；body 内 actor 字段一律忽略）。
-          try { sendJson(res, 200, await projectAction(project, await readJsonBody(req), options.trust, cookieActor(req, cookieName))) }
+          // W1 actor = 服务端派生（实际过认证凭据指纹——安全复审核 2 v2：cookie
+          // 或 Bearer 同源派生，无凭据 403 零 anonymous；body actor 一律忽略）。
+          const trustActor = credentialActor(req, cookieName)
+          if (trustActor === undefined) { sendJson(res, 403, { error: 'local browser required' }); return }
+          try { sendJson(res, 200, await projectAction(project, await readJsonBody(req), options.trust, trustActor)) }
           catch { sendJson(res, 400, { error: 'operation unavailable' }) }
           return
         }
