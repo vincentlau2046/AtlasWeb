@@ -111,7 +111,7 @@ function makeLayout(): { root: string; wsReal: string; scopeDir: string; fakeEng
 }
 
 describe('W-MAINT-1 T3: forkFrom workspace 域化（v1.4 五腿满矩阵）', () => {
-  test('L1 in-domain 正腿 ⇒ 200（真会话在本 ws 叶内；parity-pass 包含面）', async () => {
+  test('L1 in-domain 正腿 ⇒ 200（真会话在本 ws 叶内；parity-pass 包含面；修形 A 0.1.158 = kernel 预派 uuid 形）', async () => {
     const layout = makeLayout()
     let rig: Rig | undefined
     try {
@@ -121,7 +121,7 @@ describe('W-MAINT-1 T3: forkFrom workspace 域化（v1.4 五腿满矩阵）', ()
       rig = await bootHost({ wsDir: layout.wsReal, scopeDir: layout.scopeDir, fakeEngine: layout.fakeEngine })
       const out = await forkSession(rig, 'sess-indomain-1')
       expect(out.status).toBe(200)
-      expect(out.body.sessionId).toBe('made-in-domain')
+      expect(out.body.sessionId, 'kernel 预派 uuid（startSession 全链——审批卡接通）').toMatch(/^[0-9a-f-]{36}$/)
       void leaf
     } finally {
       rig?.cleanup()

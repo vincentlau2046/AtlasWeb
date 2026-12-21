@@ -846,8 +846,15 @@ export function createExecutionUpstream(options: ExecutionUpstreamOptions): Exec
       try {
         const result = await handleSubmit({ v: 0, ts: Date.now(), id: randomUUID(), type: 'turn.submit', bind: { workspaceId, sessionId }, payload: { text, submitId: randomUUID() } }, mode)
         if (!('type' in result)) throw new Error(result.message)
+        // 成功路径 forkTurns 零删（kernel 受理即返——runner 于 checkCli await
+        // 窗后读条目；dispatcher finally 拥有清理）。startSession 侧删 = 竞态
+        // （L1 实证：fork 三元组消失 → 派生丢继承）。
         return { sessionId }
-      } finally { newSessions.delete(sessionId); if (forkFromSessionId !== undefined) forkTurns.delete(sessionId) }
+      } catch (error) {
+        // 失败路径（turn 未跑/派发拒）：条目自清（dispatcher finally 不达）。
+        if (forkFromSessionId !== undefined) forkTurns.delete(sessionId)
+        throw error
+      } finally { newSessions.delete(sessionId) }
     },
     observedPermission: (ws, session, turn) => {
       const receipt = observedPermissions.get(JSON.stringify([ws, session]))

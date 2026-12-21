@@ -478,13 +478,17 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
           transferOn(body.sessionId)
           return { status: 202, body: { ...body, permission: permissionEcho } }
         }
-        // d1-fix 修形 A 复归（2026-12-21 L1 实证）：0.1.157 `--session-id` ∧
-        // `--resume --fork-session` = 强制 id 但**弃父转录继承**（engine
-        // restore.ts sessionIdOverride 仅非 fork 分支生效）——派生丢上下文
-        // 重于审批卡缺失，复归专用 runner（engine 派 id + 继承完整）。fork
-        // 首轮审批面 = Shape 11 桥接案候 F4 裁定（kernel turn 绑 engine 派
-        // id + live-fork 桥 waiter——requestApproval 全链 kernel 权威）。
-        // startSession forkFrom 形参 + forkTurns 机制保留（桥接案载体）。
+        if (forkFromSessionId !== undefined && options.upstream.startSession) {
+          // d1-fix 修形 A（0.1.158 在役复用——F4 裁定 ④）：engine restore.ts
+          // 解耦 id 指派/转录播种后，fork + forced id = 预派 id 生效**且**父
+          // 转录继承完整（engine 侧行号锚 + R-T01–T07 判据在案）。fork 首轮
+          // 走 kernel runTurn 全链（审批/增量/decide 自然接通）；W2 store 面
+          // 零动（transferOn 授权转移照旧，源授权零继承红线不变）。
+          const body = await options.upstream.startSession(workspaceId, effectiveText, model as string | undefined, appliedMode, forkFromSessionId as string)
+          save(body.sessionId)
+          transferOn(body.sessionId)
+          return { status: 200, body: { ...body, permission: permissionEcho } }
+        }
         const { sessionId } = await options.upstream.createSession(
           { workspaceId, text: effectiveText, ...(appliedMode !== 'default' ? { permissionMode: appliedMode } : {}), ...(forkFromSessionId === undefined ? {} : { forkFromSessionId }), ...(typeof model === 'string' ? { model } : {}) },
         )
