@@ -46,9 +46,49 @@ describe('W2-T2 七行状态机 routes×store 判据', () => {
   test('R2+接缝：未确认（store 零授权态）的 bypass 提交 → 400，客户端布尔不授权', async () => {
     const env = makeEnv()
     try {
-      const r = await env.routes.dispatch(submitBypass(0) as never)
+      const r = await env.routes.dispatch(submitBypass(0) as never, true)
       expect(r.status).toBe(400)
       expect((r.body as { code?: string }).code).toBe('permissionModeUnavailable')
+    } finally { env.cleanup() }
+  })
+
+  test('fail-closed 接线面：store 未接线的组合根 bypass 提交 = 一律拒（安全复审①）', async () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'w2routes-')))
+    try {
+      const auth0 = createWorkspaceAuthorizer()
+      auth0.grantWorkspace('ws1', join(dir, 'ws1'))
+      mkdirSync(join(dir, 'ws1'), { recursive: true })
+      const upstream = createExecutionUpstream({ actorId: () => 'actor-a', workspaceDir: (id) => auth0.workspaceDir(id), runTurn: async () => 'completed' })
+      const routes = createExecutionRoutes({ upstream, workspaceAuth: auth0 })
+      const r = await routes.dispatch(submitBypass(0) as never, true)
+      expect(r.status).toBe(400)
+      expect((r.body as { code?: string }).code).toBe('permissionModeUnavailable')
+      expect((r.body as { message?: string }).message).toContain('未接线')
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
+
+  test('版本校验矩阵（复审②）：缺/非数/旧/新 → 400|409，匹配 → 200', async () => {
+    const env = makeEnv()
+    try {
+      const confirm = await env.routes.confirmPermissionMode('actor-a', 'ws1', 'sess1', 'bypassPermissions', true)
+      const revision = (confirm.body as { revision: number }).revision
+      const push = (authorizationRevision: unknown) => env.routes.dispatch({
+        v: 0, type: 'turn.submit',
+        bind: { workspaceId: 'ws1', sessionId: 'sess1', turnId: '' },
+        payload: { submitId: 's1', text: 'hi', permissionMode: 'bypassPermissions', bypassConfirmed: true, authorizationRevision },
+      } as never, true)
+      // 缺失 → 400
+      const absent = await env.routes.dispatch({ v: 0, type: 'turn.submit', bind: { workspaceId: 'ws1', sessionId: 'sess1', turnId: '' }, payload: { submitId: 's', text: 'hi', permissionMode: 'bypassPermissions', bypassConfirmed: true } } as never, true)
+      expect(absent.status).toBe(400)
+      expect((absent.body as { message?: string }).message).toContain('authorizationRevision')
+      // 非数 → 400
+      expect((await push('7') as { status: number }).status).toBe(400)
+      expect((await push(-1) as { status: number }).status).toBe(400)
+      // 旧/新 → 409
+      expect((await push(revision - 1) as { status: number }).status).toBe(409)
+      expect((await push(revision + 5) as { status: number }).status).toBe(409)
+      // 匹配 → 200
+      expect((await push(revision) as { status: number }).status).toBe(200)
     } finally { env.cleanup() }
   })
 

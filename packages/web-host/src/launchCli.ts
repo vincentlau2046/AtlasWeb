@@ -1,5 +1,6 @@
 import { createProviderSettings } from './execution/providerSettings'
 import { createMcpPanel } from './execution/mcpPanel'
+import { PermissionStateStore } from './execution/permissionState'
 /**
  * Host 启动入口（E2E seam，裁定 ③）。
  *
@@ -260,6 +261,11 @@ export async function main(argv: string[]): Promise<void> {
     })
     execution = {
       upstream,
+      // W2-T2 宿主 revision 授权态（fail-closed 接线——安全复审 2026-12-21：
+      // 未接线 bypass = fail-open 禁形）。cfgDir 同 trust CLI 派生面
+      //（ATLAS_CONFIG_DIR ?? ~/.atlas——personal 实例 = paths.cfgDir env）。
+      permissionState: new PermissionStateStore(process.env.ATLAS_CONFIG_DIR ?? join(process.env.HOME ?? '', '.atlas')),
+      actorId: () => args.actorId!,
       mcpPanel: createMcpPanel(args.cliPath),
       providerSettings: createProviderSettings(args.cliPath, personal && process.env.HOME ? join(process.env.HOME, '.atlas') : undefined),
       workspaceAuth,

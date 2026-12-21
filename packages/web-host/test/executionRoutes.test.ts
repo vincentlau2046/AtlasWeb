@@ -5,6 +5,10 @@ import { createWorkspaceAuthorizer } from '../src/execution/workspaceAuth'
 import { createHttpHost } from '../src/httpHost'
 import { createLaunchAuth } from '../src/auth'
 import { createSessionHost, type SessionHost } from '../src/sessionHost'
+import { PermissionStateStore } from '../src/execution/permissionState'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { join, tmpdir } from 'node:path'
+import { tmpdir as osTmpdir } from 'node:os'
 
 // Route fixtures have no project on disk. Resolve a model deterministically
 // instead of consulting the developer's CLI and personal credentials.
@@ -412,7 +416,28 @@ test('权限选项由宿主验证，非本机、未确认和不支持的模式�
   expect((await push('auto', true, true)).status).toBe(400)
   expect((await push('bypassPermissions', true, false)).status).toBe(400)
   expect((await push('bypassPermissions', false, true)).status).toBe(400)
-  expect((await push('bypassPermissions', true, true)).status).toBe(200)
+  // W2-T2 fail-closed（安全复审 2026-12-21）：store 未接线 = bypass 一律拒
+  //（客户端单一布尔值不能授予持续 Bypass——旧 T06-B 过渡形退役）。
+  expect((await push('bypassPermissions', true, true)).status).toBe(400)
+  expect(((await push('bypassPermissions', true, true)).body as { message?: string }).message).toContain('未接线')
+  // W2 契约形：store 接线 + 宿主确认 + 授权版本随提交 → 200。
+  const cfgDir = mkdtempSync(join(osTmpdir(), 'w2-routes-'))
+  const store = new PermissionStateStore(cfgDir)
+  const upstream2 = createExecutionUpstream({ actorId: () => 'conn-1', workspaceDir: id => workspaceAuth.workspaceDir(id), runTurn: async () => 'completed' })
+  upstream2.bypassAvailable = async () => true
+  upstream2.queryModels = async () => ({ state: 'ready', choices: [], effectiveDefault: { status: 'resolved', ref: 'fixture/model', source: 'user' } })
+  upstream2.permissionCapabilities = async () => ({ auto: true, bypass: true, model: 'm1' })
+  const handleSubmit2 = upstream2.handleSubmit!
+  upstream2.handleSubmit = (command, mode) => { modes.push(mode); return handleSubmit2(command, mode) }
+  const w2Routes = createExecutionRoutes({ workspaceAuth, upstream: upstream2, permissionState: store, actorId: () => 'conn-1' })
+  const confirm = await w2Routes.confirmPermissionMode('conn-1', 'ws1', 'sess1', 'bypassPermissions', true)
+  expect(confirm.status).toBe(200)
+  const revision = (confirm.body as { revision: number }).revision
+  const w2Push = (authorizationRevision: number) =>
+    w2Routes.dispatch({ ...submit, payload: { ...submit.payload, permissionMode: 'bypassPermissions', bypassConfirmed: true, authorizationRevision } } as never, true)
+  expect((await w2Push(revision)).status).toBe(200)
   expect(modes).toEqual(['bypassPermissions'])
+  rmSync(cfgDir, { recursive: true, force: true })
   routes.dispose()
+  w2Routes.dispose()
 })

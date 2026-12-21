@@ -274,15 +274,30 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
         const denied = await modelRejection(command.bind.workspaceId)
         if (denied) return rejectModel(denied)
         const payload = command.payload as { text?: unknown; attachments?: unknown; references?: unknown; submitId?: unknown; permissionMode?: unknown; bypassConfirmed?: unknown; authorizationRevision?: unknown } | undefined
+        // W2-T2 宿主授权态唯一依据（接缝显文；安全复审 fail-closed 裁定
+        // 2026-12-21）：bypass 提交必经宿主 store 确认态（actor 绑）+
+        // authorizationRevision 版本校验（缺/非安全整数 = 400；不符 = 409）
+        // ——客户端单一布尔值不能授予持续 Bypass，未接线 = fail-closed 拒
+        //（门前置：无 store 不进 capability 探测）。
+        if (payload?.permissionMode === 'bypassPermissions') {
+          if (!options.permissionState) {
+            return rejectPermission('Bypass 宿主授权态未接线（fail-closed）。')
+          }
+          const gateActor = options.actorId?.() ?? options.upstream.actorId()
+          if (!options.permissionState.bypassAuthorizedFor(gateActor, command.bind.workspaceId, command.bind.sessionId)) {
+            return rejectPermission('Bypass 未在宿主确认或授权已退出（未确认 · 按审批呈现）。')
+          }
+          const rev = payload.authorizationRevision
+          if (typeof rev !== 'number' || !Number.isSafeInteger(rev) || rev < 0) {
+            return rejectPermission('Bypass 提交缺有效授权版本（authorizationRevision）。')
+          }
+          const gateEntry = options.permissionState.get(gateActor, command.bind.workspaceId, command.bind.sessionId)
+          if (gateEntry.revision !== rev) {
+            return { status: 409, body: { code: 'stalePermissionRevision', message: `authorizationRevision ${rev} ≠ 宿主现值 ${gateEntry.revision}`, retryable: false } }
+          }
+        }
         const permission = await permissionSelection(command.bind.workspaceId, payload?.permissionMode, payload?.bypassConfirmed, local)
         if (permission.error) return rejectPermission(permission.error)
-        // W2-T2 宿主授权态唯一依据（接缝显文）：store 已接线时 bypass 提交
-        // 必经确认态（actor 绑 + 授权 revision 校验）——客户端布尔不授权。
-        if (permission.mode === 'bypassPermissions' && options.permissionState) {
-          const actor = options.actorId?.() ?? options.upstream.actorId()
-          const authorized = options.permissionState.bypassAuthorizedFor(actor, command.bind.workspaceId, command.bind.sessionId)
-          if (!authorized) return rejectPermission('Bypass 未在宿主确认或授权已退出（未确认 · 按审批呈现）。')
-        }
         permissionMode = permission.mode
         if (payload !== null && typeof payload === 'object' && (payload.attachments !== undefined || payload.references !== undefined)) {
           const wsDir = options.workspaceAuth.workspaceDir(command.bind.workspaceId)
