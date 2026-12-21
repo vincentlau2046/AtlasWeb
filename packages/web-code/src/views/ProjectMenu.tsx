@@ -3,22 +3,125 @@ import { useEffect, useRef, useState } from 'react'
 type Project = { path: string; name: string; available: boolean }
 type Projects = { current: Project; recent: Project[]; picker: boolean; platform: string;
   manager: boolean; terminal: boolean; vscode: boolean }
+type TrustRead = {
+  trustAvailable: true; workspaceId: string; revision: number; direct: boolean
+  inherited: boolean; inheritedFrom?: string; effective: boolean; allowedActions: string[]
+} | { trustAvailable: false; version?: string; reason: string }
+
+/** W1 三选对话框（04 工单 v1.3 §2）：「仅打开」「信任并打开」「取消」——默认
+ *  不授予（仅打开为默认焦点）；取消零跳转零记最近零写信任 + 焦点归位；信任
+ *  写与打开成功**分列反馈**；选择过期 = 显文回选择步（禁静默失败）；旧引擎
+ *  降级 = 仅打开 + 缺失能力与实际版本显文（零伪造写入）。路径与 inherited_from
+ *  仅本机 UI 呈现（脱敏红线：禁入日志/分享/导出/诊断）。 */
+export function TrustDialog({info, actor, onClose}: {
+  info: { ref: string; candidate: string }
+  actor: string
+  onClose: () => void
+}) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  // 同一对话框确认重试共用一个 operationId（幂等重放零二次信任写——review 条件 2）。
+  const operationId = useRef((globalThis.crypto?.randomUUID ?? Math.random).toString())
+  const revokeOperationId = useRef((globalThis.crypto?.randomUUID ?? Math.random).toString())
+  const [trust, setTrust] = useState<TrustRead>()
+  const [busy, setBusy] = useState('')
+  const [notice, setNotice] = useState('')
+  const [trustNotice, setTrustNotice] = useState('')
+  const [expired, setExpired] = useState(false)
+  useEffect(() => { dialog.current?.showModal(); return () => dialog.current?.close() }, [])
+  useEffect(() => {
+    void (async () => {
+      try {
+        const res = await fetch('/api/projects', {method: 'POST', headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({action: 'trustView', ref: info.ref, actor})})
+        const value = await res.json() as { selectionExpired?: boolean; trust?: TrustRead }
+        if (value.selectionExpired) { setExpired(true); return }
+        setTrust(value.trust)
+      } catch { setNotice('无法读取信任状态，可仅打开。') }
+    })()
+  }, [info.ref, actor])
+  async function confirm(decision: 'openOnly' | 'trustAndOpen') {
+    setBusy(decision); setNotice(''); setTrustNotice('')
+    try {
+      const res = await fetch('/api/projects', {method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({action: 'confirm', ref: info.ref, actor, decision, operationId: operationId.current})})
+      const value = await res.json() as { selectionExpired?: boolean; trust?: { ok?: boolean; error?: string; version?: string; revision?: number }; open?: { url?: string; error?: string } }
+      if (value.selectionExpired) { setExpired(true); setBusy(''); return }
+      if (value.trust?.ok) setTrustNotice('信任已写入。')
+      else if (value.trust?.error === 'revision_conflict') setTrustNotice('信任状态已被其他操作更新，请重试或改选仅打开。')
+      else if (value.trust?.error === 'trust_unavailable') setTrustNotice(`当前 AtlasCode（${value.trust.version ?? '未知版本'}）不支持目录信任管理。`)
+      else if (value.trust?.error !== undefined) setTrustNotice('信任写入失败，可改选仅打开。')
+      if (value.open?.url !== undefined) { window.location.assign(value.open.url); return }
+      if (value.open?.error === 'dir_changed') setNotice('目录已变化，请重新选择。')
+      else if (value.open?.error === 'not_opened') setNotice('未打开工作区。')
+    } catch { setNotice('操作失败，请重试。') }
+    finally { setBusy('') }
+  }
+  async function revoke() {
+    setBusy('revoke'); setTrustNotice('')
+    try {
+      const res = await fetch('/api/projects', {method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({action: 'revoke', ref: info.ref, actor, operationId: revokeOperationId.current})})
+      const value = await res.json() as { selectionExpired?: boolean; trust?: TrustRead }
+      if (value.selectionExpired) { setExpired(true); return }
+      setTrust(value.trust)
+      setTrustNotice(value.trust?.direct ? '撤销未生效，请重试。' : '已撤销此目录的直接授权。')
+    } catch { setTrustNotice('撤销失败，请重试。') }
+    finally { setBusy('') }
+  }
+  return <dialog className="project-menu trust-dialog" data-trust-dialog aria-label="打开目录确认" ref={dialog}
+    onClose={onClose} onClick={e => { if (e.target === e.currentTarget) { dialog.current?.close(); onClose() } }}>
+    <div>
+      <header><strong>打开目录</strong><button aria-label="关闭" onClick={() => { dialog.current?.close(); onClose() }}>×</button></header>
+      {expired ? <p role="alert" data-trust-expired>选择已过期，请重选。</p> : <div>
+        <fieldset disabled={!!busy}>
+          <strong data-trust-path>{info.candidate}</strong>
+          {trust?.trustAvailable === true && <small data-trust-source>
+            {trust.direct && trust.inherited ? '直接授权 + 父级继承并存'
+              : trust.direct ? '已直接授权' : trust.inherited ? `继承自 ${trust.inheritedFrom ?? '父目录'} 的信任` : '未信任（打开不授予信任）'}
+          </small>}
+          <small>信任允许 AtlasCode 在此目录及子目录按其策略执行；默认不授予，可随时在此撤销（仅影响本目录直接授权）。</small>
+          {trust?.trustAvailable === false && <p role="alert" data-trust-unavailable>
+            当前 AtlasCode（{trust.version ?? '未知版本'}）不支持目录信任管理，可仅打开。</p>}
+          <div className="project-actions">
+            <button data-trust-open-only autoFocus onClick={() => void confirm('openOnly')}>仅打开</button>
+            {trust?.trustAvailable === true && <button data-trust-grant onClick={() => void confirm('trustAndOpen')}>信任并打开</button>}
+            <button data-trust-cancel onClick={() => { dialog.current?.close(); onClose() }}>取消</button>
+          </div>
+          {trust?.trustAvailable === true && trust.direct && <button data-trust-revoke onClick={() => void revoke()}>撤销此目录信任</button>}
+        </fieldset>
+        <div role="status" data-trust-feedback>
+          {busy === 'trustAndOpen' ? '正在写入信任并打开…' : busy === 'openOnly' ? '正在打开工作区…' : busy === 'revoke' ? '正在撤销…' : notice}
+          {trustNotice && <span data-trust-notice>{trustNotice}</span>}
+        </div>
+      </div>}
+    </div>
+  </dialog>
+}
 
 export function ProjectMenu({onNew, fallback}: { onNew?: () => void; fallback: React.ReactNode }) {
   const [data, setData] = useState<Projects>()
   const [busy, setBusy] = useState('')
   const [notice, setNotice] = useState('')
   const [editing, setEditing] = useState(false)
+  // W1 两步拆分：候选选择引用（宿主暂存——短期单次绑定来源与页面身份）。
+  const actor = useRef((globalThis.crypto?.randomUUID ?? Math.random).toString())
+  const [selection, setSelection] = useState<{ ref: string; candidate: string }>()
   const dialog = useRef<HTMLDialogElement>(null)
   async function action(action: string, path?: string, alias?: string) {
     setBusy(action)
     setNotice('')
     try {
       const result = await fetch('/api/projects', {method: 'POST', headers: {'Content-Type':'application/json'},
-        body: JSON.stringify({action, path, alias})})
+        body: JSON.stringify({action, path, alias, actor: actor.current})})
       if (!result.ok) throw new Error()
       const value = await result.json()
       if (value.url) { window.location.assign(value.url); return }
+      if (value.selectionRef !== undefined) {
+        // W1 两步：候选已暂存 → 三选对话框（宿主零切换）。
+        setSelection({ ref: value.selectionRef, candidate: value.candidate })
+        dialog.current?.close()
+        return
+      }
       if (!value.current) throw new Error()
       setData(value)
       setEditing(false)
@@ -61,8 +164,9 @@ export function ProjectMenu({onNew, fallback}: { onNew?: () => void; fallback: R
             <button aria-label={'从最近打开移除 ' + row.name} title="移除记录，保留文件" onClick={() => void action('remove', row.path)}>×</button>
           </div>)}
         </fieldset>
-        <div role="status">{busy === 'pick' ? '请在系统窗口中选择文件夹…' : busy === 'switch' ? '正在切换工作区…' : notice}</div>
+        <div role="status">{busy === 'pick' ? '请在系统窗口中选择文件夹…' : notice}</div>
       </div>
     </dialog>
+    {selection && <TrustDialog info={selection} actor={actor.current} onClose={() => setSelection(undefined)} />}
   </>
 }
