@@ -44,8 +44,10 @@ export class ProjectRegistry {
   }
   list(current: string) {
     const rows = this.read()
-    const item = ({path, alias}: Entry) => ({ path, name: alias || basename(path) || path, available: available(path) })
+    // 当前行保留（F4 UX 裁 2026-12-21）：已打开项目复用同一信任管理入口——
+    // recent 含当前行 + isCurrent 标注（UI 标「当前」徽标；re-open 语义不变）。
+    const item = ({path, alias}: Entry) => ({ path, name: alias || basename(path) || path, available: available(path), isCurrent: path === current })
     return { current: item(rows.find(row => row.path === current) ?? {path: current}),
-      recent: rows.filter(row => row.path !== current).map(item) }
+      recent: rows.map(item) }
   }
 }

@@ -10,7 +10,7 @@ function randomId(): string {
   return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('')
 }
 
-type Project = { path: string; name: string; available: boolean }
+type Project = { path: string; name: string; available: boolean; isCurrent?: boolean }
 type Projects = { current: Project; recent: Project[]; picker: boolean; platform: string;
   manager: boolean; terminal: boolean; vscode: boolean }
 type TrustRead = {
@@ -176,7 +176,8 @@ export function ProjectMenu({onNew, fallback}: { onNew?: () => void; fallback: R
           {recent.length > 0 && <small>最近打开</small>}
           {recent.map(row => <div key={row.path} className="project-row">
             <button disabled={!row.available} onClick={() => void action('switch', row.path)}>
-              {row.name}{!row.available && ' · 目录不可用'}<small>{row.path}</small></button>
+              {/* 当前行保留（F4 UX 裁 2026-12-21）：已打开项目复用同一信任管理入口。 */}
+              {row.isCurrent && <span className="project-current-badge">当前 </span>}{row.name}{!row.available && ' · 目录不可用'}<small>{row.path}</small></button>
             <button aria-label={'从最近打开移除 ' + row.name} title="移除记录，保留文件" onClick={() => void action('remove', row.path)}>×</button>
           </div>)}
         </fieldset>

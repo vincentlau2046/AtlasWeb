@@ -22,9 +22,9 @@
  * 判别力：信任面 UI/宿主全链对 0.1.37 锚件（无 trust 对话框）RED；对本波
  * 候选件 GREEN；trust 文件断言对任何伪造写（缺真实 CLI 落盘）RED。
  */
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
-import { basename, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { test, expect, type Page } from '@playwright/test'
 import {
   cleanupInstalled,
@@ -98,6 +98,9 @@ async function openTrustDialog(page: Page, env: TrustEnv): Promise<string> {
   await trigger.click()
   const menu = page.locator('dialog.project-menu[open]')
   await expect(menu).toBeVisible()
+  // 当前行保留徽标（F4 UX 裁 2026-12-21）：当前工作区行标「当前」+ 信任管理
+  // 入口可达（最近列表 = re-open/撤销同面）。
+  await expect(menu.locator('.project-row').filter({ hasText: 'decoy' }).locator('.project-current-badge')).toHaveText('当前 ', { timeout: 15_000 })
   await menu.locator('.project-row button').filter({ hasText: basename(env.canonical) }).first().click()
   await expect(page.locator('[data-trust-dialog]')).toBeVisible()
   return bootOrigin
@@ -134,7 +137,8 @@ test('T01-a 切换→取消：零跳转零记最近零写信任', async ({ page 
   test.setTimeout(120_000)
   const env = await personalTrustEnv()
   try {
-    await openTrustDialog(page, env)
+    const bootOrigin = await openTrustDialog(page, env)
+    void bootOrigin
     await expect(page.locator('[data-trust-grant]')).toBeVisible({ timeout: 15_000 })
     await page.locator('[data-trust-cancel]').click()
     await expect(page.locator('[data-trust-dialog]')).toBeHidden()
@@ -214,6 +218,35 @@ test('T02-b 撤销：仅直接授权移除（父级继承 effective 保持）+ r
   }
 })
 
+test('T02-c 写失败（storage_error）：trust_error 显文 + 仅打开可用 + 零伪造', async ({ page }) => {
+  test.setTimeout(180_000)
+  // F4 裁定（2026-12-21）T02-c 替代腿：配置根只读 → 真实 CLI 写失败
+  // storage_error rc0 → 宿主 trust_error 显文 + 仅打开可用 + 零伪造。
+  // conflict 升浮 e2e 不设腿（竞态窗不可确定 = 禁 flaky；语义 = 宿主 bun
+  // 确定性测试 + A 卡 A-T09 CLI 侧双层覆盖）。
+  const env = await personalTrustEnv()
+  try {
+    const bootOrigin = await openTrustDialog(page, env)
+    await expect(page.locator('[data-trust-grant]')).toBeVisible({ timeout: 15_000 })
+    chmodSync(dirname(env.trustFile), 0o555)
+    try {
+      await page.locator('[data-trust-grant]').click()
+      await expect(page.locator('[data-trust-notice]')).toHaveText('信任写入失败，可改选仅打开。', { timeout: 30_000 })
+      expect(existsSync(env.trustFile), '写失败零伪造（.atlas.json 不存在）').toBe(false)
+      await expect(page.locator('[data-trust-dialog]')).toBeVisible()
+    } finally {
+      chmodSync(dirname(env.trustFile), 0o755)
+    }
+    // 仅打开可用：写失败 ref 不消费（run() consumed:false），同一引用改选打开。
+    await page.locator('[data-trust-open-only]').click()
+    await expectOpened(page, bootOrigin)
+    await sendPong(page)
+  } finally {
+    env.handle.close()
+    rmSync(env.home, { recursive: true, force: true })
+  }
+})
+
 test('T03-a 父级继承：inherited_from 显文 + 打开零新增写入', async ({ page }) => {
   test.setTimeout(180_000)
   const env = await personalTrustEnv({ parentTrusted: true })
@@ -275,16 +308,14 @@ test('DEG-a 旧引擎（0.1.156）：降级显文 + 仅打开可用 + 零伪造�
 /**
  * 腿账与裁定（本波 real-form 重录）：
  *
- * - 预注册修正案 7 腿（T01-a/b、T02-a/b/c、T03-a、DEG-a）中 **6 腿落码本文件**；
- *   **T02-c（revision_conflict 升浮）e2e 不可驱**：其预注册前提 = 「shim 预置高
- *   revision」——样本 shim 退役后，真实 0.1.157 CLI 的宿主流在 confirm 内**新鲜
- *   status 回读**（trustSelection.ts，expected-revision 恒取当刻真实 revision），
- *   外部预推进 revision 不构成冲突；status→grant ms 窗外部竞写 = flaky（禁）。
- *   冲突一轮重读 + 双冲突升浮语义 = 宿主 bun 判据确定性覆盖（w1TrustSelection
- *   .test.ts：conflict one-reread / double-conflict escalated + openOnly fallback）。
- *   呈 F4 裁决备选：真实可驱替代腿 = 配置根只读（chmod 555）→ 真实 CLI
- *  `{"v":1,"error":"storage_error"}` rc0（live 探针在案）→ 宿主 trust_error 显文
- *  「信任写入失败，可改选仅打开。」+ 仅打开可用 + 零伪造——裁决前不入 canon。
+ * - 预注册修正案 7 腿终形（F4 裁定 2026-12-21 收口）：T01-a/b、T02-a/b、
+ *   T02-c（替代腿）、T03-a、DEG-a = **7 腿 canon 123@17**。原 T02-c（conflict
+ *   升浮）不设 e2e 腿——竞态窗不可确定 = 禁 flaky（F4 裁）；冲突/升浮语义 =
+ *   宿主 bun 确定性测试 + A 卡 A-T09 CLI 侧双层覆盖。替代腿 = 配置根只读
+ *  （chmod 555）→ 真实 CLI `{"v":1,"error":"storage_error"}` rc0 → 宿主
+ *   trust_error 显文「信任写入失败，可改选仅打开。」+ 仅打开可用 + 零伪造。
+ *   当前行保留（F4 UX 裁）：registry.list 含当前行 isCurrent + UI「当前」徽标
+ *  （openTrustDialog 域内断言）。
  * - trust 配置根 live 实证（run2）：`<ATLAS_CONFIG_DIR>/.atlas.json`，键 = 项目
  *   绝对路径字符串，grant receipt = {v:1,workspace_id,revision,result:'granted',
  *   operation_id}，继承 = inherited:true + inherited_from（父绝对路径）；personal

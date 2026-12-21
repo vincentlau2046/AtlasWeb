@@ -1,18 +1,19 @@
 # W1 信任面 real-form 重录判定单（wtrust1 @0.1.38 波内）
 
-- 成文：2026-12-21；回票对象：Atlasweb-F4（复核 + T02-c 裁决）+ Atlasweb-review（复验）
+- 成文：2026-12-21（F4 裁定收口后终版）；回票对象：Atlasweb-F4（复核 + T02-c 裁决）+ Atlasweb-review（复验）
 - 工单：docs/2026-12-20-w0138-web-w1-w5-ticket.md v1.3；预注册：docs/2026-12-21-w1-trust-preregistration.md（含实施修正案）
 - 波链：f647983（A 契约 real-form 对齐）→ 1c0a7f8（W5 先行：carrier pin 0.1.157）→ ac95783（actor v2）→ 188f947（trust 面三修）→ 7fbaf54（wtrust1 六腿）
 - 候选件：`@atlaswork/atlasweb` 0.1.37 树构建（cand-w1，bbf289dd… 重建后 sha 另记）；引擎钉 `@atlaswork/atlascode` **0.1.157**（sha 0c92643cc6b7022c…，live smoke 在案）；DEG 锚件 0.1.156（4301853B @.cache）
 
-## 1. wtrust1 腿族（real-form 重录）：6/6 GREEN（43.5s，@7fbaf54 树）
+## 1. wtrust1 腿族（real-form 重录终形）：**7/7 GREEN（56.2s）**
 
 | 腿 | 断言面 | 结果 |
 |---|---|---|
-| T01-a 切换→取消 | 零跳转零记最近零写信任（boot cfg .atlas.json 不存在 + registry 原样） | ✓ |
+| T01-a 切换→取消 | 零跳转零记最近零写信任 + 当前行「当前」徽标（F4 UX 裁） | ✓ |
 | T01-b 仅打开 | 跨端口切换实例 → 新建会话 mock PONG + 双 cfg 零信任写入 | ✓ |
 | T02-a 信任并打开 | 真实 CLI 落盘 granted（键=绝对路径 + revision≥1）+ 切换实例会话可用 | ✓ |
 | T02-b 撤销 | direct+inherited 并存显文 → 撤销 → 置 false 非删键（A-T14）+ 父键零串 + rev≥4 + 最近不变 + 继承面回显 | ✓ |
+| T02-c 写失败（storage_error，F4 裁定替代腿） | 配置只读 → 真实 storage_error rc0 → trust_error 显文 + 零伪造 + ref 不消费改选仅打开 → 切换实例 PONG | ✓ |
 | T03-a 父级继承 | inherited_from 显文（父绝对路径）+ 仅打开零新增写入（rev 恒 3） | ✓ |
 | DEG-a 旧引擎 0.1.156 | envPath 前插 → 降级显文（**实际版本 0.1.156**）+ 信任并打开缺席 + 仅打开 + PONG + 双 cfg 零伪造 | ✓ |
 
@@ -25,28 +26,31 @@
 2. **createTrustCli.status 降级版本显文**：status 不可用面挂版本探针（probe 缺席/失败 = 「未知版本」容忍形）——预注册 DEG「版本显文」面兑现。
 3. **personalMode 信任态随拷**：copyPersonalConfig 增拷 `~/.atlas/.atlas.json`（0600；缺席零告警——信任态零基线正常）。不随拷则预置/既有信任态对工作区实例不可见（trust CLI 实读 ATLAS_CONFIG_DIR 面）。
 
-## 3. T02-c（revision_conflict 升浮）e2e 不可驱——呈 F4 裁决
+## 3. T02-c——F4 裁定收口（2026-12-21 回执）
 
-- 预注册前提 = 「**shim 预置高 revision** → confirm → conflict escalated」。样本 shim 退役后前提消失：真实 0.1.157 宿主流在 confirm 内**新鲜 status 回读**（expected-revision 恒取当刻真实 revision），外部预推进不构成冲突；status→grant ms 窗外部竞写 = flaky（纪律禁）。
-- 冲突一轮重读 + 双冲突升浮语义 = 宿主 bun 判据确定性覆盖（w1TrustSelection：one-reread / double-conflict escalated + openOnly fallback）。
-- **呈裁备选**：真实可驱替代腿 = 配置根只读（chmod 555）→ 真实 CLI `{"v":1,"error":"storage_error"}` rc0（live 探针在案）→ 宿主 trust_error 显文「信任写入失败，可改选仅打开。」+ 仅打开可用 + 零伪造。裁决前不入 canon（canon = 122@17 见 §5）。
+- **裁定**：conflict e2e 真驱动竞态窗不可确定 = **不设该 e2e 腿**（禁 flaky）；conflict/升浮语义 = 宿主 bun 确定性测试 + A 卡 A-T09 CLI 侧已实证，双层覆盖足够。
+- **替代腿立**：T02-c 写失败（storage_error）——配置根只读（chmod 555）→ 真实 CLI `{"v":1,"error":"storage_error"}` rc0 → 宿主 trust_error 显文「信任写入失败，可改选仅打开。」+ 零伪造（.atlas.json 不存在）+ ref 不消费改选仅打开 → 切换实例会话 PONG 可用。**wtrust1 7/7 绿（56.2s）**，canon 收 123@17。
 
-## 4. 门面账
+## 6.5 F4 集成缝两裁（2026-12-21 回执）
 
-- **bun gate**（六代理 + ATLASWEB_TGZ 双 env @7fbaf54 树）：**1041 tests / 1037 pass / 4 fail / 1 skip**（112 文件 3546 expect）。
-  - 格J×3：发布钉/物证 attest 跨查（attestation 0.1.146 面 vs 波内 pin 0.1.157 + 新候选件 sha）——**波内预发布态预期红**（版本伴行 + 发布序执行时收口；wmaint3 格J 判别力同例）。
+1. per-workdir 信任态分叉 + boot 后授权不可见 → **判据入 W2**：授权动作后必须重读信任/能力（手册流程 2 同则），实例内信任查询不作永久缓存（缓存须标过期 + 授权后失效）——W2 联调实证；不升阻塞。
+2. registry.list 剔除当前工作区行 → **UX 裁：当前行保留**（标「当前」+ 信任管理/撤销入口可达——手册「已打开项目复用同一管理入口」）；re-open 语义不变。**本波同码面收尾已落**（projectRegistry.list 含当前行 + isCurrent 标注 @bun RED→GREEN；ProjectMenu 「当前」徽标 @wtrust1 T01-a 域内判据）——canon 兼容性由全量回归复账（§5）。
+
+## 4. 门面账（F4 裁定后终账）
+
+- **bun gate**（六代理 + ATLASWEB_TGZ 双 env）：**1042 tests / 1037 pass / 4 fail / 1 skip**（112 文件 3553 expect）。
+  - 格J×3：发布钉/物证 attest 跨查——**F4 判读确认 = 波内预发布预期红**（0.1.38 gate 统算重签时归位，既有裁定不变）。
   - forkFrom L5：常驻（W-MAINT-1 在档）。
-  - **零功能红**；较波前 +1 格J = pin 推进所致，呈 F4 确认预发布态判读。
-- **pw canon**：见 §5（全量回归终账）。
-- 单测：w1TrustSelection 21 腿 + npmEntryPersonal 32 腿全绿（新腿 5 枚，全部 RED 先行）。
+  - **零功能红**。
+- 单测：w1TrustSelection 21 腿 + npmEntryPersonal 32 腿 + projectRegistry 3 腿（含 isCurrent 新腿 RED→GREEN）全绿。
 
-## 5. canon 账
+## 5. canon 终账
 
-- 波前 116@16（T06 终账 @c260025）；wtrust1 修正案 7 腿 → 实落 **6 腿**（T02-c 待裁）→ **122@17**。
-- **全量回归终账（@7fbaf54 树，0.1.157 钉 + 156 锚件双 env，workers=1，7.1m）：122@17 = 121 passed / 1 failed**。
+- 波前 116@16（T06 终账 @c260025）→ wtrust1 **7 腿**（F4 裁定终形）→ **123@17**。
+- **全量回归终账（0.1.157 钉 + 156 锚件双 env，workers=1，7.4m）：123@17 = 122 passed / 1 failed**。
   - 唯一红 = **wdlv1 L5（reap rider）= T06 终账既列 W2-rider 既有账**（时序敏感探针「engine still mid-turn at host-kill time」——防自然终假阳断言，非本波触及面）。
   - T06 另一常驻红 first-wave:257（243 rider）**本波转绿**（243 意图预选 + 豁免集四条 @079f3e7）。
-  - **零新增红**；wtrust1 六腿首入 canon 全绿。
+  - **零新增红**；wtrust1 七腿首入 canon 全绿。
 
 ## 6. 集成缝记档（呈 F4，非本卡阻塞）
 
