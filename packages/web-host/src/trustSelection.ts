@@ -1,0 +1,230 @@
+// W1 目录选择与信任（04 工单 v1.3 W1 卡）——选择引用暂存 + A 契约 trust 命令消费。
+//
+// **sample-contract 形**（review 结构性条件；引擎 0.1.156 无 trust 命令面，A 卡
+// 0.1.157 落地后对照真引擎重录转 real-form，0.1.38 gate 面必须 real-form——F4
+// 会签裁定 2026-12-21）：stdin JSON 结构化输入 {workspace_id, expected_revision,
+// operation_id}；成功 {v, workspace_id, revision, direct, effective}；业务失败
+// stdout JSON {error:{code}}（revision_conflict 等）；exit 2/1 与坏 wire 一律
+// trust_unavailable/trust_error（零伪造写入）。
+//
+// 脱敏红线（工单 §6 / A⑥）：本模块零日志——调用方审计面仅记决策形 +
+// operationId + revision 数字，inherited_from 与绝对路径禁入日志/分享/导出/诊断。
+import { execFile } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+
+export interface TrustStatus {
+  trustAvailable: true
+  workspaceId: string
+  revision: number
+  direct: boolean
+  inherited: boolean
+  inheritedFrom?: string
+  effective: boolean
+  allowedActions: string[]
+}
+export interface TrustUnavailable { trustAvailable: false; version?: string; reason: string }
+export type TrustRead = TrustStatus | TrustUnavailable
+export type TrustWriteOk = { ok: true; workspaceId: string; revision: number; direct: boolean; effective: boolean }
+export type TrustWriteResult = TrustWriteOk | { ok: false; error: 'revision_conflict' | 'trust_unavailable' | 'trust_error' }
+
+export interface TrustCli {
+  version(): Promise<string | undefined>
+  status(cwd: string): Promise<TrustRead>
+  grant(cwd: string, input: { workspaceId: string; expectedRevision: number; operationId: string }): Promise<TrustWriteResult>
+  revoke(cwd: string, input: { workspaceId: string; expectedRevision: number; operationId: string }): Promise<TrustWriteResult>
+}
+
+/** A 契约 status 解析（sample-contract 形；坏形 → trustAvailable:false 零伪造）。 */
+export function parseTrustStatus(data: unknown): TrustRead {
+  if (typeof data !== 'object' || data === null) return { trustAvailable: false, reason: 'unavailable' }
+  const d = data as Record<string, unknown>
+  if (d.v !== 1 || typeof d.workspace_id !== 'string' || typeof d.revision !== 'number' ||
+      typeof d.direct !== 'boolean' || typeof d.inherited !== 'boolean' || typeof d.effective !== 'boolean' ||
+      !Array.isArray(d.allowed_actions)) return { trustAvailable: false, reason: 'unavailable' }
+  return {
+    trustAvailable: true, workspaceId: d.workspace_id, revision: d.revision, direct: d.direct, inherited: d.inherited,
+    ...(typeof d.inherited_from === 'string' ? { inheritedFrom: d.inherited_from } : {}),
+    effective: d.effective, allowedActions: d.allowed_actions.filter((a): a is string => typeof a === 'string'),
+  }
+}
+
+/** A 契约写结果解析：成功形 / revision_conflict / 其他业务 error / CLI 死。 */
+export function parseTrustWrite(data: unknown): TrustWriteResult {
+  if (typeof data !== 'object' || data === null) return { ok: false, error: 'trust_unavailable' }
+  const d = data as Record<string, unknown>
+  if (d.v === 1 && typeof d.workspace_id === 'string' && typeof d.revision === 'number' &&
+      typeof d.direct === 'boolean' && typeof d.effective === 'boolean') {
+    return { ok: true, workspaceId: d.workspace_id, revision: d.revision, direct: d.direct, effective: d.effective }
+  }
+  const code = (d.error as { code?: unknown } | undefined)?.code
+  if (code === 'revision_conflict') return { ok: false, error: 'revision_conflict' }
+  return { ok: false, error: 'trust_error' }
+}
+
+/** trust CLI 命令（cwd 宿主指定；写输入走 stdin JSON——sample-contract 形）。
+ *  stdout JSON 优先于退出码（业务 error JSON 形不论 exit 皆入解析）；坏 wire /
+ *  非零退零 JSON = undefined（trust_unavailable 语义，零伪造）。 */
+export function trustCliCommand(cli: string, cwd: string, args: string[], input?: unknown): Promise<unknown> {
+  return new Promise(resolve => {
+    const child = execFile(cli, ['permissions', 'trust', ...args, '--json', '--version-contract', '1'],
+      { cwd, env: { ...process.env }, timeout: 5000, killSignal: 'SIGKILL', maxBuffer: 256 * 1024 },
+      (error, stdout) => {
+        void error
+        let parsed: unknown = undefined
+        if (typeof stdout === 'string' && stdout.length > 0) {
+          try { parsed = JSON.parse(stdout) } catch { /* 坏 wire = undefined。 */ }
+        }
+        resolve(parsed)
+      })
+    child.stdin?.end(input === undefined ? '' : JSON.stringify(input))
+  })
+}
+
+/** 真 CLI 适配（cliPath 宿主面；测试注入假 TrustCli）。 */
+export function createTrustCli(cli: string, versionProbe?: () => Promise<string | undefined>): TrustCli {
+  return {
+    async version() { return versionProbe?.() },
+    async status(cwd) { return parseTrustStatus(await trustCliCommand(cli, cwd, ['status'])) },
+    async grant(cwd, input) { return parseTrustWrite(await trustCliCommand(cli, cwd, ['grant'], input)) },
+    async revoke(cwd, input) { return parseTrustWrite(await trustCliCommand(cli, cwd, ['revoke'], input)) },
+  }
+}
+
+interface StashEntry {
+  dir: string
+  source: string
+  actor: string
+  createdAt: number
+  consumedBy?: string
+  memo?: { operationId: string; response: unknown }
+  inFlight?: Promise<{ ok: boolean; value?: { response: unknown; consumed: boolean } }>
+}
+
+/** 选择引用暂存（W1 §1）：短期（TTL 自暂存起算）、单次（成功消费；失败不消费）、
+ *  绑定签发者与来源；同 operationId 重试 = memo 重放（重复确认/重试零二次执行，
+ *  review 条件 2）；并发同 ref = 单次执行共享（双击零并发双跑）。 */
+export class TrustSelections {
+  private entries = new Map<string, StashEntry>()
+
+  constructor(private opts: { ttlMs?: number; now?: () => number } = {}) {}
+
+  private expired(entry: StashEntry): boolean {
+    return entry.createdAt + (this.opts.ttlMs ?? 5 * 60_000) < (this.opts.now ?? Date.now)()
+  }
+
+  stash(dir: string, source: string, actor: string): { ref: string; candidate: string } {
+    const ref = randomUUID()
+    this.entries.set(ref, { dir, source, actor, createdAt: (this.opts.now ?? Date.now)() })
+    return { ref, candidate: dir }
+  }
+
+  /** 非消费读（对话框 status 展示可重复读；过期/异者 = selection_expired 显文）。 */
+  view(ref: string, actor: string): { dir: string } | { error: 'selection_expired' } {
+    const entry = this.entries.get(ref)
+    if (!entry || entry.actor !== actor || this.expired(entry)) return { error: 'selection_expired' }
+    return { dir: entry.dir }
+  }
+
+  /** 引用受控执行：validate（不消费）→ 并发共享 → exec 成功才消费 + memo；
+   *  exec 抛错 = 不消费（ref 保持可再用——「写失败允许改选仅打开」路径）。 */
+  async run<T>(ref: string, actor: string, operationId: string,
+    exec: (dir: string) => Promise<{ response: T; consumed: boolean }>): Promise<
+      { consumed: true; response: T; replayed?: true } | { consumed: false; response: T } | { error: 'selection_expired' } | { error: 'exec_failed' }
+    > {
+    const entry = this.entries.get(ref)
+    if (!entry || entry.actor !== actor || this.expired(entry)) return { error: 'selection_expired' }
+    if (entry.memo && entry.memo.operationId === operationId) {
+      return { consumed: true, response: entry.memo.response as T, replayed: true }
+    }
+    if (entry.consumedBy !== undefined && entry.consumedBy !== operationId) return { error: 'selection_expired' }
+    if (entry.inFlight) {
+      const outcome = await entry.inFlight
+      if (!outcome.ok || outcome.value === undefined) return { error: 'exec_failed' }
+      return { consumed: outcome.value.consumed, response: outcome.value.response as T }
+    }
+    const inFlight = (async () => {
+      try {
+        const value = await exec(entry.dir)
+        if (value.consumed) {
+          entry.consumedBy = operationId
+          entry.memo = { operationId, response: value.response }
+        }
+        return { ok: true, value: { response: value.response as unknown, consumed: value.consumed } }
+      } catch {
+        return { ok: false, value: undefined }
+      }
+    })()
+    entry.inFlight = inFlight
+    const outcome = await inFlight
+    entry.inFlight = undefined
+    if (!outcome.ok || outcome.value === undefined) return { error: 'exec_failed' }
+    return { consumed: outcome.value.consumed, response: outcome.value.response as T }
+  }
+}
+
+export interface ConfirmDeps {
+  stash: TrustSelections
+  cli: TrustCli
+  switchProject: (dir: string) => Promise<{ url: string }>
+}
+
+export interface ConfirmInput {
+  ref: string
+  actor: string
+  decision: 'openOnly' | 'trustAndOpen'
+  operationId: string
+  /** 页面永不传路径（review 裁示 3b）——入参如有 path 一律忽略（断言面）。 */
+  path?: unknown
+}
+
+export type ConfirmResult = {
+  trust?: TrustWriteOk | { error: 'revision_conflict'; escalated: true } | { error: 'trust_unavailable'; version?: string } | { error: 'trust_error' }
+  open: { url: string } | { error: 'not_opened' }
+}
+
+/** 确认流（W1 §1/§3）：信任写与打开分列反馈；写失败不自动切换（ref 保持可改选
+ *  仅打开）；revision_conflict 恰一轮重读再写（同 operationId），再冲突 = 上浮
+ *  用户（escalated）；cwd 一律来自暂存引用（页面路径忽略）。 */
+export async function confirmTrustOpen(deps: ConfirmDeps, input: ConfirmInput): Promise<ConfirmResult> {
+  const outcome = await deps.stash.run(input.ref, input.actor, input.operationId, async dir => {
+    if (input.decision === 'openOnly') {
+      return { response: { trust: undefined, open: await deps.switchProject(dir) }, consumed: true }
+    }
+    const status = await deps.cli.status(dir)
+    if (!status.trustAvailable) {
+      return {
+        response: { trust: { error: 'trust_unavailable', ...(status.version !== undefined ? { version: status.version } : {}) }, open: { error: 'not_opened' } },
+        consumed: false,
+      }
+    }
+    const grant = await grantWithOneReread(deps.cli, dir, status, input.operationId)
+    if (!grant.ok) {
+      return {
+        response: {
+          trust: grant.error === 'revision_conflict' ? { error: 'revision_conflict', escalated: true } : { error: grant.error },
+          open: { error: 'not_opened' },
+        },
+        consumed: false,
+      }
+    }
+    const open = await deps.switchProject(dir)
+    return {
+      response: {
+        trust: { ok: true, workspaceId: grant.workspaceId, revision: grant.revision, direct: grant.direct, effective: grant.effective },
+        open,
+      },
+      consumed: true,
+    }
+  })
+  if ('error' in outcome) throw new Error(`trust selection ${outcome.error}`)
+  return outcome.response as ConfirmResult
+}
+
+/** grant + revision_conflict 恰一轮重读再写（同 operationId——CLI 幂等零二次变更）。 */
+async function grantWithOneReread(cli: TrustCli, dir: string, status: TrustStatus, operationId: string): Promise<TrustWriteResult> {
+  const first = await cli.grant(dir, { workspaceId: status.workspaceId, expectedRevision: status.revision, operationId })
+  if (first.ok || first.error !== 'revision_conflict') return first
+  const reread = await cli.status(dir)
+  if (!reread.trustAvailable) return { ok: false, error: 'trust_error' }
+  return cli.grant(dir, { workspaceId: reread.workspaceId, expectedRevision: reread.revision, operationId })
+}
