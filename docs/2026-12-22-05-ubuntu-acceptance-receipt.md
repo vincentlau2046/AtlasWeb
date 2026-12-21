@@ -43,6 +43,17 @@
 
 - 终候选 `@atlaswork/atlasweb` 0.1.38：sha256 `d6222050d49acacc07afbbde662c997832002c7f248b4a3202e5dc92a9dc05dd`，sha512Base64 `sha512-fPxHvF4Fh5FdcXToJwL3re9crQdW7xFUn+BO16BCZPFYeLrlxIqYT1k76zwvcTgVqV5XznOdVwksJvYjmxaBKA==`；路径 /tmp/w2-t7/cand038[c]/atlaswork-atlasweb-0.1.38.tgz；**未发布**（候 F4 统点：05 双端汇 + 格J 重签 → 发布点位）。
 
+## 勘补段：终候选序列与安全面活体补跑（2026-12-22，F4 勘补令）
+
+- **终候选序列**：12beb925（初建）→ fd85bb2c（copyPersonalConfig 跳拷 rider）→ d6222050（W1 显文 rider——**活体驱行被测件**）→ **3f2e80e7（Mac 差分修复批 @5444c5a 后 = 发布件）**。差分清单（d6222050→3f2e80e7）：产品一行 = wui1 copy 触标 CSS min-width/min-height 44px 地板；余 = test-side（wtrust1 fixture 别名对齐 / wweb1-control teardown 加固 / 契约引擎解析 + 版本地板预检 / wui1 触标裁判亚像素容差）——零安全面码移。
+- **pw 认证**：128@19 = 128/0 对 3f2e80e7 双平台（Ubuntu 9.0m/9.1m 两轮 + Mac 列终账 127+1skip/0）。
+- **安全面活体 bounded smoke（对 3f2e80e7 实装，Ubuntu/Chromium）**：
+  1. 信任对话框 real-form ✓——继承态显文 + **79fe8d8 实例作用域行在位** + 三选（SMOKE-01）；
+  2. Bash 审批批准链 ✓——卡显命令全文 + 仅允许本次 → 批准 → `smoke.txt` = "smoke-ok" 磁盘落盘；
+  3. Write deny-only ✓——「触发原因：普通审批 + 无法核对操作目标 → 批准禁用」恒定（0.1.156 落钉 c A 契约语义，SMOKE-02）；
+  4. 权限模式切换 + 刷新回显 ✓——审批→自动切换显文；刷新后 combobox/实际生效 = 审批一致（零失配；F-05-03 known-transient 未现形）。
+  - 引擎拒绝回执达模型面（"permission denied: approval denied" 显文）随 3 顺带实证。
+
 ## 阻塞项 / 风险 / 需要谁决定
 
 - 零阻塞项。风险：F-05-02（用户模型面 Auto 不可用=配置敏感性，文档/说明候选）；glm-5 上游死（用户运营面）。格J 重签 = F4 gate 程序（预注册照旧）。Mac 列 = atlas-mainline-f4（换装 d6222050 + pull a4b64a1 后 ff 复跑）。

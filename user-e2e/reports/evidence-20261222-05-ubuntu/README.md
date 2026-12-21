@@ -19,6 +19,7 @@
 - T05-01：Bypass 激活 + 退出入口
 - T09-01：派生会话首回合审批卡批准（d1 活体全链）
 - T12-01：375px 暗色
+- SMOKE-01/02：**终候选 3f2e80e7 bounded live smoke**（信任对话框 real-form 含 79fe8d8 实例作用域显文行 / Write deny-only 落钉 c 语义）——安全面活体对发布件补跑（F4 勘补令 2026-12-22）
 - engine-wire.log：0.1.158 真引擎 stdout（approval_request 实弹——Bash 可批形 + Write sensitive 形逐字段）
 - engine-argv.log：引擎 spawn argv 全录（首回合 --session-id 形 / 续回合 --resume 形 / 探针族）
 - host-personal-launch.log：personal 启动器 stdout
