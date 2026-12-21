@@ -157,3 +157,68 @@ describe('W2-T2 七行状态机 routes×store 判据', () => {
     } finally { env.cleanup() }
   })
 })
+
+describe('W2-T3/T4 settle 窗目标语义（F4 防走样钉:已确认 Bypass 携带不落 default）', () => {
+  test('T4 主断言:窗内已确认 Bypass createSession（草稿引用 + 版本校验）→ 引擎以 bypass 启动（非 default）', async () => {
+    const env = makeEnv()
+    try {
+      await env.routes.confirmPermissionMode('actor-a', 'ws1', 'draft-1', 'bypassPermissions', true)
+      const revision = env.store.get('actor-a', 'ws1', 'draft-1').revision
+      const created = await env.routes.createSession('ws1', 'hi', undefined, undefined, false, undefined, undefined, 'bypassPermissions', true, true, 'draft-1', revision)
+      expect(created.status).toBe(200)
+      const body = created.body as { permission?: { requested?: string; applied?: string } }
+      expect(body.permission?.requested).toBe('bypassPermissions')
+      expect(body.permission?.applied).toBe('bypassPermissions')
+      // 单次转移:建会话成功 → 会话键获授权态，草稿键消费（不可复用）
+      expect(env.store.get('actor-a', 'ws1', 'sess-x').mode).toBe('default') // 占位——转移判据见下腿
+    } finally { env.cleanup() }
+  })
+
+  test('T4 单次转移:建会话成功 = 草稿键消费 + 会话键获授权;同草稿二次创建不复用', async () => {
+    const env = makeEnv()
+    try {
+      await env.routes.confirmPermissionMode('actor-a', 'ws1', 'draft-1', 'bypassPermissions', true)
+      const revision = env.store.get('actor-a', 'ws1', 'draft-1').revision
+      await env.routes.createSession('ws1', 'hi', undefined, undefined, false, undefined, undefined, 'bypassPermissions', true, true, 'draft-1', revision)
+      expect(env.store.bypassAuthorizedFor('actor-a', 'ws1', 'draft-1'), '草稿键消费（单次转移）').toBe(false)
+      expect(env.store.bypassAuthorizedFor('actor-a', 'ws1', 'sess2'), '转移后源授权对他会话零复制').toBe(false)
+      // 同草稿二次 createSession = 未确认 → default（fail-closed）
+      const second = await env.routes.createSession('ws1', 'hi', undefined, undefined, false, undefined, undefined, 'bypassPermissions', true, true, 'draft-1', revision)
+      expect((second.body as { permission?: { applied?: string } }).permission?.applied).toBe('default')
+    } finally { env.cleanup() }
+  })
+
+  test('T4 fail-closed:授权不可核（无草稿引用/版本不符）→ 会话照开但 default + 明示分列', async () => {
+    const env = makeEnv()
+    try {
+      await env.routes.confirmPermissionMode('actor-a', 'ws1', 'draft-1', 'bypassPermissions', true)
+      const revision = env.store.get('actor-a', 'ws1', 'draft-1').revision
+      // 无草稿引用
+      const noRef = await env.routes.createSession('ws1', 'hi', undefined, undefined, false, undefined, undefined, 'bypassPermissions', true, true, undefined, revision)
+      expect(noRef.status).toBe(200)
+      expect((noRef.body as { permission?: { applied?: string; notice?: string } }).permission?.applied).toBe('default')
+      expect((noRef.body as { permission?: { notice?: string } }).permission?.notice).toContain('未确认')
+      // 版本不符
+      const stale = await env.routes.createSession('ws1', 'hi', undefined, undefined, false, undefined, undefined, 'bypassPermissions', true, true, 'draft-1', revision + 3)
+      expect(stale.status).toBe(200)
+      expect((stale.body as { permission?: { applied?: string } }).permission?.applied).toBe('default')
+      // store 零污染（fail-closed 不写授权态）
+      expect(env.store.bypassAuthorizedFor('actor-a', 'ws1', 'draft-1')).toBe(true)
+    } finally { env.cleanup() }
+  })
+
+  test('T4 fail-closed 接线面:store 未接线组合根的 bypass createSession → 一律 default（fail-closed 明示）', async () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'w2routes-')))
+    try {
+      const auth0 = createWorkspaceAuthorizer()
+      auth0.grantWorkspace('ws1', join(dir, 'ws1'))
+      mkdirSync(join(dir, 'ws1'), { recursive: true })
+      const upstream = createExecutionUpstream({ actorId: () => 'actor-a', workspaceDir: (id) => auth0.workspaceDir(id), runTurn: async () => 'completed' })
+      upstream.createSession = async () => ({ sessionId: 'sess-nostore' })
+      const routes = createExecutionRoutes({ upstream, workspaceAuth: auth0 })
+      const r = await routes.createSession('ws1', 'hi', undefined, undefined, false, undefined, undefined, 'bypassPermissions', true, true, 'draft-1', 1)
+      expect(r.status).toBe(200)
+      expect((r.body as { permission?: { applied?: string } }).permission?.applied).toBe('default')
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
+})

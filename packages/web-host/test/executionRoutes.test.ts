@@ -202,7 +202,7 @@ describe('格 5 v1.3: /execution/sessions 拆包 fail-closed', () => {
   test('forkFromSessionId 合法 string 仍 200 {sessionId}（拆包透传零回归）', async () => {
     const r = await postSessions({ workspaceId: 'ws1', text: 'hi', forkFromSessionId: 'parent-ok' })
     expect(r.status).toBe(200)
-    expect(r.json).toEqual({ sessionId: 'made-1' })
+    expect(r.json).toEqual({ sessionId: 'made-1', permission: { applied: 'default' } })
   })
 })
 
@@ -248,7 +248,7 @@ describe('格 5: routes.createSession（POST /execution/sessions）', () => {
     const { routes } = makeEnvG5(async (input) => `made-${input.text}`)
     const r = await routes.createSession('ws1', 'hi')
     expect(r.status).toBe(200)
-    expect(r.body).toEqual({ sessionId: 'made-hi' })
+    expect(r.body).toEqual({ sessionId: 'made-hi', permission: { applied: 'default' } })
   })
 
   test('upstream.createSession 抛（引擎失败）→ 502 engineSessionCreateFailed（消息透传）', async () => {
@@ -297,7 +297,7 @@ describe('格 5: httpHost × POST /execution/sessions 路由面', () => {
     })
     const ok = await post({ workspaceId: 'ws1', text: '首发' })
     expect(ok.status).toBe(200)
-    expect(await ok.json()).toEqual({ sessionId: 'made-首发' })
+    expect(await ok.json()).toEqual({ sessionId: 'made-首发', permission: { applied: 'default' } })
     const denied = await post({ workspaceId: 'nope', text: 'hi' })
     expect(denied.status).toBe(403)
     const bad = await post({ workspaceId: 'ws1', text: '' })

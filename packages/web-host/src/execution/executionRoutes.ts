@@ -84,7 +84,7 @@ export interface ExecutionRoutes {
    * 注入钉，§5-3）→ 违 400 {code:'invalidRequest'} 且 engine 零触达。
    * v1.2/v1.3 类型钉：签名 unknown（拆包裸值透传）——键在场非 string
    * 静默降 undefined = 200 假新会话缺口，预验在此 fail-closed。 */
-  createSession(workspaceId: string, text: string, forkFromSessionId?: unknown, attachments?: unknown, live?: boolean, references?: unknown, model?: unknown, permission?: unknown, bypassConfirmed?: unknown, local?: boolean): Promise<ExecutionDispatchResult>
+  createSession(workspaceId: string, text: string, forkFromSessionId?: unknown, attachments?: unknown, live?: boolean, references?: unknown, model?: unknown, permission?: unknown, bypassConfirmed?: unknown, local?: boolean, draftKey?: unknown, authorizationRevision?: unknown): Promise<ExecutionDispatchResult>
   /** B2 队列读投影（纯投影，零执法）。 */
   terminalSnapshot: (ws: string, session: string) => WebExecutionEvent | undefined
   pendingSnapshot: (ws: string, session: string) => WebExecutionEvent[]
@@ -342,15 +342,41 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
     // 格 5（④ 新建会话）：host 侧预校验同族（E1 授权对表 + 首发 turn 必携
     // 文本），拒且 upstream 零触达；引擎失败 → 502（上游面，非客户端错形
     // 4xx）——message 透传（诊断面），code=engineSessionCreateFailed。
-    createSession: async (workspaceId, text, forkFromSessionId, attachments, live, references, model, mode, bypassConfirmed, local = false) => {
+    createSession: async (workspaceId, text, forkFromSessionId, attachments, live, references, model, mode, bypassConfirmed, local = false, draftKey = undefined, authorizationRevision = undefined) => {
       if (typeof workspaceId !== 'string' || workspaceId.length === 0 || !options.workspaceAuth.isGranted(workspaceId)) {
         return {
           status: 403,
           body: { code: 'workspaceNotGranted', message: `workspace "${String(workspaceId)}" is not granted for execution`, retryable: false },
         }
       }
-      const permission = await permissionSelection(workspaceId, mode, bypassConfirmed, local, model)
-      if (permission.error) return rejectPermission(permission.error)
+      // W2-T4 settle 窗目标语义（F4 防走样钉）：无会话首轮 = 宿主草稿引用键
+      // 的授权态判定——**已确认 Bypass（bypassAuthorizedFor + 授权版本匹配）
+      // = 引擎以 bypass 启动（不落 default）**；仅授权不可核（无草稿引用/
+      // 版本不符/未接线）= fail-closed default + 明示分列（会话照开——
+      // capability 门归 confirm 时点，此处 store 驱动独占）。单次转移：建会
+      // 话成功 = 草稿键消费 + 会话键获授权（取消/派生/新草稿不复用——键结
+      // 构天然隔离）。
+      let appliedMode: PermissionMode = 'default'
+      let permissionNotice: string | undefined
+      if (mode === 'bypassPermissions') {
+        const actor = options.actorId?.() ?? (options.upstream as { actorId?: () => string }).actorId?.()
+        const key = typeof draftKey === 'string' && draftKey.length > 0 ? draftKey : undefined
+        const rev = authorizationRevision
+        const authorized = options.permissionState !== undefined && key !== undefined
+          && typeof actor === 'string' && actor.length > 0
+          && options.permissionState.bypassAuthorizedFor(actor, workspaceId, key)
+          && typeof rev === 'number' && Number.isSafeInteger(rev) && rev >= 0
+          && options.permissionState.get(actor, workspaceId, key).revision === rev
+        if (authorized) {
+          appliedMode = 'bypassPermissions'
+        } else {
+          permissionNotice = 'Bypass 授权不可核（未确认 · 按审批呈现）。'
+        }
+      } else {
+        const permission = await permissionSelection(workspaceId, mode, bypassConfirmed, local, model)
+        if (permission.error) return rejectPermission(permission.error)
+        appliedMode = permission.mode
+      }
       const denied = await modelRejection(workspaceId, model)
       if (denied) return rejectModel(denied)
       // W-UPLOAD-1 T2：首发回合同组（turn.submit/createSession 共组——否则
@@ -424,16 +450,30 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
         const root = options.workspaceAuth.workspaceDir(workspaceId)
         const files = root && options.deliveryStorage ? await captureAttachments(root, attachments) : []
         const save = (id: string) => { if (root) saveAttachments(options.deliveryStorage, root, id, 'initial', files) }
+        // W2-T4 单次转移：bypass 已核 → 建会话成功 = 会话键获授权（引擎该键
+        // 按 bypass 启动）+ 草稿键消费（setMode default——同草稿二次不复用）。
+        const transferOn = (sessionId: string): void => {
+          if (appliedMode !== 'bypassPermissions' || !options.permissionState) return
+          const actor = options.actorId?.() ?? (options.upstream as { actorId?: () => string }).actorId?.()
+          if (actor === undefined) return
+          options.permissionState.confirmBypass(actor, workspaceId, sessionId)
+          if (typeof draftKey === 'string' && draftKey.length > 0) {
+            options.permissionState.setMode(actor, workspaceId, draftKey, 'default')
+          }
+        }
+        const permissionEcho = { requested: mode, applied: appliedMode, ...(permissionNotice !== undefined ? { notice: permissionNotice } : {}) }
         if (live && forkFromSessionId === undefined && options.upstream.startSession) {
-          const body = await options.upstream.startSession(workspaceId, effectiveText, model as string | undefined, permission.mode)
+          const body = await options.upstream.startSession(workspaceId, effectiveText, model as string | undefined, appliedMode)
           save(body.sessionId)
-          return { status: 202, body }
+          transferOn(body.sessionId)
+          return { status: 202, body: { ...body, permission: permissionEcho } }
         }
         const { sessionId } = await options.upstream.createSession(
-          { workspaceId, text: effectiveText, ...(permission.mode !== 'default' ? { permissionMode: permission.mode } : {}), ...(forkFromSessionId === undefined ? {} : { forkFromSessionId }), ...(typeof model === 'string' ? { model } : {}) },
+          { workspaceId, text: effectiveText, ...(appliedMode !== 'default' ? { permissionMode: appliedMode } : {}), ...(forkFromSessionId === undefined ? {} : { forkFromSessionId }), ...(typeof model === 'string' ? { model } : {}) },
         )
         save(sessionId)
-        return { status: 200, body: { sessionId } }
+        transferOn(sessionId)
+        return { status: 200, body: { sessionId, permission: permissionEcho } }
       } catch (error) {
         return {
           status: 502,
