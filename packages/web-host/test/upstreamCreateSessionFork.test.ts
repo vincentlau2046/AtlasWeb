@@ -105,10 +105,12 @@ describe('W-DLV-1 T1: routes.createSession forkFromSessionId host 预验', () =>
     const { routes } = makeEnv()
     const ok = await routes.createSession('ws1', 'hi', 'parent-abc.123')
     expect(ok.status).toBe(200)
-    expect(ok.body).toEqual({ sessionId: 'made-fork-parent-abc.123' })
+    expect(ok.body).toEqual({ sessionId: 'made-fork-parent-abc.123', permission: { applied: 'default' } })
+
     const plain = await routes.createSession('ws1', 'hi')
     expect(plain.status).toBe(200)
-    expect(plain.body).toEqual({ sessionId: 'made-plain' })
+    expect(plain.body).toEqual({ sessionId: 'made-plain', permission: { applied: 'default' } })
+
   })
 
   test('预验 regex 面：空串/非字符串/超长/非法字符 → 400 零触达', async () => {
@@ -137,7 +139,8 @@ describe('W-DLV-1 T1: routes.createSession forkFromSessionId host 预验', () =>
     const { routes, touches } = makeEnv({ forkTargetInDomain: (_wsId, id) => id === 'present-1' })
     const ok = await routes.createSession('ws1', 'hi', 'present-1')
     expect(ok.status).toBe(200)
-    expect(ok.body).toEqual({ sessionId: 'made-fork-present-1' })
+    expect(ok.body).toEqual({ sessionId: 'made-fork-present-1', permission: { applied: 'default' } })
+
     expect(touches()).toBe(1)
   })
 
@@ -150,7 +153,8 @@ describe('W-DLV-1 T1: routes.createSession forkFromSessionId host 预验', () =>
     // 无 forkFrom 的创建不经 oracle（现状形零回归）。
     const plain = await routes.createSession('ws1', 'hi')
     expect(plain.status).toBe(200)
-    expect(plain.body).toEqual({ sessionId: 'made-plain' })
+    expect(plain.body).toEqual({ sessionId: 'made-plain', permission: { applied: 'default' } })
+
   })
 
   // v1.2/v1.3 类型钉（工单 @7139bce/@f37d283 折入）：键在场但非 string

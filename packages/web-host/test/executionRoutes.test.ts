@@ -6,7 +6,7 @@ import { createHttpHost } from '../src/httpHost'
 import { createLaunchAuth } from '../src/auth'
 import { createSessionHost, type SessionHost } from '../src/sessionHost'
 import { PermissionStateStore } from '../src/execution/permissionState'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { join, tmpdir } from 'node:path'
 import { tmpdir as osTmpdir } from 'node:os'
 
@@ -197,6 +197,50 @@ describe('格 5 v1.3: /execution/sessions 拆包 fail-closed', () => {
     expect(r.status).toBe(400)
     expect(r.json.code).toBe('invalidRequest')
     expect(r.touches()).toBe(0)
+  })
+
+  test('W2-T3 POST /execution/permission-mode：cookie 凭据 actor 确认 200 + store 落盘（端点接线）', async () => {
+    const dir = mkdtempSync(join(osTmpdir(), 'w2-endpoint-'))
+    try {
+      const store = new PermissionStateStore(dir)
+      // 经 makeHttpHost 接线端点（executionOpt 组装含 store——组合根同形）
+      const ws = createWorkspaceAuthorizer()
+      ws.grantWorkspace('ws1', '/tmp/ws1')
+      const upstream = fixtureUpstream({ actorId: () => 'conn-1', workspaceDir: (id) => ws.workspaceDir(id), runTurn: async () => 'completed' })
+      upstream.bypassAvailable = async () => true
+      upstream.permissionCapabilities = async () => ({ auto: true, bypass: true, model: 'm1' })
+      const auth = createLaunchAuth({ secret: 'test-secret-0123456789abcdef' })
+      const host = createHttpHost({ sessionHost: createSessionHost({ productId: 'atlascode', scopes: [{ scopeId: 'main', storageDir: '/tmp/does-not-matter' }] }), auth, execution: { upstream, workspaceAuth: ws, permissionState: store, actorId: () => 'actor-a' } })
+      hosts.push(host)
+      const port = await new Promise<number>((resolve) => {
+        host.listen(0, '127.0.0.1', () => {
+          const addr = host.address()
+          resolve(typeof addr === 'object' && addr !== null ? addr.port : 0)
+        })
+      })
+      const token = auth.issueLaunchToken()
+      const redeem = await fetch(`http://127.0.0.1:${port}/auth/redeem?token=${token}`, { headers: { host: `127.0.0.1:${port}` } })
+      const cookie = (redeem.headers.get('set-cookie') ?? '').split(';')[0]
+      const origin = `http://127.0.0.1:${port}`
+      const post = async (body: unknown, withCookie = true) => fetch(`${origin}/execution/permission-mode`, {
+        method: 'POST', headers: { host: `127.0.0.1:${port}`, ...(withCookie ? { cookie } : {}), 'content-type': 'application/json', origin },
+        body: JSON.stringify(body),
+      })
+      const ok = await post({ workspaceId: 'ws1', sessionKey: 'draft-1', mode: 'bypassPermissions', confirmed: true })
+      expect(ok.status).toBe(200)
+      const okBody = await ok.json() as { mode?: string; revision?: number; bypassAuthorized?: boolean }
+      expect(okBody.mode).toBe('bypassPermissions')
+      expect(okBody.revision).toBeGreaterThanOrEqual(1)
+      // store 落盘以 cookie 凭据指纹为 actor（端点派生 = credentialActor 同源）
+      const keys = Object.keys(JSON.parse(readFileSync(join(dir, 'permission-state.json'), 'utf8')))
+      expect(keys.length).toBe(1)
+      expect(keys[0].startsWith('["'), '键 = JSON 数组编码（actor 在首元）').toBe(true)
+      // 无 cookie → 401（auth fence 前置 fail-closed；有效凭据非本机 origin
+      // = 端点内 403 localConfirmationRequired 同向）。
+      const anon = await post({ workspaceId: 'ws1', sessionKey: 'draft-1', mode: 'bypassPermissions', confirmed: true }, false)
+      expect([401, 403]).toContain(anon.status)
+      rmSync(dir, { recursive: true, force: true })
+    } finally { /* hosts 清理由 afterAll */ }
   })
 
   test('forkFromSessionId 合法 string 仍 200 {sessionId}（拆包透传零回归）', async () => {

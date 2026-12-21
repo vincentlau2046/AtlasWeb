@@ -375,8 +375,8 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
       } else {
         const permission = await permissionSelection(workspaceId, mode, bypassConfirmed, local, model)
         if (permission.error) return rejectPermission(permission.error)
-        appliedMode = permission.mode
-      }
+      // W2-T5 rider（L5 清账）：域判前置——models resolve 失败（503）不遮蔽
+      // fork fail-closed（域判 400 恒胜；域内 + models 失败照常 503 = 单向）。
       // W-DLV-1 T1：forkFromSessionId host 预验（在场才验；缺省 undefined
       // 零语义）。v1.2/v1.3 类型钉：签名 unknown（httpHost 拆包裸值透传）
       // ——键在场非 string（number/object/bool/null）禁静默降 undefined
@@ -414,8 +414,8 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
       // 触达（零引擎 spawn、零降级会话污染）。oracle 缺省 = fail-closed
       // （禁静默放宽缺省形）。
       // （membership 检查并入上方 forkFrom 预验块。）
-      // W2-T5 rider（L5 清账）：域判前置——models resolve 失败（503）不遮蔽
-      // fork fail-closed（域判 400 恒胜；域内 + models 失败照常 503 = 单向）。
+        appliedMode = permission.mode
+      }
       const denied = await modelRejection(workspaceId, model)
       if (denied) return rejectModel(denied)
       // W-UPLOAD-1 T2：首发回合同组（turn.submit/createSession 共组——否则

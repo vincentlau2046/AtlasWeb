@@ -505,6 +505,49 @@ export function createHttpHost(options: HttpHostOptions): Server {
             sendJson(res, result.status, result.body)
             return
           }
+          if (sub === 'permission-mode') {
+            // W2-T3 宿主确认/设定端点（会签 2026-12-21）：actor = 实际过认证
+            // 凭据指纹（W1 credentialActor 同源，无凭据 403）；本机同源 fence
+            //（approval-save 同形）；confirm/set 双义（set = expectedRevision
+            // 乐观锁面——多标签冲突 409）。
+            res.setHeader('Cache-Control', 'no-store')
+            if (origin !== 'http://' + req.headers.host || !isLoopbackRequest({ host: req.headers.host, origin })) {
+              sendJson(res, 403, { error: 'localConfirmationRequired' })
+              return
+            }
+            const trustActor = credentialActor(req, cookieName)
+            if (trustActor === undefined) {
+              sendJson(res, 403, { error: 'local browser required' })
+              return
+            }
+            const pmBody = await readJsonBody(req)
+            if (typeof pmBody !== 'object' || pmBody === null) {
+              sendJson(res, 400, { code: 'invalidRequest', message: 'body must be an object', retryable: false })
+              return
+            }
+            const pmRec = pmBody as Record<string, unknown>
+            const wsId = pmRec.workspaceId
+            const sessionKey = pmRec.sessionKey
+            const mode = pmRec.mode
+            if (typeof wsId !== 'string' || typeof sessionKey !== 'string' || sessionKey.length === 0 ||
+                (mode !== 'default' && mode !== 'auto' && mode !== 'bypassPermissions')) {
+              sendJson(res, 400, { code: 'invalidRequest', message: 'workspaceId/sessionKey/mode required', retryable: false })
+              return
+            }
+            let result: { status: number; body: unknown }
+            if (pmRec.set === true) {
+              const expectedRevision = pmRec.expectedRevision
+              if (typeof expectedRevision !== 'number' || !Number.isSafeInteger(expectedRevision) || expectedRevision < 0) {
+                sendJson(res, 400, { code: 'invalidRequest', message: 'expectedRevision required for set', retryable: false })
+                return
+              }
+              result = await executionRoutes.setPermissionMode(trustActor, wsId, sessionKey, mode, expectedRevision)
+            } else {
+              result = await executionRoutes.confirmPermissionMode(trustActor, wsId, sessionKey, mode, pmRec.confirmed === true)
+            }
+            sendJson(res, result.status, result.body)
+            return
+          }
           const body = await readJsonBody(req)
           if (body === null) {
             sendJson(res, 413, { error: 'resource limit' })
