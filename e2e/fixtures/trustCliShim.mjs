@@ -1,4 +1,11 @@
 #!/usr/bin/env node
+// 【已退役 · 测试专用（F4 0.1.157 派单）】W1 样本 shim——wtrust1 腿族已重录到
+// **真实 0.1.157 trust 命令面**（生产零假数据），本文件不再进任何腿的启动链；
+// 保留 = 测试夹具历史 + 单测参照（packages/web-host/test 内 parser 反接受腿
+// 曾以其形为准）。真实面 live 实证：.atlas.json（projects[绝对路径].
+// hasTrustDialogAccepted + 顶层 trustRevision），receipt/冲突/继承形与下述
+// 样本形逐字同（wtrust1 重录时 live 探针在案）。
+//
 // W1 样本 shim（**real-form 对齐 @A 卡 fcb45dcf 判定单 §3 live 形 + handler 逐
 // 字**；只放测试——W5 正式包重录删）。双面：
 // 1. `permissions trust status|grant|revoke`（**精确前缀匹配**——review 预审裁

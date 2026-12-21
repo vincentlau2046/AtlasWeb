@@ -480,7 +480,7 @@ function descendantPids(pid: number, levels = 2): number[] {
  */
 export async function launchInstalledBinPersonal(
   app: InstalledApp,
-  opts: { home: string; readyTimeoutMs?: number },
+  opts: { home: string; readyTimeoutMs?: number; envPath?: string },
 ): Promise<PersonalBinHandle> {
   // mock 种子（T0-pw 裁定补personal 族，2026-12-21：canon 禁真实 ~/.atlas
   // 读取——原 leg 侧 seedAtlasHome 拷真 ~/.atlas 为该波漏网，真网关不可达
@@ -520,9 +520,13 @@ export async function launchInstalledBinPersonal(
     },
   }), 'utf8')
   writeFileSync(join(atlasDir, '.credentials.json'), '{}', { mode: 0o600 })
+  // envPath 可选（wtrust1 DEG-a 旧引擎降级腿专用）：前插隔离 bin 目录——
+  // personalMode argv 面严格（任一额外 flag 即非个人模式），--cli-path 不可
+  // 走 argv；改 PATH 前插 = 生产缺省 'atlas' 解析面同构（引擎/trust CLI/
+  // checkCli 三面同源切换），02 课「前插≠命中」在此由首段位保证。
   const nodeDir = dirname(process.execPath)
   const pathSegs = (process.env.PATH ?? '').split(':').filter(seg => seg.length > 0 && !seg.includes('bun'))
-  const execPath = [join(REPO_ROOT, 'node_modules', '.bin'), nodeDir, ...pathSegs].join(':')
+  const execPath = [opts.envPath, join(REPO_ROOT, 'node_modules', '.bin'), nodeDir, ...pathSegs].filter(Boolean).join(':')
   const child = spawn(binPath, ['--no-open'], {
     cwd: app.installDir,
     env: { ...process.env, HOME: opts.home, PATH: execPath },
