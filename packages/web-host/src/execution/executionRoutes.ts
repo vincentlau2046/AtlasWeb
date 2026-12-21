@@ -377,38 +377,6 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
         if (permission.error) return rejectPermission(permission.error)
         appliedMode = permission.mode
       }
-      const denied = await modelRejection(workspaceId, model)
-      if (denied) return rejectModel(denied)
-      // W-UPLOAD-1 T2：首发回合同组（turn.submit/createSession 共组——否则
-      // composer 首附件静默丢）。attachments 组 prompt 先于非空校验（空文本
-      // + 附件 = 附件块单独首发，图像首发回合可达；双空仍 invalidPayload）。
-      // 违例 → 400 invalidAttachment 零 upstream 触达。
-      let effectiveText = text
-      if (attachments !== undefined) {
-        const wsDir = options.workspaceAuth.workspaceDir(workspaceId)
-        const composed = composeAttachmentsPrompt({
-          workspaceDir: wsDir ?? '',
-          text: typeof text === 'string' ? text : '',
-          attachments,
-        })
-        if (!composed.ok) {
-          return { status: 400, body: { code: 'invalidAttachment', message: composed.error, retryable: false } }
-        }
-        effectiveText = composed.prompt
-      }
-      if (references !== undefined) {
-        try {
-          effectiveText += await referencePrompt(options.workspaceAuth.workspaceDir(workspaceId) ?? '', references)
-        } catch {
-          return { status: 400, body: { code: 'invalidReference', message: '引用的工作区文件不可访问', retryable: false } }
-        }
-      }
-      if (typeof effectiveText !== 'string' || effectiveText.trim().length === 0) {
-        return {
-          status: 400,
-          body: { code: 'invalidPayload', message: 'text must be a non-empty string (session creation carries the first turn)', retryable: false },
-        }
-      }
       // W-DLV-1 T1：forkFromSessionId host 预验（在场才验；缺省 undefined
       // 零语义）。v1.2/v1.3 类型钉：签名 unknown（httpHost 拆包裸值透传）
       // ——键在场非 string（number/object/bool/null）禁静默降 undefined
@@ -446,6 +414,40 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
       // 触达（零引擎 spawn、零降级会话污染）。oracle 缺省 = fail-closed
       // （禁静默放宽缺省形）。
       // （membership 检查并入上方 forkFrom 预验块。）
+      // W2-T5 rider（L5 清账）：域判前置——models resolve 失败（503）不遮蔽
+      // fork fail-closed（域判 400 恒胜；域内 + models 失败照常 503 = 单向）。
+      const denied = await modelRejection(workspaceId, model)
+      if (denied) return rejectModel(denied)
+      // W-UPLOAD-1 T2：首发回合同组（turn.submit/createSession 共组——否则
+      // composer 首附件静默丢）。attachments 组 prompt 先于非空校验（空文本
+      // + 附件 = 附件块单独首发，图像首发回合可达；双空仍 invalidPayload）。
+      // 违例 → 400 invalidAttachment 零 upstream 触达。
+      let effectiveText = text
+      if (attachments !== undefined) {
+        const wsDir = options.workspaceAuth.workspaceDir(workspaceId)
+        const composed = composeAttachmentsPrompt({
+          workspaceDir: wsDir ?? '',
+          text: typeof text === 'string' ? text : '',
+          attachments,
+        })
+        if (!composed.ok) {
+          return { status: 400, body: { code: 'invalidAttachment', message: composed.error, retryable: false } }
+        }
+        effectiveText = composed.prompt
+      }
+      if (references !== undefined) {
+        try {
+          effectiveText += await referencePrompt(options.workspaceAuth.workspaceDir(workspaceId) ?? '', references)
+        } catch {
+          return { status: 400, body: { code: 'invalidReference', message: '引用的工作区文件不可访问', retryable: false } }
+        }
+      }
+      if (typeof effectiveText !== 'string' || effectiveText.trim().length === 0) {
+        return {
+          status: 400,
+          body: { code: 'invalidPayload', message: 'text must be a non-empty string (session creation carries the first turn)', retryable: false },
+        }
+      }
       try {
         const root = options.workspaceAuth.workspaceDir(workspaceId)
         const files = root && options.deliveryStorage ? await captureAttachments(root, attachments) : []

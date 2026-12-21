@@ -222,3 +222,44 @@ describe('W2-T3/T4 settle 窗目标语义（F4 防走样钉:已确认 Bypass 携
     } finally { rmSync(dir, { recursive: true, force: true }) }
   })
 })
+
+describe('W2-T5 fork rider（L5 清账）:域判前置 + 503 单向不遮蔽', () => {
+  test('域判失败 + models resolve 失败并存 → 400 invalidRequest（fork fail-closed 恒胜，零 503 遮蔽）', async () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'w2routes-')))
+    try {
+      const auth0 = createWorkspaceAuthorizer()
+      auth0.grantWorkspace('ws1', join(dir, 'ws1'))
+      mkdirSync(join(dir, 'ws1'), { recursive: true })
+      const upstream = createExecutionUpstream({ actorId: () => 'actor-a', workspaceDir: (id) => auth0.workspaceDir(id), runTurn: async () => 'completed' })
+      upstream.createSession = async () => ({ sessionId: 'sess-x' })
+      upstream.queryModels = async () => ({ state: 'error' }) // models resolve 失败（503 源）
+      const routes = createExecutionRoutes({
+        upstream, workspaceAuth: auth0,
+        forkTargetInDomain: async () => false, // 域判失败（外域 id fail-closed）
+      })
+      const r = await routes.createSession('ws1', 'hi', 'foreign-session-id')
+      expect(r.status).toBe(400)
+      expect((r.body as { code?: string }).code).toBe('invalidRequest')
+      expect((r.body as { message?: string }).message).toContain('not found in workspace-domain')
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
+
+  test('域内 + models 失败 → 503 照常（单向语义保持）', async () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'w2routes-')))
+    try {
+      const auth0 = createWorkspaceAuthorizer()
+      auth0.grantWorkspace('ws1', join(dir, 'ws1'))
+      mkdirSync(join(dir, 'ws1'), { recursive: true })
+      const upstream = createExecutionUpstream({ actorId: () => 'actor-a', workspaceDir: (id) => auth0.workspaceDir(id), runTurn: async () => 'completed' })
+      upstream.createSession = async () => ({ sessionId: 'sess-x' })
+      upstream.queryModels = async () => ({ state: 'error' })
+      const routes = createExecutionRoutes({
+        upstream, workspaceAuth: auth0,
+        forkTargetInDomain: async () => true,
+      })
+      const r = await routes.createSession('ws1', 'hi', 'in-domain-id')
+      expect(r.status).toBe(503)
+      expect((r.body as { code?: string }).code).toBe('modelQueryFailed')
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
+})
