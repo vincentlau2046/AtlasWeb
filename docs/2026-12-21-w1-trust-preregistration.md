@@ -13,20 +13,20 @@
 
 **双脸注记（T06-F fixture 复用关系）**：wtrust1 env 的 UI trust 显示走 **shim**（cliPath 包装）；引擎 Auto 门走**真 `.atlas.json` 种子**（T06-F fixture）——两张脸不混用不合并。
 
-## 精确 --list 推导（预注册纪律）
+## 精确 --list 推导（预注册纪律；实施修正案 2026-12-21）
 
-新文件 `e2e/wtrust1.pw.ts` 9 腿：
-1. T01-a pick 取消零变化（零跳转零记最近零写信任）
-2. T01-b 仅打开（打开成功 + status 回读信任未写入 + Auto 原因与入口 + 审批对话正常）
-3. T02-a 信任并打开（grant 成功 + status direct=true + 真实配置根回读一致）
-4. T02-b 撤销（仅直接授权移除 + 父级继承 effective 保持 + 最近记录不变）
-5. T02-c 幂等（同 operationId 重试双发零二次写 + revision_conflict 单轮重读后成功）
-6. T03-a 父级继承展示（inherited_from 祖先链）+ 仅目标直接记录变更（他项目零串）
-7. T03-b 同名目录/符号链接别名 realpath 重核（引用变化拒绝）
-8. DEG-a 旧引擎降级（trustAvailable=false 显文 + 仅打开可用 + 实际版本呈）
-9. DEG-b 零伪造写入（降级路径 shim/引擎 grants 零变更）
+**实施修正案（e2e 可驱性勘定）**：原生 pick（OS 文件夹选择器）e2e 不可驱——T01 原生入口 = 工单三平台双端验收的**手动场景**（原生入口截图为证），不入 e2e；T03-b realpath 身份重核 = host 层 bun 已测（w1TrustSelection 身份腿），e2e 不重复。**腿族入口改 = 最近列表 switch 两步**（可驱，同一对话框本体）。
 
-243 族 = 既有腿改形（first-wave:257 转绿 + wweb1 L3 前置调整），零新增。**canon 116@16 → 125@17**（--list 实测核随实施）。
+新文件 `e2e/wtrust1.pw.ts` **7 腿**（personal launcher env + trustCliShim 包装 cliPath + registry 种子）：
+1. T01-a switch→取消零变化（零跳转零记最近零写信任——shim 状态账断言）
+2. T01-b switch→仅打开（launcher 重开 + shim status direct=false 信任未写入 + 审批对话 PONG 正常）
+3. T02-a 信任并打开（grant revision+1 + status direct=true 回读一致 + 打开成功分列反馈）
+4. T02-b 撤销（revoke + status direct=false 回读 + 最近记录不变）
+5. T02-c conflict 升浮（shim 预置高 revision → confirm → revision_conflict escalated 显文 + 改选仅打开可用；operationId 幂等 = host 层 bun 判据映射注记）
+6. T03-a 父级继承展示（TRUST_SHIM_INHERITED_FROM 种子 → inherited_from 祖先显文 + 直接+继承并存形）
+7. DEG-a 旧引擎降级（无 shim env——真 0.1.156 无 trust 命令 → trustAvailable=false 版本显文 + 仅打开可用 + 零伪造写入面）
+
+243 族 = 既有腿改形（first-wave:257 转绿 + wweb1 L3 豁免保持），零新增。**canon 116@16 → 123@17**（wtrust1 7 腿；--list 实测核随实施）。
 
 ## 勘察基线（实施前置事实，全数在案）
 
