@@ -783,9 +783,14 @@ test('mobile 375: drawer cycle via toggle/mask + touch targets ≥44px', async (
         settingsToggle: box('[data-settings-toggle]'),
       }
     })
+    // 亚像素容差（F4 修复批勘正 2026-12-22）：getBoundingClientRect 浮噪
+    // （43.99999237060547 形——44 钉盒于部分 DPR/度量组合下的 Blink 亚像
+    // 累积，Mac 首跑「copy <44」同因）不打穿触标判据；真违例（28/22 基线）
+    // 远低于容差带，a11y 意图不变。
+    const TOUCH_FLOOR = 44 - 0.01
     for (const [name, [w, h]] of Object.entries(sizes)) {
-      expect(w, `${name} width`).toBeGreaterThanOrEqual(44)
-      expect(h, `${name} height`).toBeGreaterThanOrEqual(44)
+      expect(w, `${name} width`).toBeGreaterThanOrEqual(TOUCH_FLOOR)
+      expect(h, `${name} height`).toBeGreaterThanOrEqual(TOUCH_FLOOR)
     }
   } finally {
     await host.close()
@@ -815,9 +820,11 @@ test('mobile 375: composer touch targets ≥44px + no horizontal overflow', asyn
         doc: document.documentElement.scrollWidth - document.documentElement.clientWidth,
       }
     })
-    // T5 前基线：submit ~34px = 预注册红处。
-    expect(face.ih, 'composer input height').toBeGreaterThanOrEqual(44)
-    expect(face.sh, 'composer submit height').toBeGreaterThanOrEqual(44)
+    // T5 前基线：submit ~34px = 预注册红处。（亚像素容差同 737 腿——
+    // getBoundingClientRect 浮噪 43.999… 形不打穿判据。）
+    const TOUCH_FLOOR = 44 - 0.01
+    expect(face.ih, 'composer input height').toBeGreaterThanOrEqual(TOUCH_FLOOR)
+    expect(face.sh, 'composer submit height').toBeGreaterThanOrEqual(TOUCH_FLOOR)
     expect(face.doc, 'document horizontal overflow').toBeLessThanOrEqual(0)
   } finally {
     await host.close()

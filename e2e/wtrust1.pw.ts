@@ -86,7 +86,14 @@ async function personalTrustEnv(opts: { envPath?: string; parentTrusted?: boolea
     if (opts.childDirectTrusted) projects[canonical] = { hasTrustDialogAccepted: true }
     writeFileSync(join(home, '.atlas', '.atlas.json'), JSON.stringify({ projects, trustRevision: 3 }))
   }
-  const handle = await launchInstalledBinPersonal(installed, { home, ...(opts.envPath !== undefined ? { envPath: opts.envPath } : {}) })
+  const handle = await launchInstalledBinPersonal(installed, {
+    home,
+    ...(opts.envPath !== undefined ? { envPath: opts.envPath } : {}),
+    // rig fail-closed（F4 2026-12-22）：契约腿（非 envPath 降级腿）引擎地板
+    // 0.1.157——ATLASCODE_TGZ co-extract 前插 + 预检（缺 tgz/陈旧 = setup 即
+    // 败显文，禁静默落仓内 .bin）；DEG-a 降级腿 envPath 有意旧引擎 = 豁免。
+    ...(opts.envPath !== undefined ? {} : { engineFloor: '0.1.157' as const }),
+  })
   const dataDir = join(home, '.atlasweb')
   return {
     home, candidate, canonical, decoy: decoyCanonical, handle,

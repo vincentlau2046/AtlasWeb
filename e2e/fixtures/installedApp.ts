@@ -23,6 +23,7 @@ import { createHash } from 'node:crypto'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, relative } from 'node:path'
+import { assertContractEngine, contractEngineDir } from './contractEngine.ts'
 import { sanitizePathLikeEngine } from './sanitizePath.ts'
 import { minimalProfileSettings } from './engineProfile.ts'
 import { reapChild, registerChild, sweepRegisteredChildren } from './childRegistry'
@@ -486,7 +487,7 @@ function descendantPids(pid: number, levels = 2): number[] {
  */
 export async function launchInstalledBinPersonal(
   app: InstalledApp,
-  opts: { home: string; readyTimeoutMs?: number; envPath?: string },
+  opts: { home: string; readyTimeoutMs?: number; envPath?: string; engineFloor?: string },
 ): Promise<PersonalBinHandle> {
   // mock 种子（T0-pw 裁定补personal 族，2026-12-21：canon 禁真实 ~/.atlas
   // 读取——原 leg 侧 seedAtlasHome 拷真 ~/.atlas 为该波漏网，真网关不可达
@@ -530,9 +531,26 @@ export async function launchInstalledBinPersonal(
   // personalMode argv 面严格（任一额外 flag 即非个人模式），--cli-path 不可
   // 走 argv；改 PATH 前插 = 生产缺省 'atlas' 解析面同构（引擎/trust CLI/
   // checkCli 三面同源切换），02 课「前插≠命中」在此由首段位保证。
+  // engineFloor（rig fail-closed 修形，F4 2026-12-22）：契约腿（0.1.157+
+  // 契约依赖）必设——引擎源 = ATLASCODE_TGZ co-extract 隔离 bin 前插 +
+  // 版本地板预检 fail-closed（命中 < 地板 = setup 即败显文）。**仓内 .bin
+  // 非契约引擎源**：REPO_ROOT/.bin 第二位 = Mac 0.1.156 残留静默命中面
+  // （02 PATH 陷阱变体第二笔）——契约腿 PATH 无条件剔除仓内 .bin；缺省腿
+  // （非契约）保留原形 + 此注释即警示。
   const nodeDir = dirname(process.execPath)
   const pathSegs = (process.env.PATH ?? '').split(':').filter(seg => seg.length > 0 && !seg.includes('bun'))
-  const execPath = [opts.envPath, join(REPO_ROOT, 'node_modules', '.bin'), nodeDir, ...pathSegs].filter(Boolean).join(':')
+  let execPath: string
+  if (opts.engineFloor !== undefined) {
+    const codeTgz = process.env.ATLASCODE_TGZ
+    if (typeof codeTgz !== 'string' || !codeTgz.startsWith('/')) {
+      throw new Error(`contract leg requires ATLASCODE_TGZ (absolute path) — got '${codeTgz ?? 'unset'}'（契约引擎源禁静默落仓内 .bin，rig fail-closed）`)
+    }
+    const engineBinDir = contractEngineDir(codeTgz)
+    assertContractEngine(engineBinDir, opts.engineFloor)
+    execPath = [opts.envPath, engineBinDir, nodeDir, ...pathSegs].filter(Boolean).join(':')
+  } else {
+    execPath = [opts.envPath, join(REPO_ROOT, 'node_modules', '.bin'), nodeDir, ...pathSegs].filter(Boolean).join(':')
+  }
   const child = spawn(binPath, ['--no-open'], {
     cwd: app.installDir,
     env: { ...process.env, HOME: opts.home, PATH: execPath },
