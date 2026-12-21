@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react'
 
-export type PermissionSelection = { permissionMode: 'auto' } | { permissionMode: 'bypassPermissions'; bypassConfirmed: true }
+export type PermissionSelection = { permissionMode: 'auto' }
+  // W2-T7：bypass 提交必携宿主授权版本（fail-closed 面）+ 草稿引用键
+  //（settle 窗携带——已确认 Bypass 随键 + 版本校验，建会话单次转移）。
+  | { permissionMode: 'bypassPermissions'; bypassConfirmed: true; authorizationRevision: number; draftKey?: string }
 export const permissionLabels: Record<string, string> = {
   default: '审批', bypassPermissions: 'Bypass', auto: '自动',
   acceptEdits: '自动接受编辑', dontAsk: '拒绝需审批操作', plan: '计划',

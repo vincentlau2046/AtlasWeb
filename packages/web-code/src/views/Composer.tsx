@@ -79,9 +79,11 @@ export interface ComposerProps {
   onPermissionSelect?: (mode: string) => void
   onBypassConfirm?: () => void
   onBypassExit?: () => void
+  authorizationRevision?: number
+  draftKey?: string
 }
 
-export function Composer({ draft, phase, queue, disconnected, autoAvailable, autoReason, bypassAvailable, permissionStatus, rulesAvailable, approvalScope, pendingApprovals, settledApprovals, commandError, prefill, onSubmit, onCancel, onRemove, onDecide, upload, permissionValue, bypassEnabled, permissionUnconfirmed, onPermissionSelect, onBypassConfirm, onBypassExit }: ComposerProps) {
+export function Composer({ draft, phase, queue, disconnected, autoAvailable, autoReason, bypassAvailable, permissionStatus, rulesAvailable, approvalScope, pendingApprovals, settledApprovals, commandError, prefill, onSubmit, onCancel, onRemove, onDecide, upload, permissionValue, bypassEnabled, permissionUnconfirmed, authorizationRevision, draftKey, onPermissionSelect, onBypassConfirm, onBypassExit }: ComposerProps) {
   const [ruleBusy, setRuleBusy] = useState<string>()
   const [ruleMessage, setRuleMessage] = useState('')
   const [ruleRevision, setRuleRevision] = useState(0)
@@ -129,7 +131,7 @@ export function Composer({ draft, phase, queue, disconnected, autoAvailable, aut
       {ruleMessage && <div role="status">{ruleMessage}</div>}
       {rulesAvailable && approvalScope && <PermissionRules workspaceId={approvalScope.workspaceId} revision={ruleRevision}/>}
       <ComposerInput autoAvailable={autoAvailable} autoReason={autoReason} bypassAvailable={bypassAvailable} permissionStatus={permissionStatus} disabled={disconnected} draft={draft} onSubmit={onSubmit} prefill={prefill} upload={upload}
-        permissionValue={permissionValue} bypassEnabled={bypassEnabled} permissionUnconfirmed={permissionUnconfirmed} onPermissionSelect={onPermissionSelect} onBypassConfirm={onBypassConfirm} onBypassExit={onBypassExit} />
+        permissionValue={permissionValue} bypassEnabled={bypassEnabled} permissionUnconfirmed={permissionUnconfirmed} authorizationRevision={authorizationRevision} draftKey={draftKey} onPermissionSelect={onPermissionSelect} onBypassConfirm={onBypassConfirm} onBypassExit={onBypassExit} />
     </div>
   )
 }
@@ -146,7 +148,7 @@ function extLabel(name: string): string {
   return (ext.length > 0 ? ext : 'file').toUpperCase().slice(0, 4)
 }
 
-export function ComposerInput({ onSubmit, prefill, upload, first = false, disabled = false, draft, autoAvailable, autoReason, bypassAvailable, permissionStatus, permissionValue = 'default', bypassEnabled = false, permissionUnconfirmed, onPermissionSelect, onBypassConfirm, onBypassExit }: {
+export function ComposerInput({ onSubmit, prefill, upload, first = false, disabled = false, draft, autoAvailable, autoReason, bypassAvailable, permissionStatus, permissionValue = 'default', bypassEnabled = false, permissionUnconfirmed, authorizationRevision, draftKey, onPermissionSelect, onBypassConfirm, onBypassExit }: {
   first?: boolean
   autoAvailable?: boolean
   autoReason?: string
@@ -165,6 +167,8 @@ export function ComposerInput({ onSubmit, prefill, upload, first = false, disabl
   onPermissionSelect?: (mode: string) => void
   onBypassConfirm?: () => void
   onBypassExit?: () => void
+  authorizationRevision?: number
+  draftKey?: string
 }) {
   // 挂载初值 = prefill 本体（SSR renderToString 无 effect 路径——初值形让
   // 预填在首渲染即真）；后续代际由 effect 续写。
@@ -302,7 +306,7 @@ export function ComposerInput({ onSubmit, prefill, upload, first = false, disabl
         setPending(true)
         void (async () => {
           await onSubmit(text, readyRels.length ? readyRels : undefined,
-            bypass && bypassConfirmed ? { permissionMode: 'bypassPermissions', bypassConfirmed: true }
+            bypass && bypassConfirmed && typeof authorizationRevision === 'number' ? { permissionMode: 'bypassPermissions', bypassConfirmed: true, authorizationRevision, ...(first ? { draftKey } : {}) }
               : selection === 'auto' ? { permissionMode: 'auto' } : undefined)
           // W3 会话级权限态：提交后零复位（旧单轮 selectMode('default')/
           // setBypassConfirmed(false) 复位废除——权限选择与 Bypass 开启态

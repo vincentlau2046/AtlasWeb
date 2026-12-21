@@ -462,9 +462,38 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
     // 化的 pending 轴在 fileApiWsId 定义后（此三 handler 闭包引用其 setter，
     // 事件期已初始化）。
     const [sessionPermission, setSessionPermission] = useState<{ mode: string; bypassEnabled: boolean }>({ mode: 'default', bypassEnabled: false })
+    // W2-T7 宿主授权版本（bypass 提交携带 fail-closed 面）+ 草稿引用键
+    //（settle 窗——client uuid 即键柄 v1，宿主 store 绑定语义不变）。
+    const [permissionRevision, setPermissionRevision] = useState<number>()
+    const [permissionDraftKey] = useState(() => globalThis.crypto?.randomUUID?.() ?? 'draft-' + Math.random().toString(36).slice(2) + Date.now().toString(36))
     const onPermissionSelect = (mode: string) => { setSessionPermission({ mode, bypassEnabled: false }); setPermissionEchoPending(false) }
-    const onBypassConfirm = () => { setSessionPermission({ mode: 'bypassPermissions', bypassEnabled: true }); setPermissionEchoPending(false) }
-    const onBypassExit = () => { setSessionPermission({ mode: 'default', bypassEnabled: false }); setPermissionEchoPending(false) }
+    const onBypassConfirm = () => {
+      // W2-T3 宿主确认（R2）：POST permission-mode → revision 落局；失败保留
+      // 原选择（不切换、permissionUnconfirmed 明示面照显——禁未证实高权限）。
+      const sessionKey = conversation.sessionId ?? permissionDraftKey
+      const workspaceId = fileApiWsId
+      if (!workspaceId) return
+      void (async () => {
+        try {
+          const res = await fetch('/execution/permission-mode', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ workspaceId, sessionKey, mode: 'bypassPermissions', confirmed: true }) })
+          const value = await res.json() as { revision?: number }
+          if (res.ok && typeof value.revision === 'number') {
+            setPermissionRevision(value.revision)
+            setSessionPermission({ mode: 'bypassPermissions', bypassEnabled: true })
+            setPermissionEchoPending(false)
+          }
+        } catch { /* fail-closed 保留原选择 */ }
+      })()
+    }
+    const onBypassExit = () => {
+      setSessionPermission({ mode: 'default', bypassEnabled: false }); setPermissionEchoPending(false)
+      // W2-T2/R4 退出：宿主面同步降权（best-effort——store 判定在服务端兜底）。
+      const sessionKey = conversation.sessionId ?? permissionDraftKey
+      const workspaceId = fileApiWsId
+      if (!workspaceId || permissionRevision === undefined) return
+      void fetch('/execution/permission-mode', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ workspaceId, sessionKey, mode: 'default', set: true, expectedRevision: permissionRevision }) }).catch(() => {})
+      setPermissionRevision(undefined)
+    }
     const projectId = config.execution?.projectId
     const storageKey = projectId && modeDraftKey(projectId, config.modeId)
     const [drafts] = useState(() => {
@@ -734,6 +763,8 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
                   permissionUnconfirmed={permissionEchoPending || undefined}
                   onPermissionSelect={onPermissionSelect}
                   onBypassConfirm={onBypassConfirm}
+                  authorizationRevision={permissionRevision}
+                  draftKey={permissionDraftKey}
                   onBypassExit={onBypassExit}
                 />
               : undefined}
@@ -810,6 +841,8 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
             permissionValue={displayPermission.mode}
             bypassEnabled={displayPermission.bypassEnabled}
             permissionUnconfirmed={permissionEchoPending || undefined}
+            authorizationRevision={permissionRevision}
+            draftKey={conversation.sessionId ?? permissionDraftKey}
             onPermissionSelect={onPermissionSelect}
             onBypassConfirm={onBypassConfirm}
             onBypassExit={onBypassExit}
