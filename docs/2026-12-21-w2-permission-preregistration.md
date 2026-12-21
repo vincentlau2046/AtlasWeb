@@ -34,7 +34,7 @@
 
 ## 3. 预审裁定（review，2026-12-21——七段结构批准，四裁定并入）
 
-1. **存储位置：sidecar 同域采认 + 命名空间隔离硬要求**——单一配置根面（信任态已在 `<cfgDir>/.atlas.json`，permissionState 作同域 sidecar 免第二状态域），0600 + 原子写（temp+rename）；**旗标：permissionRevision 与 trustRevision 必须分命名空间**（同文件两子面各计各的 revision，禁共享计数器——否则 W1 撤销信任顶掉 W2 授权态乐观锁，两卡互踩）。
+1. **存储位置：sidecar 同域采认 + 命名空间隔离硬要求**——单一配置根面（信任态已在 `<cfgDir>/.atlas.json`，permissionState 作同域 sidecar 免第二状态域），0600 + 原子写（temp+rename）；**旗标：permissionRevision 与 trustRevision 必须分命名空间**（同文件两子面各计各的 revision，禁共享计数器——否则 W1 撤销信任顶掉 W2 授权态乐观锁，两卡互踩）。**〔实施偏差记档 @fac62ca，安全复审 2026-12-21〕**：T1 落码后自动安全复审四项（键歧义 HIGH / 共享文件 RMW 竞态 HIGH〔引擎 CLI 同样 RMW .atlas.json 且不守主机锁——共享文件 + rename = 整文件 last-writer-wins〕/ bootstrap 复制传播 HIGH / 乐观锁 TOCTOU MEDIUM）→ 存储面升级为 **`<cfgDir>/permission-state.json` 独立单主文件**（宿主唯一写者，单线程同步 RMW = 临界区——②④结构性消除；键 = JSON 数组无歧义编码——①消除；bootstrap 拷贝排除负控——③消除）。同目录同 0600 = ①「同域 sidecar」精神保持，隔离从逻辑子面升级为文件级；隔离硬要求由结构性满足（更强）。
 2. **actor 入键：采认（Bypass 授权绑 actor）+ fail-closed 面**——grant 记录绑定确认 actor；同凭据他 actor 的 bypass 提交 = **未确认拒绝**（fail-closed，复用 T06-B「未确认 · 按审批呈现」明示面）；显示面照 re-derive 真相（他 actor 可见 bypass 在案但自身未确认）。安全正确 > 多标签便利，此裁可逆候 F4 改判。
 3. **队列契约：最小形采认**——入队 revision 校验 + 退出/降权时阻断未启动旧 bypass 轮（显式重确认或取消提示，禁静默按他模式执行）；不做会话级暂停原语（真需要另立卡）；运行中轮不热改（手册原文）。本裁定 = 手册「先提队列契约」之契约本体，入档。
 4. **503 单向不遮蔽：保持确认**——fork 域判前置，域判 400 恒胜于 resolve 503；bun 腿断言排序面（域判失败 → 400 与 resolve 状态无关）。W2-T5 落地 = L5 canon 红转绿，最后一笔既有账清零。
