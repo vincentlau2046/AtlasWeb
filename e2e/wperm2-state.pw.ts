@@ -215,7 +215,13 @@ test('S4 R7 会话隔离（行为本体）：新建零派生 → 面板显示态
   await page.locator('[data-new-task]').click()
   await expect(page.getByLabel('本轮权限')).toHaveValue('bypassPermissions', { timeout: 30_000 })
   await submitFirst(page, '请用 Bash 工具创建标记文件 marker-sd4。')
-  await expect(page.locator('[data-exec-approval]')).toBeVisible({ timeout: 60_000 })
+  const card = page.locator('[data-exec-approval]')
+  await expect(card).toBeVisible({ timeout: 60_000 })
+  // W4-S1 卡面：触发原因行恒在（0.1.157 mock 场景 reason=unknown → 未报告
+  // 缺省形——四值真形由单元层 enum 判据承载，pw 面钉行在 + 零徽标缺省）。
+  await expect(card.locator('[data-exec-approval-reason]')).toBeVisible({ timeout: 10_000 })
+  await expect(card.locator('[data-exec-approval-reason]')).toContainText('触发原因：')
+  await expect(card.locator('[data-exec-approval-forced]')).toHaveCount(0)
   await expect.poll(() => existsSync(join(app!.installDir, 'marker-sd4')), { timeout: 5_000 }).toBe(false)
   // 宿主态：新会话键零授权（草稿消费形——授权不随显示态走）。
   await expect(page).toHaveURL(/session=([A-Za-z0-9-]+)/, { timeout: 30_000 })
