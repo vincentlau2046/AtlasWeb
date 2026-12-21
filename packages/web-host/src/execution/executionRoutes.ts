@@ -478,6 +478,18 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
           transferOn(body.sessionId)
           return { status: 202, body: { ...body, permission: permissionEcho } }
         }
+        if (forkFromSessionId !== undefined && options.upstream.startSession) {
+          // d1-fix 修形 A（F4 裁定 2026-12-21）：fork 首轮改走 kernel runTurn
+          // 全链（startSession 预派 id + spawn `--resume <源> --fork-session
+          // --session-id <预派>`——审批/增量/decide 自然接通；sessionCreator
+          // 的 auto-deny 占位淘汰）。派生会话 = 正常会话审批语义（手册 W2
+          // 「派生默认审批」）；W2 store 面零动（transferOn 授权转移照旧，
+          // 源授权零继承红线不变）。
+          const body = await options.upstream.startSession(workspaceId, effectiveText, model as string | undefined, appliedMode, forkFromSessionId as string)
+          save(body.sessionId)
+          transferOn(body.sessionId)
+          return { status: 200, body: { ...body, permission: permissionEcho } }
+        }
         const { sessionId } = await options.upstream.createSession(
           { workspaceId, text: effectiveText, ...(appliedMode !== 'default' ? { permissionMode: appliedMode } : {}), ...(forkFromSessionId === undefined ? {} : { forkFromSessionId }), ...(typeof model === 'string' ? { model } : {}) },
         )

@@ -82,7 +82,7 @@ import { readTaskSnapshot, supportsTaskAndApprovalWire, taskSessionId } from './
 import { observedModels, queryModels, supportsModelContract } from './modelChoices'
 
 export interface ExecutionUpstream {
-  startSession?(workspaceId: string, text: string, model?: string, mode?: PermissionMode): Promise<{ sessionId: string }>
+  startSession?(workspaceId: string, text: string, model?: string, mode?: PermissionMode, forkFromSessionId?: string): Promise<{ sessionId: string }>
   taskSnapshot?: (workspace: string, session: string) => ReturnType<typeof readTaskSnapshot>
   queryModels?: (workspaceId: string, ref?: string) => ReturnType<typeof queryModels>
   permissionCapabilities?: (workspace: string) => Promise<PermissionCapabilities | undefined>
@@ -161,6 +161,10 @@ export function createSpawnCliTurnRunner(options: {
   saveModels?: (workspace: string, session: string, models: string[]) => void
   modelForSession?: (id: string) => string | undefined
   takeNewSession?: (id: string) => boolean
+  /** d1-fix 修形 A：fork 首轮感知（id → 源会话）——spawn 携 `--resume <源>
+   *  --fork-session --session-id <预派>`（0.1.157 同 consum honoring 实证
+   *  2026-12-21）→ kernel runTurn 全链（审批/增量/decide 自然接通）。 */
+  forkForSession?: (id: string) => string | undefined
   workspaceDir: (workspaceId: string) => string | undefined
   spawn?: SpawnSeam
   cliPath?: string
@@ -206,8 +210,11 @@ export function createSpawnCliTurnRunner(options: {
         ...spawnTarget.argsPrefix,
         '-p',
         deps.text,
-        options.takeNewSession?.(deps.bind.sessionId) ? '--session-id' : '--resume',
-        deps.bind.sessionId,
+        ...(options.forkForSession?.(deps.bind.sessionId) !== undefined
+          ? // d1-fix 修形 A：fork 首轮三元组 + 强制 id（宿主预派 = kernel bind
+            // 同源——引擎事件全绑预派 id，审批链/回执/会话重绑零分裂）。
+            ['--resume', options.forkForSession(deps.bind.sessionId)!, '--fork-session', '--session-id', deps.bind.sessionId]
+          : [options.takeNewSession?.(deps.bind.sessionId) ? '--session-id' : '--resume', deps.bind.sessionId]),
         ...(model ? ['--model', model] : []),
         ...(selectedPermission !== 'default' ? ['--permission-mode', selectedPermission] : []),
         ...(metadata ? ['--model-metadata-version', '1'] : []),
@@ -752,12 +759,16 @@ export function createExecutionUpstream(options: ExecutionUpstreamOptions): Exec
     ...(!options.spawn ? { enableModelMetadata: true, saveModels, livePreviews, ruleSavers, savePermission } : {}),
     saveApprovalDenied: recordApprovalDenied,
     ...(first ? { modelForSession: id => firstTurnModels.get(id) } : {}),
+    forkForSession: id => forkTurns.get(id),
     workspaceDir: options.workspaceDir,
     ...(options.spawn !== undefined ? { spawn: options.spawn } : {}),
     ...(options.cliPath !== undefined ? { cliPath: options.cliPath } : {}),
     ...(options.pdeathsig !== undefined ? { pdeathsig: options.pdeathsig } : {}),
     reapRider,
   })
+  // d1-fix 修形 A：fork 首轮注册表（预派 id → 源会话）——kernel runTurn
+  // 全链载体（spawn 形由 runner forkForSession 消费；turn 终态清理）。
+  const forkTurns = new Map<string, string>()
   // W4-S1：引擎硬拒绝注册表（per [ws, session]；帽 64 条——展示面非证据面，
   // 证据七字段零涉）。B 卡 approval_denied 独立分列的宿主读面源。
   const approvalDenials = new Map<string, Array<{ toolName: string; reason?: string; source?: string; ts: number }>>()
@@ -791,7 +802,7 @@ export function createExecutionUpstream(options: ExecutionUpstreamOptions): Exec
       const model = newSessions.get(id)
       if (!newSessions.delete(id)) return resumeTurn(deps)
       if (model) firstTurnModels.set(id, model)
-      try { return await firstTurn(deps) } finally { firstTurnModels.delete(id) }
+      try { return await firstTurn(deps) } finally { firstTurnModels.delete(id); forkTurns.delete(id) }
     },
     actorId: options.actorId,
     ...(options.now !== undefined ? { now: options.now } : {}),
@@ -824,17 +835,19 @@ export function createExecutionUpstream(options: ExecutionUpstreamOptions): Exec
         : supportsTaskAndApprovalWire(version)
     },
     handleSubmit,
-    startSession: async (workspaceId, text, model, mode = 'default') => {
+    startSession: async (workspaceId, text, model, mode = 'default', forkFromSessionId?) => {
       const dir = options.workspaceDir(workspaceId)
       if (!dir) throw new Error('workspaceNotGranted')
       refreshPersonalConfig(dir)
       const sessionId = randomUUID()
       newSessions.set(sessionId, model)
+      // d1-fix 修形 A：fork 首轮 = kernel turn（审批卡接通；auto-deny 占位淘汰）
+      if (forkFromSessionId !== undefined) forkTurns.set(sessionId, forkFromSessionId)
       try {
         const result = await handleSubmit({ v: 0, ts: Date.now(), id: randomUUID(), type: 'turn.submit', bind: { workspaceId, sessionId }, payload: { text, submitId: randomUUID() } }, mode)
         if (!('type' in result)) throw new Error(result.message)
         return { sessionId }
-      } finally { newSessions.delete(sessionId) }
+      } finally { newSessions.delete(sessionId); if (forkFromSessionId !== undefined) forkTurns.delete(sessionId) }
     },
     observedPermission: (ws, session, turn) => {
       const receipt = observedPermissions.get(JSON.stringify([ws, session]))
