@@ -83,10 +83,31 @@ export interface ComposerProps {
   draftKey?: string
 }
 
+/** W4-S2：保存失败前因文案（与执行状态分列的前件）。 */
+function saveRuleCause(error?: string): string {
+  if (error === 'expired') return '审批已过期，规则未保存。请重新发起请求。'
+  if (error === 'stale') return '规则列表已变化，本次操作可能已执行。未保存新规则。'
+  if (error === 'already_consumed') return '该审批已处理，请勿重复提交。'
+  if (error === undefined) return '连接中断。'
+  return '未确认规则保存成功。'
+}
+
+/** W4-S2：保存失败与本次执行状态分列（工单 §W4-4——失败反馈恒携执行
+ *  状态行；未知 = 明示未知，禁推断模式失效）。 */
+const decisionLabels = new Map([
+  ['approved', '已允许执行'], ['denied', '已拒绝'], ['expired', '已过期'], ['voidedByCancel', '已取消'],
+])
+
+export function saveRuleFailureMessage(error: string | undefined, decision?: string): string {
+  const state = decision !== undefined ? decisionLabels.get(decision) ?? '未知' : '未知'
+  return `${saveRuleCause(error)}本次执行状态：${state}。`
+}
+
 export function Composer({ draft, phase, queue, disconnected, autoAvailable, autoReason, bypassAvailable, permissionStatus, rulesAvailable, approvalScope, pendingApprovals, settledApprovals, commandError, prefill, onSubmit, onCancel, onRemove, onDecide, upload, permissionValue, bypassEnabled, permissionUnconfirmed, authorizationRevision, draftKey, onPermissionSelect, onBypassConfirm, onBypassExit }: ComposerProps) {
   const [ruleBusy, setRuleBusy] = useState<string>()
   const [ruleMessage, setRuleMessage] = useState('')
   const [ruleRevision, setRuleRevision] = useState(0)
+
   async function saveRule(approvalId: string, scope: 'session' | 'workspace') {
     if (!approvalScope || ruleBusy) return
     setRuleBusy(approvalId)
@@ -96,12 +117,14 @@ export function Composer({ draft, phase, queue, disconnected, autoAvailable, aut
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ...approvalScope, approvalId, scope, confirmed: true, workspaceConfirmed: scope === 'workspace' }) })
       const body = await result.json()
-      if (body.state === 'committed') setRuleMessage('规则已保存。')
-      else if (body.error === 'expired') setRuleMessage('审批已过期，规则未保存。请重新发起请求。')
-      else if (body.error === 'stale') setRuleMessage('规则列表已变化，本次操作可能已执行。未保存新规则。')
-      else if (body.error === 'already_consumed') setRuleMessage('该审批已处理，请勿重复提交。')
-      else setRuleMessage('未确认规则保存成功。请核对授权规则及本轮执行结果。')
-    } catch { setRuleMessage('连接中断。请核对授权规则及本轮执行结果。') }
+      if (body.state === 'committed') { setRuleMessage('规则已保存。'); return }
+      // W4-S2：失败面与执行状态分列——本次审批的结算态随行（未知 = 明示）。
+      const settled = settledApprovals.find(entry => entry.approvalId === approvalId)
+      setRuleMessage(saveRuleFailureMessage(body.error as string | undefined, settled?.decision))
+    } catch {
+      const settled = settledApprovals.find(entry => entry.approvalId === approvalId)
+      setRuleMessage(saveRuleFailureMessage(undefined, settled?.decision))
+    }
     finally { setRuleBusy(undefined); setRuleRevision(value => value + 1) }
   }
   // probe=off / disabled / error / probing → 零渲染（执行面不存在，非禁用态）。

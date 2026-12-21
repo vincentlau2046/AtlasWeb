@@ -1,3 +1,12 @@
+/** W4-S2：撤销结果四态人读文案（not_found/stale = 服务端新鲜对表的
+ *  撤销前重核执法面；unavailable/缺席 = 未完成明示——禁静默假阳）。 */
+export function revokeResultMessage(value?: { revoked?: boolean; error?: string }): string {
+  if (value?.revoked === true) return '已撤销规则。'
+  if (value?.error === 'not_found') return '规则不存在或已被撤销。'
+  if (value?.error === 'stale') return '规则列表已变化，撤销未执行。请刷新后重试。'
+  return '撤销未完成（引擎不可达或拒绝）。请刷新规则列表核对。'
+}
+
 import { useEffect, useState } from 'react'
 
 export function PermissionRules({ workspaceId, revision }: { workspaceId: string; revision: number }) {
@@ -24,8 +33,8 @@ export function PermissionRules({ workspaceId, revision }: { workspaceId: string
       const reply = await fetch('/execution/permission-rules-revoke', { method: 'POST',
         headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ workspaceId, ruleId, confirmed: true }) })
       const value = await reply.json()
-      setMessage(reply.ok && value.revoked === true ? '已撤销规则。' : '撤销未确认，请刷新规则列表。')
-    } catch { setMessage('撤销未确认，请刷新规则列表。') }
+      setMessage(revokeResultMessage(reply.ok ? value : undefined))
+    } catch { setMessage(revokeResultMessage(undefined)) }
     finally { setBusy(false); setConfirm(undefined); setReload(value => value + 1) }
   }
 
