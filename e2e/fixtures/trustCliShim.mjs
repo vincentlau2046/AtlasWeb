@@ -1,17 +1,20 @@
 #!/usr/bin/env node
-// W1 样本 shim（**sample-contract 形，只放测试**——04 工单 W5：A 卡 0.1.157 落
-// 地后正式包重录，删生产假数据）。双面：
+// W1 样本 shim（**real-form 对齐 @A 卡 fcb45dcf 判定单 §3 live 形 + handler 逐
+// 字**；只放测试——W5 正式包重录删）。双面：
 // 1. `permissions trust status|grant|revoke`（**精确前缀匹配**——review 预审裁
-//    示 1a，防误拦真引擎其他 permissions 子命令）→ A 契约固定样本应答：
-//    - 键 = canonical 归并键样本形：'ws-' + sha256(realpath(cwd)).slice(0,16)
-//    - 状态文件 TRUST_SHIM_STATE（JSON：revision 计数 + grants 表 + operations
-//      幂等账）——跨进程一致性（授权后另起进程查询/撤销可见）
-//    - grant/revoke：stdin JSON {workspace_id, expected_revision, operation_id}；
-//      expected_revision ≠ 现值 → {error:{code:'revision_conflict'}}；同
-//      operation_id 重放 → 幂等返回首写结果零二次变更；成功 → revision+1
-//    - 继承面：TRUST_SHIM_INHERITED_FROM 环境种子（父目录串）→ inherited:true
-//      + inherited_from 显文（T03 直接授权与父级继承并存的样本构造）
-//    - 业务失败 = stdout JSON error + exit 0；参数错 exit 2；内部异常 exit 1
+//    示 1a）→ **真实输出形**：
+//    - status 成功 = {v:1, workspace_id, revision, direct, inherited,
+//      inherited_from?(仅 inherited), effective, allowed_actions:['grant','revoke']}
+//    - 写成功 = {v:1, workspace_id, revision, result:'granted'|'revoked',
+//      operation_id}（裁决① 回执 echo；无 direct/effective——裁决③族）
+//    - revision_conflict = {v:1, error:'revision_conflict', current_revision}
+//    - workspace_mismatch = {v:1, error:'workspace_mismatch'}（输入
+//      --workspace-id ≠ 实算键——A-T07 防换目录撞写）
+//    - 写输入 = **argv flags**（--workspace-id/--expected-revision/
+//      --operation-id；A 卡 parseTrustArgs 形，非 stdin）
+//    - 键样本形 = 'w-' + sha256(realpath(cwd)).slice(0,16)（real identity =
+//      resolveProjectConfigKey TUI 同源——样本以稳定 hash 代位，W5 重录）
+//    - 继承面 = TRUST_SHIM_INHERITED_FROM 环境种子；业务失败 rc0；参数错 rc2
 // 2. 其余 argv 原样 exec TRUST_SHIM_REAL_ATLAS（真引擎——turn runner/capabilities
 //    零扰）。
 import { createHash } from 'node:crypto'
@@ -38,14 +41,15 @@ function loadState() {
 }
 function saveState(state) { writeFileSync(statePath, JSON.stringify(state), 'utf8') }
 function keyFor(cwd) {
-  try { return 'ws-' + createHash('sha256').update(realpathSync(cwd)).digest('hex').slice(0, 16) } catch { return 'ws-unresolvable' }
+  try { return 'w-' + createHash('sha256').update(realpathSync(cwd)).digest('hex').slice(0, 16) } catch { return 'w-unresolvable' }
 }
 function out(body, code = 0) {
   process.stdout.write(JSON.stringify(body) + '\n')
   process.exit(code)
 }
-function readStdin() {
-  try { return JSON.parse(readFileSync(0, 'utf8')) } catch { return undefined }
+function argFlag(name) {
+  const idx = process.argv.indexOf(name)
+  return idx === -1 ? undefined : process.argv[idx + 1]
 }
 
 const sub = process.argv[4]
@@ -58,35 +62,41 @@ if (sub === 'status') {
   out({
     v: 1, workspace_id: key, revision: state.revision, direct, inherited,
     ...(inherited && inheritedFrom.length > 0 ? { inherited_from: inheritedFrom } : {}),
-    effective: direct || inherited, allowed_actions: ['open', 'grant', 'revoke'],
+    effective: direct || inherited, allowed_actions: ['grant', 'revoke'],
   })
 } else if (sub === 'grant' || sub === 'revoke') {
-  const input = readStdin()
-  if (typeof input !== 'object' || input === null || typeof input.workspace_id !== 'string' ||
-      typeof input.expected_revision !== 'number' || typeof input.operation_id !== 'string') {
-    process.stderr.write('trust shim: invalid structured input\n')
+  const workspaceId = argFlag('--workspace-id')
+  const expectedRaw = argFlag('--expected-revision')
+  const operationId = argFlag('--operation-id')
+  if (workspaceId === undefined || expectedRaw === undefined || operationId === undefined) {
+    process.stderr.write('trust shim: missing --workspace-id/--expected-revision/--operation-id\n')
     process.exit(2)
+  }
+  const expectedRevision = Number(expectedRaw)
+  if (!Number.isInteger(expectedRevision) || expectedRevision < 0 || !workspaceId.startsWith('w-')) {
+    out({ v: 1, error: 'invalid_request' })
   }
   const state = loadState()
   const key = keyFor(cwd)
+  // A-T07 workspace 身份比对（防换目录撞写）。
+  if (workspaceId !== key) { out({ v: 1, error: 'workspace_mismatch' }) }
   // 幂等：同 operation_id 重放 = 首写结果零二次变更。
-  const memo = state.operations[input.operation_id]
+  const memo = state.operations[operationId]
   if (memo !== undefined) { out(memo) }
-  if (input.expected_revision !== state.revision) {
-    out({ error: { code: 'revision_conflict', message: 'trust revision moved' } })
+  if (expectedRevision !== state.revision) {
+    out({ v: 1, error: 'revision_conflict', current_revision: state.revision })
   }
-  const grant = sub === 'grant'
-  if (grant) {
-    state.grants[key] = { operationId: input.operation_id, revision: state.revision + 1 }
+  if (sub === 'grant') {
+    state.grants[key] = { operationId, revision: state.revision + 1 }
     state.revision += 1
   } else {
     if (state.grants[key] !== undefined) { delete state.grants[key]; state.revision += 1 }
   }
   const result = {
-    v: 1, workspace_id: key, revision: state.revision, direct: state.grants[key] !== undefined,
-    effective: state.grants[key] !== undefined || inheritedFrom.length > 0,
+    v: 1, workspace_id: key, revision: state.revision,
+    result: sub === 'grant' ? 'granted' : 'revoked', operation_id: operationId,
   }
-  state.operations[input.operation_id] = result
+  state.operations[operationId] = result
   saveState(state)
   out(result)
 } else {

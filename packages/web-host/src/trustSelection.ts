@@ -25,8 +25,8 @@ export interface TrustStatus {
 }
 export interface TrustUnavailable { trustAvailable: false; version?: string; reason: string }
 export type TrustRead = TrustStatus | TrustUnavailable
-export type TrustWriteOk = { ok: true; workspaceId: string; revision: number; direct: boolean; effective: boolean }
-export type TrustWriteResult = TrustWriteOk | { ok: false; error: 'revision_conflict' | 'trust_unavailable' | 'trust_error' }
+export type TrustWriteOk = { ok: true; workspaceId: string; revision: number; result: 'granted' | 'revoked' }
+export type TrustWriteResult = TrustWriteOk | { ok: false; error: 'revision_conflict' | 'workspace_mismatch' | 'trust_unavailable' | 'trust_error' }
 
 export interface TrustCli {
   version(): Promise<string | undefined>
@@ -41,10 +41,15 @@ export interface TrustSurface {
   cli: TrustCli
 }
 
-/** A 契约 status 解析（sample-contract 形；坏形 → trustAvailable:false 零伪造）。 */
+/** A 契约 status 解析（**real-form @A 卡 fcb45dcf**：成功形 TrustStatusSuccess；
+ *  读失败 = {v, error} 业务形 rc0（裁决③ 禁 effective/direct）→ reason = error
+ *  码；CLI 死/坏 wire → unavailable。零伪造。）。 */
 export function parseTrustStatus(data: unknown): TrustRead {
   if (typeof data !== 'object' || data === null) return { trustAvailable: false, reason: 'unavailable' }
   const d = data as Record<string, unknown>
+  if (d.v === 1 && typeof d.error === 'string' && /^[a-z_]{1,40}$/.test(d.error)) {
+    return { trustAvailable: false, reason: d.error }
+  }
   if (d.v !== 1 || typeof d.workspace_id !== 'string' || typeof d.revision !== 'number' ||
       typeof d.direct !== 'boolean' || typeof d.inherited !== 'boolean' || typeof d.effective !== 'boolean' ||
       !Array.isArray(d.allowed_actions)) return { trustAvailable: false, reason: 'unavailable' }
@@ -55,25 +60,32 @@ export function parseTrustStatus(data: unknown): TrustRead {
   }
 }
 
-/** A 契约写结果解析：成功形 / revision_conflict / 其他业务 error / CLI 死。 */
+/** A 契约写回执解析（**real-form @A 卡 fcb45dcf handler 逐字**）：成功 =
+ *  {v, workspace_id, revision, result:'granted'|'revoked', operation_id}（裁决①
+ *  回执 echo；**无 direct/effective 字段**——显示态由回执后 status 回读取）；
+ *  revision_conflict = {v, error:'revision_conflict', current_revision}；
+ *  workspace_mismatch（A-T07 防换目录撞写）/invalid_request/storage_error =
+ *  trust_error 族 fail-closed；CLI 死 = trust_unavailable。 */
 export function parseTrustWrite(data: unknown): TrustWriteResult {
   if (typeof data !== 'object' || data === null) return { ok: false, error: 'trust_unavailable' }
   const d = data as Record<string, unknown>
   if (d.v === 1 && typeof d.workspace_id === 'string' && typeof d.revision === 'number' &&
-      typeof d.direct === 'boolean' && typeof d.effective === 'boolean') {
-    return { ok: true, workspaceId: d.workspace_id, revision: d.revision, direct: d.direct, effective: d.effective }
+      (d.result === 'granted' || d.result === 'revoked')) {
+    return { ok: true, workspaceId: d.workspace_id, revision: d.revision, result: d.result }
   }
-  const code = (d.error as { code?: unknown } | undefined)?.code
-  if (code === 'revision_conflict') return { ok: false, error: 'revision_conflict' }
+  if (d.v === 1 && d.error === 'revision_conflict') return { ok: false, error: 'revision_conflict' }
+  if (d.v === 1 && d.error === 'workspace_mismatch') return { ok: false, error: 'workspace_mismatch' }
   return { ok: false, error: 'trust_error' }
 }
 
-/** trust CLI 命令（cwd 宿主指定；写输入走 stdin JSON——sample-contract 形）。
- *  stdout JSON 优先于退出码（业务 error JSON 形不论 exit 皆入解析）；坏 wire /
- *  非零退零 JSON = undefined（trust_unavailable 语义，零伪造）。 */
-export function trustCliCommand(cli: string, cwd: string, args: string[], input?: unknown): Promise<unknown> {
+/** trust CLI 命令（**real-form**：写输入 = argv flags --workspace-id/
+ *  --expected-revision/--operation-id（A 卡 handler parseTrustArgs 形；cwd 经
+ *  spawn cwd = 写键缺省面）。stdout JSON 优先于退出码（业务 error JSON rc0 形
+ *  不论 exit 皆入解析）；坏 wire/非零退零 JSON = undefined（trust_unavailable
+ *  语义，零伪造）。 */
+export function trustCliCommand(cli: string, cwd: string, args: string[]): Promise<unknown> {
   return new Promise(resolve => {
-    const child = execFile(cli, ['permissions', 'trust', ...args, '--json', '--version-contract', '1'],
+    execFile(cli, ['permissions', 'trust', ...args, '--json', '--version-contract', '1'],
       { cwd, env: { ...process.env }, timeout: 5000, killSignal: 'SIGKILL', maxBuffer: 256 * 1024 },
       (error, stdout) => {
         void error
@@ -83,17 +95,23 @@ export function trustCliCommand(cli: string, cwd: string, args: string[], input?
         }
         resolve(parsed)
       })
-    child.stdin?.end(input === undefined ? '' : JSON.stringify(input))
   })
 }
 
-/** 真 CLI 适配（cliPath 宿主面；测试注入假 TrustCli）。 */
+/** 真 CLI 适配（cliPath 宿主面；测试注入假 TrustCli）。写输入 = argv flags
+ *  （real-form：--workspace-id/--expected-revision/--operation-id）。 */
 export function createTrustCli(cli: string, versionProbe?: () => Promise<string | undefined>): TrustCli {
   return {
     async version() { return versionProbe?.() },
     async status(cwd) { return parseTrustStatus(await trustCliCommand(cli, cwd, ['status'])) },
-    async grant(cwd, input) { return parseTrustWrite(await trustCliCommand(cli, cwd, ['grant'], input)) },
-    async revoke(cwd, input) { return parseTrustWrite(await trustCliCommand(cli, cwd, ['revoke'], input)) },
+    async grant(cwd, input) {
+      return parseTrustWrite(await trustCliCommand(cli, cwd, ['grant',
+        '--workspace-id', input.workspaceId, '--expected-revision', String(input.expectedRevision), '--operation-id', input.operationId]))
+    },
+    async revoke(cwd, input) {
+      return parseTrustWrite(await trustCliCommand(cli, cwd, ['revoke',
+        '--workspace-id', input.workspaceId, '--expected-revision', String(input.expectedRevision), '--operation-id', input.operationId]))
+    },
   }
 }
 
@@ -208,7 +226,7 @@ export interface ConfirmInput {
 }
 
 export type ConfirmResult = {
-  trust?: TrustWriteOk | { error: 'revision_conflict'; escalated: true } | { error: 'trust_unavailable'; version?: string } | { error: 'trust_error' }
+  trust?: { ok: true; workspaceId: string; revision: number; direct: boolean; effective: boolean } | { error: 'revision_conflict'; escalated: true } | { error: 'workspace_mismatch' } | { error: 'trust_unavailable'; version?: string } | { error: 'trust_error' }
   open: { url: string } | { error: 'not_opened' }
 }
 
@@ -238,10 +256,16 @@ export async function confirmTrustOpen(deps: ConfirmDeps, input: ConfirmInput): 
         consumed: false,
       }
     }
+    // 回执后真实配置根回读（工单 §3「成功后按执行进程真实配置根回读」）——
+    // 显示态来源（A 卡写回执无 direct/effective 字段——裁决③族）。
+    const after = await deps.cli.status(dir)
+    if (!after.trustAvailable) {
+      return { response: { trust: { error: 'trust_error' }, open: { error: 'not_opened' } }, consumed: false }
+    }
     const open = await deps.switchProject(dir)
     return {
       response: {
-        trust: { ok: true, workspaceId: grant.workspaceId, revision: grant.revision, direct: grant.direct, effective: grant.effective },
+        trust: { ok: true, workspaceId: after.workspaceId, revision: after.revision, direct: after.direct, effective: after.effective },
         open,
       },
       consumed: true,
@@ -251,11 +275,20 @@ export async function confirmTrustOpen(deps: ConfirmDeps, input: ConfirmInput): 
   return outcome.response as ConfirmResult
 }
 
-/** grant + revision_conflict 恰一轮重读再写（同 operationId——CLI 幂等零二次变更）。 */
+/** grant + revision_conflict 恰一轮重读再写（同 operationId——CLI 幂等零二次变
+ *  更）+ **workspace_id 恒等判**（安全复审核 TOCTOU 协议闭：status→grant ms 窗
+ *  内目录被换 = CLI 按真实 cwd 归并键应答 → 与 status 键失配 → trust_error
+ *  fail-closed。残窗记档：Node spawn 无 by-fd chdir，handle-relative 全闭合 =
+ *  A 卡 CLI 契约项（workspace_id 绑定已在契约内）；长窗（pick→confirm）由
+ *  dev+ino 身份重比闭。 */
 async function grantWithOneReread(cli: TrustCli, dir: string, status: TrustStatus, operationId: string): Promise<TrustWriteResult> {
   const first = await cli.grant(dir, { workspaceId: status.workspaceId, expectedRevision: status.revision, operationId })
-  if (first.ok || first.error !== 'revision_conflict') return first
+  if (!first.ok && first.error !== 'revision_conflict') return first
+  if (first.ok && first.workspaceId !== status.workspaceId) return { ok: false, error: 'trust_error' }
+  if (first.ok) return first
   const reread = await cli.status(dir)
-  if (!reread.trustAvailable) return { ok: false, error: 'trust_error' }
-  return cli.grant(dir, { workspaceId: reread.workspaceId, expectedRevision: reread.revision, operationId })
+  if (!reread.trustAvailable || reread.workspaceId !== status.workspaceId) return { ok: false, error: 'trust_error' }
+  const second = await cli.grant(dir, { workspaceId: reread.workspaceId, expectedRevision: reread.revision, operationId })
+  if (second.ok && second.workspaceId !== status.workspaceId) return { ok: false, error: 'trust_error' }
+  return second
 }

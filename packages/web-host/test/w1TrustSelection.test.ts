@@ -17,53 +17,62 @@ function tmpDir(): string {
   mkdirSync(dir, { recursive: true })
   return dir
 }
+function realpathTmp(): string {
+  return realpathSync(tmpdir())
+}
 
 // 身份捕获（dev+ino）要求实存目录——全族用真实临时目录（afterEach 清理）。
 let dir: string
 beforeEach(() => { dir = tmpDir() })
 afterEach(() => { rmSync(dir, { recursive: true, force: true }) })
-function realpathTmp(): string {
-  return realpathSync(tmpdir())
-}
 
-/** 假 TrustCli：状态表驱动（grant 行为/冲突次数可编程）。 */
+/** 假 TrustCli：**real-form 回执形**（A 卡 fcb45dcf 对齐）——grant 成功 = result
+ *  形回执 + statusAfterGrant 有状态回读（写回执无 direct/effective——显示态由
+ *  回执后 status 取，confirmTrustOpen 流对齐）。 */
 function fakeCli(state: {
   status: TrustRead
+  statusAfterGrant?: TrustRead
   grants?: Array<TrustWriteResult>
   calls?: { grant: string[]; status: number; revoke: number }
 }): TrustCli {
   const calls = state.calls ?? { grant: [], status: 0, revoke: 0 }
   let grantIndex = 0
+  let granted = false
   return {
     async version() { return '0.1.157' },
     async status() {
       calls.status += 1
-      return state.status
+      return granted && state.statusAfterGrant !== undefined ? state.statusAfterGrant : state.status
     },
     async grant(_cwd, input) {
       calls.grant.push(`${input.workspaceId}@${input.expectedRevision}#${input.operationId}`)
       const result = state.grants?.[grantIndex]
       grantIndex += 1
+      if (result !== undefined && result.ok) granted = true
       return result ?? { ok: false, error: 'trust_error' }
     },
     async revoke() {
       calls.revoke += 1
-      return { ok: true, workspaceId: 'ws', revision: 3, direct: false, effective: true }
+      return { ok: true, workspaceId: 'ws-canonical', revision: 3, result: 'revoked' }
     },
   }
 }
 
 const OK_STATUS: TrustRead = {
   trustAvailable: true, workspaceId: 'ws-canonical', revision: 7,
-  direct: false, inherited: true, inheritedFrom: '/parent', effective: true, allowedActions: ['open'],
+  direct: false, inherited: true, inheritedFrom: '/parent', effective: true, allowedActions: ['grant', 'revoke'],
+}
+const AFTER_GRANT: TrustRead = {
+  trustAvailable: true, workspaceId: 'ws-canonical', revision: 8,
+  direct: true, inherited: true, inheritedFrom: '/parent', effective: true, allowedActions: ['grant', 'revoke'],
 }
 
 describe('TrustSelections 暂存语义（W1 §1：短期单次绑定用户+来源）', () => {
   test('stash → view 非消费（对话框 status 展示可重复读）', () => {
     const stash = new TrustSelections()
     const { ref } = stash.stash(dir, 'pick', 'actor-1')
-    expect(stash.view(ref, 'actor-1')).toEqual({ dir: dir })
-    expect(stash.view(ref, 'actor-1')).toEqual({ dir: dir })
+    expect(stash.view(ref, 'actor-1')).toEqual({ dir })
+    expect(stash.view(ref, 'actor-1')).toEqual({ dir })
   })
 
   test('TTL 过期 → selection_expired（自宿主暂存起算）', () => {
@@ -71,7 +80,7 @@ describe('TrustSelections 暂存语义（W1 §1：短期单次绑定用户+来�
     const stash = new TrustSelections({ ttlMs: 5 * 60_000, now: () => now })
     const { ref } = stash.stash(dir, 'pick', 'actor-1')
     now += 4 * 60_000
-    expect(stash.view(ref, 'actor-1')).toEqual({ dir: dir })
+    expect(stash.view(ref, 'actor-1')).toEqual({ dir })
     now += 2 * 60_000
     expect(stash.view(ref, 'actor-1')).toEqual({ error: 'selection_expired' })
   })
@@ -81,7 +90,7 @@ describe('TrustSelections 暂存语义（W1 §1：短期单次绑定用户+来�
     const { ref } = stash.stash(dir, 'pick', 'actor-1')
     const first = await stash.run(ref, 'actor-1', 'op-1', async () => ({ response: 'ran', consumed: true }))
     expect(first).toEqual({ consumed: true, response: 'ran' })
-    const second = await stash.run(ref, 'actor-1', 'op-2', async () => 'ran-again')
+    const second = await stash.run(ref, 'actor-1', 'op-2', async () => ({ response: 'ran-again', consumed: true }))
     expect(second).toEqual({ error: 'selection_expired' })
   })
 
@@ -124,7 +133,7 @@ describe('TrustSelections 暂存语义（W1 §1：短期单次绑定用户+来�
   })
 })
 
-describe('confirmTrustOpen（W1 §3：信任写 + 幂等 + 分列反馈）', () => {
+describe('confirmTrustOpen（W1 §3：信任写 + 幂等 + 分列反馈；real-form 回执）', () => {
   test('openOnly：零 grant + 打开 + 消费', async () => {
     const stash = new TrustSelections()
     const { ref } = stash.stash(dir, 'pick', 'actor-1')
@@ -132,22 +141,23 @@ describe('confirmTrustOpen（W1 §3：信任写 + 幂等 + 分列反馈）', () 
     let switched = ''
     const result = await confirmTrustOpen({
       stash, cli: fakeCli({ status: OK_STATUS, calls }),
-      switchProject: async dir => { switched = dir; return { url: 'http://x/?ws=proj-a' } },
+      switchProject: async d => { switched = d; return { url: 'http://x/?ws=proj-a' } },
     }, { ref, actor: 'actor-1', decision: 'openOnly', operationId: 'op-1' })
     expect(calls.grant).toEqual([])
     expect(switched).toBe(dir)
     expect(result).toEqual({ trust: undefined, open: { url: 'http://x/?ws=proj-a' } })
   })
 
-  test('trustAndOpen：fresh expectedRevision grant + 信任/打开分列反馈', async () => {
+  test('trustAndOpen：fresh expectedRevision grant + 回执后真实配置根回读 + 信任/打开分列', async () => {
     const stash = new TrustSelections()
     const { ref } = stash.stash(dir, 'pick', 'actor-1')
     const calls = { grant: [] as string[], status: 0, revoke: 0 }
     const result = await confirmTrustOpen({
-      stash, cli: fakeCli({ status: OK_STATUS, calls, grants: [{ ok: true, workspaceId: 'ws-canonical', revision: 8, direct: true, effective: true }] }),
+      stash, cli: fakeCli({ status: OK_STATUS, statusAfterGrant: AFTER_GRANT, calls, grants: [{ ok: true, workspaceId: 'ws-canonical', revision: 8, result: 'granted' }] }),
       switchProject: async () => ({ url: 'http://x/?ws=proj-a' }),
     }, { ref, actor: 'actor-1', decision: 'trustAndOpen', operationId: 'op-1' })
     expect(calls.grant).toEqual(['ws-canonical@7#op-1'])
+    expect(calls.status).toBe(2)
     expect(result).toEqual({
       trust: { ok: true, workspaceId: 'ws-canonical', revision: 8, direct: true, effective: true },
       open: { url: 'http://x/?ws=proj-a' },
@@ -160,12 +170,12 @@ describe('confirmTrustOpen（W1 §3：信任写 + 幂等 + 分列反馈）', () 
     const calls = { grant: [] as string[], status: 0, revoke: 0 }
     const result = await confirmTrustOpen({
       stash, cli: fakeCli({
-        status: OK_STATUS, calls,
-        grants: [{ ok: false, error: 'revision_conflict' }, { ok: true, workspaceId: 'ws-canonical', revision: 9, direct: true, effective: true }],
+        status: OK_STATUS, statusAfterGrant: AFTER_GRANT, calls,
+        grants: [{ ok: false, error: 'revision_conflict' }, { ok: true, workspaceId: 'ws-canonical', revision: 9, result: 'granted' }],
       }),
       switchProject: async () => ({ url: 'http://x/' }),
     }, { ref, actor: 'actor-1', decision: 'trustAndOpen', operationId: 'op-1' })
-    expect(calls.status).toBe(2)
+    expect(calls.status).toBe(3)
     expect(calls.grant).toEqual(['ws-canonical@7#op-1', 'ws-canonical@7#op-1'])
     expect('trust' in result && result.trust !== undefined && 'ok' in result.trust && result.trust.ok).toBe(true)
   })
@@ -183,6 +193,24 @@ describe('confirmTrustOpen（W1 §3：信任写 + 幂等 + 分列反馈）', () 
     }, { ref, actor: 'actor-1', decision: 'trustAndOpen', operationId: 'op-1' })
     expect(calls.grant.length).toBe(2)
     expect(result).toEqual({ trust: { error: 'revision_conflict', escalated: true }, open: { error: 'not_opened' } })
+    const openOnly = await confirmTrustOpen({
+      stash, cli: fakeCli({ status: OK_STATUS, calls }),
+      switchProject: async () => ({ url: 'http://x/' }),
+    }, { ref, actor: 'actor-1', decision: 'openOnly', operationId: 'op-2' })
+    expect(openOnly).toEqual({ trust: undefined, open: { url: 'http://x/' } })
+  })
+
+  test('workspace_mismatch（A-T07 防换目录撞写）= fail-closed 不切换不消费', async () => {
+    const stash = new TrustSelections()
+    const { ref } = stash.stash(dir, 'pick', 'actor-1')
+    const calls = { grant: [] as string[], status: 0, revoke: 0 }
+    let switched = ''
+    const result = await confirmTrustOpen({
+      stash, cli: fakeCli({ status: OK_STATUS, calls, grants: [{ ok: false, error: 'workspace_mismatch' }] }),
+      switchProject: async d => { switched = d; return { url: 'http://x/' } },
+    }, { ref, actor: 'actor-1', decision: 'trustAndOpen', operationId: 'op-1' })
+    expect(switched).toBe('')
+    expect(result).toEqual({ trust: { error: 'workspace_mismatch' }, open: { error: 'not_opened' } })
     const openOnly = await confirmTrustOpen({
       stash, cli: fakeCli({ status: OK_STATUS, calls }),
       switchProject: async () => ({ url: 'http://x/' }),
@@ -209,50 +237,63 @@ describe('confirmTrustOpen（W1 §3：信任写 + 幂等 + 分列反馈）', () 
     let switched = ''
     await confirmTrustOpen({
       stash, cli: fakeCli({ status: OK_STATUS, calls }),
-      switchProject: async dir => { switched = dir; return { url: 'http://x/' } },
+      switchProject: async d => { switched = d; return { url: 'http://x/' } },
     }, { ref, actor: 'actor-1', decision: 'openOnly', operationId: 'op-1', path: '/etc/passwd' } as never)
     expect(switched).toBe(dir)
   })
 
   test('目录身份重核（dev+ino）：路径同串目录被替换 → selection_expired（身份捕获于暂存时）', async () => {
-    const dir = tmpDir()
-    try {
-      const stash = new TrustSelections()
-      const { ref } = stash.stash(dir, 'pick', 'actor-1')
-      expect(stash.view(ref, 'actor-1')).toEqual({ dir })
-      // 同路径换目录（新 inode——链接换目标/替换的单元形）。
-      rmSync(dir, { recursive: true })
-      mkdirSync(dir, { recursive: true })
-      expect(stash.view(ref, 'actor-1')).toEqual({ error: 'selection_expired' })
-      const outcome = await stash.run(ref, 'actor-1', 'op-1', async () => ({ response: 'x', consumed: true }))
-      expect(outcome).toEqual({ error: 'selection_expired' })
-    } finally { rmSync(dir, { recursive: true, force: true }) }
+    const stash = new TrustSelections()
+    const { ref } = stash.stash(dir, 'pick', 'actor-1')
+    expect(stash.view(ref, 'actor-1')).toEqual({ dir })
+    // 同路径换目录（新 inode——链接换目标/替换的单元形）。
+    rmSync(dir, { recursive: true })
+    mkdirSync(dir, { recursive: true })
+    expect(stash.view(ref, 'actor-1')).toEqual({ error: 'selection_expired' })
+    const outcome = await stash.run(ref, 'actor-1', 'op-1', async () => ({ response: 'x', consumed: true }))
+    expect(outcome).toEqual({ error: 'selection_expired' })
   })
 })
 
-describe('A 契约解析（sample-contract 形；A 卡落地后 real-form 重录）', () => {
+describe('A 契约解析（real-form @A 卡 fcb45dcf handler 逐字；判定单 §3 live 形）', () => {
   test('status 解析：v/workspace_id/revision/direct/inherited/inherited_from/effective/allowed_actions', () => {
     const parsed = parseTrustStatus({
-      v: 1, workspace_id: 'ws-canonical', revision: 7, direct: false, inherited: true,
-      inherited_from: '/parent', effective: true, allowed_actions: ['open', 'grant', 'revoke'],
+      v: 1, workspace_id: 'w-cd6a', revision: 0, direct: false, inherited: false,
+      effective: false, allowed_actions: ['grant', 'revoke'],
     })
     expect(parsed).toEqual({
-      trustAvailable: true, workspaceId: 'ws-canonical', revision: 7, direct: false,
-      inherited: true, inheritedFrom: '/parent', effective: true, allowedActions: ['open', 'grant', 'revoke'],
+      trustAvailable: true, workspaceId: 'w-cd6a', revision: 0, direct: false,
+      inherited: false, effective: false, allowedActions: ['grant', 'revoke'],
     })
+    const inherited = parseTrustStatus({
+      v: 1, workspace_id: 'w-cd6a', revision: 1, direct: false, inherited: true,
+      inherited_from: '/parent-key', effective: true, allowed_actions: ['grant', 'revoke'],
+    })
+    expect(inherited.trustAvailable && inherited.inheritedFrom).toBe('/parent-key')
   })
 
-  test('status 坏形/缺字段 → trustAvailable:false（零伪造）', () => {
+  test('status 读失败 = {v,error} 业务形 rc0（裁决③禁 effective/direct）→ reason = error 码', () => {
+    expect(parseTrustStatus({ v: 1, error: 'config_corrupted' })).toEqual({ trustAvailable: false, reason: 'config_corrupted' })
+    expect(parseTrustStatus({ v: 1, error: 'read_failed' })).toEqual({ trustAvailable: false, reason: 'read_failed' })
     expect(parseTrustStatus(undefined).trustAvailable).toBe(false)
     expect(parseTrustStatus({ v: 2 }).trustAvailable).toBe(false)
     expect(parseTrustStatus({ v: 1 }).trustAvailable).toBe(false)
   })
 
-  test('write 解析：成功形 / revision_conflict / 其他 error', () => {
-    expect(parseTrustWrite({ v: 1, workspace_id: 'ws', revision: 8, direct: true, effective: true }))
-      .toEqual({ ok: true, workspaceId: 'ws', revision: 8, direct: true, effective: true })
-    expect(parseTrustWrite({ error: { code: 'revision_conflict' } })).toEqual({ ok: false, error: 'revision_conflict' })
-    expect(parseTrustWrite({ error: { code: 'storage_corrupt' } })).toEqual({ ok: false, error: 'trust_error' })
+  test('写回执解析（real-form）：成功 = result 形 + operation_id echo；无 direct/effective 字段', () => {
+    expect(parseTrustWrite({ v: 1, workspace_id: 'w-cd6a', revision: 1, result: 'granted', operation_id: 'op-e2e-1' }))
+      .toEqual({ ok: true, workspaceId: 'w-cd6a', revision: 1, result: 'granted' })
+    expect(parseTrustWrite({ v: 1, workspace_id: 'w-cd6a', revision: 2, result: 'revoked', operation_id: 'op-2' }))
+      .toEqual({ ok: true, workspaceId: 'w-cd6a', revision: 2, result: 'revoked' })
+  })
+
+  test('写错误解析：revision_conflict（含 current_revision）/ workspace_mismatch / storage_error / CLI 死', () => {
+    expect(parseTrustWrite({ v: 1, error: 'revision_conflict', current_revision: 1 })).toEqual({ ok: false, error: 'revision_conflict' })
+    expect(parseTrustWrite({ v: 1, error: 'workspace_mismatch' })).toEqual({ ok: false, error: 'workspace_mismatch' })
+    expect(parseTrustWrite({ v: 1, error: 'storage_error' })).toEqual({ ok: false, error: 'trust_error' })
+    expect(parseTrustWrite({ v: 1, error: 'invalid_request' })).toEqual({ ok: false, error: 'trust_error' })
     expect(parseTrustWrite(undefined)).toEqual({ ok: false, error: 'trust_unavailable' })
+    // 旧想象形（direct/effective 成功面）= 非 real-form → trust_error（防误收）。
+    expect(parseTrustWrite({ v: 1, workspace_id: 'ws', revision: 8, direct: true, effective: true })).toEqual({ ok: false, error: 'trust_error' })
   })
 })
