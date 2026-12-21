@@ -103,6 +103,36 @@ describe('W2-T2 七行状态机 routes×store 判据', () => {
     } finally { env.cleanup() }
   })
 
+  test('T7 actor 绑定同源（F4 终裁②）：requestActor = 确认 actor 才放行；他 actor 提交 = 未确认拒绝', async () => {
+    const env = makeEnv()
+    try {
+      // 确认 actor = 浏览器凭据指纹域（端点 credentialActor 同源——组合根实形）
+      const confirm = await env.routes.confirmPermissionMode('browser-cred-1', 'ws1', 'sess1', 'bypassPermissions', true)
+      expect(confirm.status).toBe(200)
+      const rev = (confirm.body as { revision: number }).revision
+      const ok = await env.routes.dispatch(submitBypass(rev) as never, true, 'browser-cred-1')
+      expect(ok.status, '同凭据 actor 提交 → 放行（请求 actor 通道）').toBe(200)
+      const other = await env.routes.dispatch(submitBypass(rev) as never, true, 'browser-cred-2')
+      expect(other.status, '他 actor bypass 提交 = 未确认拒绝（绑定域隔离）').toBe(400)
+      const fallback = await env.routes.dispatch(submitBypass(rev) as never, true)
+      expect(fallback.status, '零请求 actor（非浏览器面）→ options.actorId 域无授权 → 拒').toBe(400)
+    } finally { env.cleanup() }
+  })
+
+  test('T7 createSession 请求 actor 同源：draft 携带以请求 actor 对表（先他 actor 后同 actor——转移消费隔离）', async () => {
+    const env = makeEnv()
+    try {
+      await env.routes.confirmPermissionMode('browser-cred-1', 'ws1', 'draft-1', 'bypassPermissions', true)
+      const revision = env.store.get('browser-cred-1', 'ws1', 'draft-1').revision
+      const stranger = await env.routes.createSession('ws1', 'hi', undefined, undefined, false, undefined, undefined, 'bypassPermissions', true, true, 'draft-1', revision, 'browser-cred-2')
+      expect((stranger.body as { permission?: { applied?: string } }).permission?.applied, '他 actor 建会话 → 授权不可核 default（草稿零消费）').toBe('default')
+      expect(env.store.bypassAuthorizedFor('browser-cred-1', 'ws1', 'draft-1'), '他 actor 失败不消费授权').toBe(true)
+      const ok = await env.routes.createSession('ws1', 'hi', undefined, undefined, false, undefined, undefined, 'bypassPermissions', true, true, 'draft-1', revision, 'browser-cred-1')
+      expect((ok.body as { permission?: { applied?: string } }).permission?.applied, '同 actor 建会话 → bypass 启动').toBe('bypassPermissions')
+      expect(env.store.bypassAuthorizedFor('browser-cred-1', 'ws1', 'draft-1'), '单次转移消费').toBe(false)
+    } finally { env.cleanup() }
+  })
+
   test('R2 失败保留:capabilities 不可用 → 确认 400 + store 零变更', async () => {
     const env = makeEnv({ bypassAvailable: false })
     try {

@@ -286,6 +286,56 @@ describe('格 5 v1.3: /execution/sessions 拆包 fail-closed', () => {
     } finally { /* hosts 清理由 afterAll */ }
   })
 
+  test('W2-T7 POST /execution/sessions：draftKey/authorizationRevision 拆包 + 请求 actor 同源（cookie 全链）', async () => {
+    const dir = mkdtempSync(join(osTmpdir(), 'w2-chain-'))
+    try {
+      const store = new PermissionStateStore(dir)
+      const ws = createWorkspaceAuthorizer()
+      ws.grantWorkspace('ws1', '/tmp/ws1')
+      const upstream = fixtureUpstream({ actorId: () => 'conn-1', workspaceDir: (id) => ws.workspaceDir(id), runTurn: async () => 'completed' })
+      upstream.bypassAvailable = async () => true
+      upstream.permissionCapabilities = async () => ({ auto: true, bypass: true, model: 'm1' })
+      upstream.createSession = async () => ({ sessionId: 'made-' + Math.random().toString(36).slice(2, 8) })
+      const auth = createLaunchAuth({ secret: 'test-secret-0123456789abcdef' })
+      const host = createHttpHost({ sessionHost: createSessionHost({ productId: 'atlascode', scopes: [{ scopeId: 'main', storageDir: '/tmp/does-not-matter' }] }), auth, execution: { upstream, workspaceAuth: ws, permissionState: store, actorId: () => 'host-actor' } })
+      hosts.push(host)
+      const port = await new Promise<number>((resolve) => {
+        host.listen(0, '127.0.0.1', () => {
+          const addr = host.address()
+          resolve(typeof addr === 'object' && addr !== null ? addr.port : 0)
+        })
+      })
+      const token = auth.issueLaunchToken()
+      const redeem = await fetch(`http://127.0.0.1:${port}/auth/redeem?token=${token}`, { headers: { host: `127.0.0.1:${port}` } })
+      const cookie = (redeem.headers.get('set-cookie') ?? '').split(';')[0]
+      const origin = `http://127.0.0.1:${port}`
+      const headers = { host: `127.0.0.1:${port}`, cookie, 'content-type': 'application/json', origin }
+      const confirm = await fetch(`${origin}/execution/permission-mode`, {
+        method: 'POST', headers, body: JSON.stringify({ workspaceId: 'ws1', sessionKey: 'draft-9', mode: 'bypassPermissions', confirmed: true }),
+      })
+      expect(confirm.status).toBe(200)
+      const rev = ((await confirm.json()) as { revision: number }).revision
+      // settle 窗全链：createSession 携草稿引用 + 版本 → 端点拆包透传 +
+      // 请求 actor（cookie 凭据指纹）对表 → 引擎以 bypass 启动（非 default）。
+      const create = await fetch(`${origin}/execution/sessions`, {
+        method: 'POST', headers, body: JSON.stringify({ workspaceId: 'ws1', text: 'hi', permissionMode: 'bypassPermissions', bypassConfirmed: true, draftKey: 'draft-9', authorizationRevision: rev }),
+      })
+      expect(create.status).toBe(200)
+      expect(((await create.json()) as { permission?: { applied?: string } }).permission?.applied,
+        '端点拆包 draftKey/revision + 请求 actor 同源 → bypass 启动').toBe('bypassPermissions')
+      const storeJson = JSON.parse(readFileSync(join(dir, 'permission-state.json'), 'utf8')) as Record<string, { bypassAuthorized?: boolean }>
+      const draftEntry = Object.entries(storeJson).find(([k]) => k.endsWith(',"draft-9"]'))
+      expect(draftEntry?.[1]?.bypassAuthorized, '草稿键单次转移消费（bypass 授权清零）').toBe(false)
+      // 零草稿引用形 → fail-closed default（照开 + 明示）。
+      const plain = await fetch(`${origin}/execution/sessions`, {
+        method: 'POST', headers, body: JSON.stringify({ workspaceId: 'ws1', text: 'hi', permissionMode: 'bypassPermissions', bypassConfirmed: true }),
+      })
+      expect(plain.status).toBe(200)
+      expect(((await plain.json()) as { permission?: { applied?: string } }).permission?.applied).toBe('default')
+      rmSync(dir, { recursive: true, force: true })
+    } finally { /* hosts 清理由 afterAll */ }
+  })
+
   test('forkFromSessionId 合法 string 仍 200 {sessionId}（拆包透传零回归）', async () => {
     const r = await postSessions({ workspaceId: 'ws1', text: 'hi', forkFromSessionId: 'parent-ok' })
     expect(r.status).toBe(200)

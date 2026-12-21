@@ -501,6 +501,11 @@ export function createHttpHost(options: HttpHostOptions): Server {
               rec.permissionMode,
               rec.bypassConfirmed,
               origin === 'http://' + req.headers.host && isLoopbackRequest({ host: req.headers.host, origin }),
+              // W2-T7：settle 窗草稿引用 + 授权版本 + 请求 actor（凭据指纹域
+              // = 确认域同源——actor 绑定跨 confirm/submit/createSession 一致）。
+              rec.draftKey,
+              rec.authorizationRevision,
+              credentialActor(req, cookieName),
             )
             sendJson(res, result.status, result.body)
             return
@@ -554,7 +559,9 @@ export function createHttpHost(options: HttpHostOptions): Server {
             return
           }
           const result = await executionRoutes.dispatch(body as Parameters<typeof executionRoutes.dispatch>[0],
-            origin === 'http://' + req.headers.host && isLoopbackRequest({ host: req.headers.host, origin }))
+            origin === 'http://' + req.headers.host && isLoopbackRequest({ host: req.headers.host, origin }),
+            // W2-T7：请求 actor 同源（gate = 确认域——F4 终裁② actor 绑定）。
+            credentialActor(req, cookieName))
           sendJson(res, result.status, result.body)
           return
         }

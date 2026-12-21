@@ -1,0 +1,163 @@
+/**
+ * WPERM-2（W2-T7）· 宿主授权态真形腿族——store 落盘/多标签陈旧/派生不继承。
+ *
+ * 预注册（04 工单 v1.3 §W2 七行状态机的 pw 真形面；w2PermissionRoutes.test.ts
+ * 单元判据的 e2e 侧——真实浏览器 + 真实安装件 + 真实 store 文件）：
+ * - **S1（T4 主断言真形 + store 落盘）**：settle 窗确认（新会话面板零会话
+ *   确认 → POST permission-mode 200）→ 首条 Bash 任务 → 引擎以 bypass 启动
+ *  （回执「实际生效 · Bypass」+ marker 落盘 + 零审批卡）；store 真形断言：
+ *   `<cfgDir>/permission-state.json` 存在、0600、恰一 bypassAuthorized 条目
+ *   且键尾 = 真实 sessionId（草稿键单次转移消费——uuid 条目留存但授权清零）。
+ * - **S2（R6 多标签陈旧）**：同会话双页——页 2 退出（setMode default）→
+ *   重确认（revision 递增）→ 页 2 bypass 直过；页 1 陈旧 revision 提交 →
+ *   409 stalePermissionRevision 明示面（错误详情含 HTTP 409 + 宿主现值）+
+ *   草稿保留 + marker 零落盘。
+ * - **S3（R7 派生不继承）**：bypass 会话（marker 直过）→ 派生新建（源
+ *   显示态随面板）→ 派生会话 fail-closed default：审批卡复现 + marker 零
+ *   落盘（源授权零复制——草稿键已消费 + 版本递增双保险）。
+ * - 环境：co-install tar 直置（ATLASWEB_TGZ + ATLASCODE_TGZ，PATH 单段钉）；
+ *   假模型 w0138-mock-model.mjs；ATLASCODE_TGZ 缺失 → 腿内条件 skip
+ *   （wperm1 同判例）。判据源：04 工单 v1.3 §W2 + 预注册 v2 @8b28114。
+ */
+import { existsSync, statSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { expect, test, type Page } from '@playwright/test'
+import { cleanupInstalled, installTgz, requireCandidateTgz, type InstalledApp } from './fixtures/installedApp'
+import { requireAtlascodeTgz, startW0138Env, type W0138Handle } from './fixtures/w0138Harness'
+import { installReclaimBarrier } from './fixtures/reclaimBarrier'
+installReclaimBarrier('wperm2-state')
+
+const codeTgz = requireAtlascodeTgz()
+const SKIP_REASON = 'ATLASCODE_TGZ not set — wperm2 legs run as placeholder pass (wperm1 conditional-arm precedent); set ATLASCODE_TGZ to the isolated atlascode 0.1.157 tgz to exercise for real'
+
+let app: InstalledApp | undefined
+let envA: W0138Handle | undefined
+let envB: W0138Handle | undefined
+let envC: W0138Handle | undefined
+
+test.beforeAll(async () => {
+  if (!codeTgz) { process.stderr.write(`wperm2: ${SKIP_REASON}\n`); return }
+  const webTgz = requireCandidateTgz()
+  app = installTgz(webTgz)
+  // 腿 S1：settle 窗主断言 + store 真形（marker-st1）
+  envA = await startW0138Env({ webTgz, codeTgz: codeTgz!, markerPath: join(app.installDir, 'marker-st1') })
+  // 腿 S2：多标签陈旧（marker-st2a/b/c 同目录）
+  envB = await startW0138Env({ webTgz, codeTgz: codeTgz!, markerPath: join(app.installDir, 'marker-st2a') })
+  // 腿 S3：派生不继承（marker-sd1 源 + sd2 派生）
+  envC = await startW0138Env({ webTgz, codeTgz: codeTgz!, markerPath: join(app.installDir, 'marker-sd1') })
+})
+
+test.afterAll(async () => {
+  await envA?.close()
+  await envB?.close()
+  await envC?.close()
+  cleanupInstalled(app)
+})
+
+/** W2 会话级 Bypass 开启（新会话面板形——确认走宿主 POST 端点）。 */
+async function enableBypass(page: Page): Promise<void> {
+  await page.getByLabel('本轮权限').selectOption('bypassPermissions')
+  const dialog = page.locator('[data-exec-bypass-dialog]')
+  await expect(dialog).toBeVisible({ timeout: 10_000 })
+  await dialog.locator('[data-exec-bypass-confirm]').click()
+  await expect(page.locator('[data-exec-bypass-active]')).toBeVisible({ timeout: 10_000 })
+}
+
+async function submitFirst(page: Page, text: string): Promise<void> {
+  await page.getByRole('textbox', { name: '首条消息' }).fill(text)
+  await page.getByRole('button', { name: '发送' }).click()
+}
+
+test('S1 settle 窗主断言真形：零会话确认 → 首条 bypass 启动 + store 0600 落盘（单次转移后恰一会话键条目）', async ({ page }) => {
+  test.skip(!codeTgz, SKIP_REASON)
+  const env = envA!
+  await page.goto(env.redeemUrl)
+  await enableBypass(page)
+  await submitFirst(page, '请用 Bash 工具创建标记文件 marker-st1。')
+  await expect(page.getByText('实际生效 · Bypass')).toBeVisible({ timeout: 60_000 })
+  expect(await page.locator('[data-exec-approval]').count()).toBe(0)
+  await expect.poll(() => existsSync(join(app!.installDir, 'marker-st1')), { timeout: 30_000 }).toBe(true)
+  await expect(page).toHaveURL(/session=([A-Za-z0-9-]+)/, { timeout: 30_000 })
+  const sid = /session=([A-Za-z0-9-]+)/.exec(page.url())?.[1]
+  expect(sid, '会话 id 可解析（store 键断言前件）').toBeTruthy()
+  // store 真形：宿主配置根 permission-state.json（0600），单次转移后
+  // 恰一 bypassAuthorized 条目且绑定真实 sessionId（草稿键授权清零留存）。
+  const storePath = join(env.configDir, 'permission-state.json')
+  await expect.poll(() => existsSync(storePath), { timeout: 10_000 }).toBe(true)
+  expect(statSync(storePath).mode & 0o777, 'store 文件 0600（安全复审②单主面）').toBe(0o600)
+  const store = JSON.parse(readFileSync(storePath, 'utf8')) as Record<string, { mode?: string; revision?: number; bypassAuthorized?: boolean }>
+  const authorized = Object.entries(store).filter(([, e]) => e.bypassAuthorized === true)
+  expect(authorized.length, '恰一 bypass 授权条目（草稿键消费 + 会话键获授权）').toBe(1)
+  expect(authorized[0]![0].endsWith(`,"${sid}"]`), '授权条目键 = 真实 sessionId（单次转移）').toBe(true)
+  expect(authorized[0]![1].mode).toBe('bypassPermissions')
+  expect(authorized[0]![1].revision).toBeGreaterThanOrEqual(1)
+})
+
+test('S2 R6 多标签陈旧：页 2 退出+重确认 → 页 2 直过；页 1 陈旧版本提交 → 409 明示 + 草稿保留', async ({ page }) => {
+  test.skip(!codeTgz, SKIP_REASON)
+  test.setTimeout(180_000)
+  const env = envB!
+  const marker = (n: string): string => join(app!.installDir, `marker-st2-${n}`)
+  // 页 1：确认 → 首条直过（会话 live，revision 1）
+  await page.goto(env.redeemUrl)
+  await enableBypass(page)
+  await submitFirst(page, '请用 Bash 工具创建标记文件 marker-st2a。')
+  await expect(page.getByText('实际生效 · Bypass')).toBeVisible({ timeout: 60_000 })
+  await expect.poll(() => existsSync(marker('a')), { timeout: 30_000 }).toBe(true)
+  await expect(page.locator('[data-exec-queue]')).toHaveCount(0, { timeout: 60_000 })
+  // 页 2（同 context 同凭据）：hydrate → 退出（setMode default）→ 重确认
+  //（revision 递增）→ bypass 直过（页 2 版本新鲜）。
+  const page2 = await page.context().newPage()
+  await page2.goto(page.url())
+  await expect(page2.locator('[data-exec-permission-unconfirmed]')).toHaveCount(0, { timeout: 30_000 })
+  await expect(page2.locator('[data-exec-bypass-active]')).toBeVisible({ timeout: 30_000 })
+  await page2.locator('[data-exec-bypass-exit]').click()
+  await expect(page2.locator('[data-exec-bypass-active]')).toBeHidden({ timeout: 10_000 })
+  await enableBypass(page2)
+  await page2.locator('[data-exec-input]').fill('请用 Bash 工具创建标记文件 marker-st2b。')
+  await page2.locator('[data-exec-submit]').click()
+  await expect.poll(() => existsSync(marker('b')), { timeout: 60_000 }).toBe(true)
+  await expect(page2.locator('[data-exec-queue]')).toHaveCount(0, { timeout: 60_000 })
+  // 页 1（陈旧 revision）：提交 → 409 stalePermissionRevision 明示面 +
+  // 草稿保留 + marker 零落盘（宿主 revision = 唯一依据）。
+  const staleText = '请用 Bash 工具创建标记文件 marker-st2c。'
+  await page.locator('[data-exec-input]').fill(staleText)
+  await page.locator('[data-exec-submit]').click()
+  const err = page.locator('[data-exec-error]')
+  await expect(err).toBeVisible({ timeout: 30_000 })
+  const detail = await err.locator('details').textContent()
+  expect(detail).toContain('HTTP 409')
+  expect(detail).toContain('宿主现值')
+  await expect(page.locator('[data-exec-input]')).toHaveValue(staleText)
+  await expect.poll(() => existsSync(marker('c')), { timeout: 5_000 }).toBe(false)
+})
+
+test('S3 R7 派生不继承：bypass 会话 → 派生新建 → 派生 fail-closed default（审批卡复现 + marker 零落盘）', async ({ page }) => {
+  test.skip(!codeTgz, SKIP_REASON)
+  test.setTimeout(180_000)
+  const env = envC!
+  // 源会话：bypass 直过（marker-sd1）
+  await page.goto(env.redeemUrl)
+  await enableBypass(page)
+  await submitFirst(page, '请用 Bash 工具创建标记文件 marker-sd1。')
+  await expect(page.getByText('实际生效 · Bypass')).toBeVisible({ timeout: 60_000 })
+  await expect.poll(() => existsSync(join(app!.installDir, 'marker-sd1')), { timeout: 30_000 }).toBe(true)
+  await expect(page.locator('[data-exec-queue]')).toHaveCount(0, { timeout: 60_000 })
+  await expect(page.locator('[data-exec-permission-unconfirmed]')).toHaveCount(0, { timeout: 30_000 })
+  // 派生新建：源显示态随面板（select 仍 Bypass——用户零改动），草稿键已
+  // 消费 + 版本递增 → 授权不可核 → fail-closed default + 明示分列。
+  await page.locator('[data-new-task]').click()
+  const deriveCheck = page.locator('[data-new-session-derive-check]')
+  await expect(deriveCheck).toBeVisible({ timeout: 30_000 })
+  await deriveCheck.check()
+  await expect(page.getByLabel('本轮权限')).toHaveValue('bypassPermissions', { timeout: 10_000 })
+  await submitFirst(page, '请用 Bash 工具创建标记文件 marker-sd2。')
+  // 派生会话：URL 换新 session；引擎以 default 启动 → Bash 审批卡复现
+  // （R7 授权零复制的行为本体）+ marker 零落盘。
+  await expect(page).toHaveURL(/session=([A-Za-z0-9-]+)/, { timeout: 30_000 })
+  await expect(page.locator('[data-exec-approval]')).toBeVisible({ timeout: 60_000 })
+  await expect.poll(() => existsSync(join(app!.installDir, 'marker-sd2')), { timeout: 5_000 }).toBe(false)
+  // 显示面随 hydrate 回真（引擎生效 = 审批）。
+  await expect(page.locator('[data-exec-permission-unconfirmed]')).toHaveCount(0, { timeout: 30_000 })
+  await expect(page.getByLabel('本轮权限')).toHaveValue('default', { timeout: 30_000 })
+})

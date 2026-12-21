@@ -73,7 +73,7 @@ export interface ExecutionDispatchResult {
 
 export interface ExecutionRoutes {
   probe: () => { enabled: boolean; supportedV: number }
-  dispatch: (command: WebExecutionCommand, local?: boolean) => Promise<ExecutionDispatchResult>
+  dispatch: (command: WebExecutionCommand, local?: boolean, requestActor?: string) => Promise<ExecutionDispatchResult>
   /** 格 5（④ 新建会话）：POST /execution/sessions——host 侧预校验同族
    * （workspace 授权对表 + text 非空）后直调 upstream.createSession（route
    * 层新入口，不经 kernel 命令并型——pinned 0.1.146 无 session.create
@@ -84,7 +84,7 @@ export interface ExecutionRoutes {
    * 注入钉，§5-3）→ 违 400 {code:'invalidRequest'} 且 engine 零触达。
    * v1.2/v1.3 类型钉：签名 unknown（拆包裸值透传）——键在场非 string
    * 静默降 undefined = 200 假新会话缺口，预验在此 fail-closed。 */
-  createSession(workspaceId: string, text: string, forkFromSessionId?: unknown, attachments?: unknown, live?: boolean, references?: unknown, model?: unknown, permission?: unknown, bypassConfirmed?: unknown, local?: boolean, draftKey?: unknown, authorizationRevision?: unknown): Promise<ExecutionDispatchResult>
+  createSession(workspaceId: string, text: string, forkFromSessionId?: unknown, attachments?: unknown, live?: boolean, references?: unknown, model?: unknown, permission?: unknown, bypassConfirmed?: unknown, local?: boolean, draftKey?: unknown, authorizationRevision?: unknown, requestActor?: string): Promise<ExecutionDispatchResult>
   /** B2 队列读投影（纯投影，零执法）。 */
   terminalSnapshot: (ws: string, session: string) => WebExecutionEvent | undefined
   pendingSnapshot: (ws: string, session: string) => WebExecutionEvent[]
@@ -235,7 +235,7 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
     },
     approvalPreview,
     probe: () => ({ enabled: true, supportedV: 0 }),
-    dispatch: async (command, local = false) => {
+    dispatch: async (command, local = false, requestActor = undefined) => {
       if (typeof command?.type !== 'string' || !(WRITE_COMMAND_TYPES as readonly string[]).includes(command.type)) {
         return {
           status: 400,
@@ -287,7 +287,9 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
           if (!options.permissionState) {
             return rejectPermission('Bypass 宿主授权态未接线（fail-closed）。')
           }
-          const gateActor = options.actorId?.() ?? options.upstream.actorId()
+          // W2-T7：请求 actor 同源（端点 credentialActor 域 = 确认域）——
+          // 缺省（非浏览器面/单测）回落 options.actorId 组合根域。
+          const gateActor = requestActor ?? options.actorId?.() ?? options.upstream.actorId()
           if (!options.permissionState.bypassAuthorizedFor(gateActor, command.bind.workspaceId, command.bind.sessionId)) {
             return rejectPermission('Bypass 未在宿主确认或授权已退出（未确认 · 按审批呈现）。')
           }
@@ -346,7 +348,7 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
     // 格 5（④ 新建会话）：host 侧预校验同族（E1 授权对表 + 首发 turn 必携
     // 文本），拒且 upstream 零触达；引擎失败 → 502（上游面，非客户端错形
     // 4xx）——message 透传（诊断面），code=engineSessionCreateFailed。
-    createSession: async (workspaceId, text, forkFromSessionId, attachments, live, references, model, mode, bypassConfirmed, local = false, draftKey = undefined, authorizationRevision = undefined) => {
+    createSession: async (workspaceId, text, forkFromSessionId, attachments, live, references, model, mode, bypassConfirmed, local = false, draftKey = undefined, authorizationRevision = undefined, requestActor = undefined) => {
       if (typeof workspaceId !== 'string' || workspaceId.length === 0 || !options.workspaceAuth.isGranted(workspaceId)) {
         return {
           status: 403,
@@ -363,7 +365,7 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
       let appliedMode: PermissionMode = 'default'
       let permissionNotice: string | undefined
       if (mode === 'bypassPermissions') {
-        const actor = options.actorId?.() ?? (options.upstream as { actorId?: () => string }).actorId?.()
+        const actor = requestActor ?? options.actorId?.() ?? (options.upstream as { actorId?: () => string }).actorId?.()
         const key = typeof draftKey === 'string' && draftKey.length > 0 ? draftKey : undefined
         const rev = authorizationRevision
         const authorized = options.permissionState !== undefined && key !== undefined
@@ -460,7 +462,7 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
         // 按 bypass 启动）+ 草稿键消费（setMode default——同草稿二次不复用）。
         const transferOn = (sessionId: string): void => {
           if (appliedMode !== 'bypassPermissions' || !options.permissionState) return
-          const actor = options.actorId?.() ?? (options.upstream as { actorId?: () => string }).actorId?.()
+          const actor = requestActor ?? options.actorId?.() ?? (options.upstream as { actorId?: () => string }).actorId?.()
           if (actor === undefined) return
           options.permissionState.confirmBypass(actor, workspaceId, sessionId)
           if (typeof draftKey === 'string' && draftKey.length > 0) {
