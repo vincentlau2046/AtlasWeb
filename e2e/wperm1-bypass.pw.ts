@@ -226,6 +226,11 @@ test('T06 核心形：Bypass 连续三轮直过 → 刷新续接（显示真相�
   // = 分支判别本体：引擎生效面先行（usePermissionMode 回显 = 引擎真值），
   // 显示面 select 随后钉显示真相不变量（select 值 == 引擎生效值）。
   await page.reload()
+  // W1/243 意图预选形（手册验收行「刷新 → 切回会话」的直译）：reload 后 bare
+  // ?session= = 意图暂存（工作区选择不绕行）→ 选择确认 = 切回会话（意图消费
+  // → 会话重绑）。
+  await expect(page.locator('[data-workspace-list]')).toBeVisible({ timeout: 30_000 })
+  await page.locator('[data-workspace-option="main"]').click()
   await expect(page.locator('[data-exec-composer]')).toBeVisible({ timeout: 30_000 })
   await expect(page.getByText('实际生效 · Bypass')).toBeVisible({ timeout: 30_000 })
   // RED 形态分流（预注册分支协议，两形态皆不静默不适配）：本断言 RED 而

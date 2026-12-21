@@ -106,6 +106,11 @@ async function boot(): Promise<() => void> {
         credential: connection.credential ?? '',
       },
       ...(initialSessionId !== undefined ? { initialSessionId } : {}),
+      // W1/243 意图预选豁免信号：mount URL 带 token = redeem 深链（一次性 token
+      // 消费 = 授权本体）→ web-code 侧 session 意图立即消费（不暂存）。token 已
+      // 在此剥取（takeLaunchToken），web-code 侧 launchToken 恒空——信号须显式
+      // 传递。
+      ...(launchToken !== undefined ? { initialSessionImmediate: true } : {}),
       anchorStorage: typeof sessionStorage !== 'undefined' ? sessionStorage : null,
       // B3 设置注入（F9）：产品唯一受支持设置族 = 主题；store 结构面满足
       // web-code ThemeSettingsLike（fail-closed 校验在 web-brand host）。

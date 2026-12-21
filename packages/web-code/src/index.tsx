@@ -76,6 +76,9 @@ export interface WebCodeConfig {
   /** Product mode id (web-mode registry); defaults to Code. */
   modeId?: string
   /** A3 URL ?session=<id>（当前选择提示；读取不等于授权——凭据面独立裁决）。 */
+  /** W1/243 意图预选豁免信号（main.tsx 传）：mount URL 带 token = redeem 深链
+   *  → session 意图立即消费（不暂存）。 */
+  initialSessionImmediate?: boolean
   initialSessionId?: string
   /** A3 阅读锚持久化面（浏览器 = sessionStorage；缺省/null = 不读写）。 */
   anchorStorage?: Storage | null
@@ -258,15 +261,36 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
     if (unsubscribeSelection !== null) ctx.effect?.(() => unsubscribeSelection)
   }
 
-  // A3 刷新恢复：URL ?session=<id> → 打开该会话并恢复阅读锚（锚指向的
-  // 消息不存在 → 视图 anchorMissed 明示面，不跳其他会话）。scope 单一
-  // （'main'）；读取不等于授权——服务端凭据面独立裁决。
+  // A3 刷新恢复 → **W1/243 意图预选**（04 工单 + review 裁示「URL = 意图预选
+  // 不绕工作区选择」）：bare ?session=<id> = 意图暂存不自动开——mount 暂存，
+  // 工作区选择确认后一次性消费（零 hint 零选择 fail-closed 不变）。豁免集
+  // （review：豁免不得成为「URL 绕选择」后门——各豁免 = 选择面已被授权本体
+  // 覆盖或不存在）：① token redeem 深链（initialSessionImmediate = main.tsx
+  // takeLaunchToken 实证，一次性 token 消费 = 授权本体）；② personal（projectId
+  // 在场 = 单工作区无选择面可绕）；③ 零选择面装配（workspaceSelection 缺）；
+  // ④ workspace hint 深链（binding() 非空 = URL 显式命名已授权工作区）。锚恢
+  // 复在读时点取（消费时锚仍指向原消息 → anchorMissed 明示面不变）。
   if (config.initialSessionId !== undefined) {
-    const anchor = readAnchor(config.anchorStorage ?? null, 'main', config.initialSessionId)
-    void controller.openTarget({
-      sessionId: config.initialSessionId,
-      ...(anchor !== null ? { messageId: anchor.messageId, offsetPx: anchor.offsetPx } : {}),
-    })
+    const openWithAnchor = (): void => {
+      const anchor = readAnchor(config.anchorStorage ?? null, 'main', config.initialSessionId)
+      void controller.openTarget({
+        sessionId: config.initialSessionId,
+        ...(anchor !== null ? { messageId: anchor.messageId, offsetPx: anchor.offsetPx } : {}),
+      })
+    }
+    if (config.initialSessionImmediate === true || config.execution?.projectId !== undefined
+        || workspaceSelection === null || config.execution!.binding() !== null) {
+      openWithAnchor()
+    } else {
+      let consumed = false
+      const unsubscribeIntent = workspaceSelection.subscribe(() => {
+        if (consumed || workspaceSelection!.getSnapshot() === null) return
+        consumed = true
+        unsubscribeIntent()
+        openWithAnchor()
+      })
+      ctx.effect?.(() => unsubscribeIntent)
+    }
   }
 
   // A3 URL 同步：当前选择回写 ?session=<id>（null 选择剥除参数）。
