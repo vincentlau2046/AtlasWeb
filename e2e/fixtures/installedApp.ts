@@ -25,7 +25,7 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, join, relative } from 'node:path'
 import { sanitizePathLikeEngine } from './sanitizePath.ts'
 import { minimalProfileSettings } from './engineProfile.ts'
-import { reapChild, registerChild } from './childRegistry'
+import { reapChild, registerChild, sweepRegisteredChildren } from './childRegistry'
 
 export interface InstalledManifest {
   name: string
@@ -81,7 +81,13 @@ export function mkdtempSafe(prefix: string): string {
 
 /** 尽力清理临时安装根（installTgz 返回值的父目录）。 */
 export function cleanupInstalled(app: InstalledApp): void {
-  try { rmSync(join(app.installDir, '..'), { recursive: true, force: true }) } catch { /* best effort */ }
+  // teardown 加固（F4 修复批 2026-12-22，Mac wweb1-control ENOTEMPTY）：
+  // 先 reap 后 rm——注册子全量 TERM 扫杀（存活宿主树 = rm 期间写入源）
+  // + 300ms 沉降窗（TERM 后异步写尾随）+ rmSync 重试（macOS fs 尾随
+  // 竞态首 rm ENOTEMPTY 面；Linux 历跑幸存）。
+  try { sweepRegisteredChildren() } catch { /* best effort */ }
+  try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300) } catch { /* best effort */ }
+  try { rmSync(join(app.installDir, '..'), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }) } catch { /* best effort */ }
 }
 
 /** 离线安装候选 tgz：临时 HOME + 空 npm 缓存，PATH 不做任何假设注入。 */

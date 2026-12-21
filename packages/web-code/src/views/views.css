@@ -294,6 +294,10 @@ body[data-ds-dark-theme] {
   body .web-code-edit-btn {
     width: 44px;
     height: 44px;
+    /* 触标字体无关地板（F4 修复批 2026-12-22，Mac SF Pro 度量 <44 面）：
+       width/height 钉外再钉 min（布局上下文/度量差不吃触标判据）。 */
+    min-width: 44px;
+    min-height: 44px;
   }
 
   /* 44px 钮位重算：copy 右锚 8px + 44px + 6px 间距 = 58；edit 再 +50 = 108。 */

@@ -68,10 +68,15 @@ async function personalTrustEnv(opts: { envPath?: string; parentTrusted?: boolea
   const decoy = join(home, 'decoy')
   mkdirSync(candidate, { recursive: true })
   mkdirSync(decoy, { recursive: true })
+  // 别名对齐（F4 修复批 2026-12-22，Mac /var↔/private/var 首跑暴露）：
+  // 预置/注册表路径全走 canonical 形——decoy（boot 首项）原形 = /var 形，
+  // 与 realpath 后的 parent/canonical 键混形 = fixture 自不一致（继承串
+  // 不匹配根因）。Linux 无 /var 别名 → 历跑幸存。判据零松。
+  const decoyCanonical = realpathSync(decoy)
   const canonical = realpathSync(candidate)
   mkdirSync(join(home, '.atlasweb'), { recursive: true })
   // decoy 首项 = boot 工作区（personal 启动取注册表首项）；candidate 次项 = 切换候选。
-  writeFileSync(join(home, '.atlasweb', 'workspaces.json'), JSON.stringify([{ path: decoy }, { path: canonical }]))
+  writeFileSync(join(home, '.atlasweb', 'workspaces.json'), JSON.stringify([{ path: decoyCanonical }, { path: canonical }]))
   if (opts.parentTrusted || opts.childDirectTrusted) {
     // 预置信任态走 ~/.atlas/.atlas.json（copyPersonalConfig 随拷入 boot/nested
     // cfg——本波产品修；CLI 实读面 = 实例 cfg，非 ~/.atlas 本身）。
@@ -84,8 +89,8 @@ async function personalTrustEnv(opts: { envPath?: string; parentTrusted?: boolea
   const handle = await launchInstalledBinPersonal(installed, { home, ...(opts.envPath !== undefined ? { envPath: opts.envPath } : {}) })
   const dataDir = join(home, '.atlasweb')
   return {
-    home, candidate, canonical, decoy, handle,
-    trustFile: join(personalPaths(dataDir, decoy).cfgDir, '.atlas.json'),
+    home, candidate, canonical, decoy: decoyCanonical, handle,
+    trustFile: join(personalPaths(dataDir, decoyCanonical).cfgDir, '.atlas.json'),
     nestedTrustFile: join(personalPaths(dataDir, canonical).cfgDir, '.atlas.json'),
   }
 }
