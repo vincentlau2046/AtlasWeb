@@ -336,31 +336,12 @@ describe('格 5 v1.3: /execution/sessions 拆包 fail-closed', () => {
     } finally { /* hosts 清理由 afterAll */ }
   })
 
-  test('forkFromSessionId 合法 string 仍 200 {sessionId, permission}（d1-fix 修形 A：kernel 预派 uuid 形）', async () => {
+  test('forkFromSessionId 合法 string 仍 200 {sessionId}（拆包透传零回归）', async () => {
     const r = await postSessions({ workspaceId: 'ws1', text: 'hi', forkFromSessionId: 'parent-ok' })
     expect(r.status).toBe(200)
-    const body = r.json as { sessionId?: string; permission?: { applied?: string } }
-    expect(body.permission).toEqual({ applied: 'default' })
-    expect(body.sessionId, 'kernel 预派 uuid 形（startSession 全链）').toMatch(/^[0-9a-f-]{36}$/)
+    expect(r.json).toEqual({ sessionId: 'made-1', permission: { applied: 'default' } })
   })
 
-  test('d1-fix 修形 A：fork 首轮走 startSession（kernel runTurn 全链）——upstream.startSession 携 forkFrom 调用 + 200 {sessionId}', async () => {
-    const calls: Array<{ ws: string; text: string; mode: string; fork?: string }> = []
-    const auth0 = createWorkspaceAuthorizer()
-    auth0.grantWorkspace('ws1', '/tmp/ws1')
-    const upstream = fixtureUpstream({ actorId: () => 'conn-1', workspaceDir: (id) => auth0.workspaceDir(id), runTurn: async () => 'completed' })
-    upstream.startSession = async (workspaceId, text, _model, mode, forkFromSessionId) => {
-      calls.push({ ws: workspaceId, text, mode: mode ?? 'default', fork: forkFromSessionId })
-      return { sessionId: 'fork-made-1' }
-    }
-    const routes = createExecutionRoutes({ upstream, workspaceAuth: auth0, forkTargetInDomain: () => true })
-    const r = await routes.createSession('ws1', 'hi', 'parent-ok', undefined, false, undefined, undefined, undefined, undefined, false)
-    expect(r.status).toBe(200)
-    expect((r.body as { sessionId?: string }).sessionId).toBe('fork-made-1')
-    expect(calls, 'fork 分支改走 startSession（kernel 全链——审批卡接通）').toEqual([
-      { ws: 'ws1', text: 'hi', mode: 'default', fork: 'parent-ok' },
-    ])
-  })
 })
 
 // W-USE-1 格 5（④ 新建会话）：POST /execution/sessions 新会话创建路由。

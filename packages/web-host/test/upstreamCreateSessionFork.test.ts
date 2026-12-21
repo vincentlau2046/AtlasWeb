@@ -101,13 +101,11 @@ describe('W-DLV-1 T1: routes.createSession forkFromSessionId host 预验', () =>
     expect(touches()).toBe(0)
   })
 
-  test('d1-fix 修形 A：合法 fork id 走 kernel startSession（uuid 预派形）；非 fork 仍 creator', async () => {
+  test('合法 fork id 透传 creator；缺省（undefined）不透传键', async () => {
     const { routes } = makeEnv()
     const ok = await routes.createSession('ws1', 'hi', 'parent-abc.123')
     expect(ok.status).toBe(200)
-    const body = ok.body as { sessionId?: string; permission?: { applied?: string } }
-    expect(body.permission).toEqual({ applied: 'default' })
-    expect(body.sessionId, 'kernel 预派 uuid 形（startSession 全链）').toMatch(/^[0-9a-f-]{36}$/)
+    expect(ok.body).toEqual({ sessionId: 'made-fork-parent-abc.123', permission: { applied: 'default' } })
 
     const plain = await routes.createSession('ws1', 'hi')
     expect(plain.status).toBe(200)
@@ -137,14 +135,13 @@ describe('W-DLV-1 T1: routes.createSession forkFromSessionId host 预验', () =>
     expect(touches()).toBe(0)
   })
 
-  test('store-hit forkFrom 走 kernel startSession（oracle 命中形；creator 零 fork 触达）', async () => {
+  test('store-hit forkFrom 透传 creator（oracle 命中形）', async () => {
     const { routes, touches } = makeEnv({ forkTargetInDomain: (_wsId, id) => id === 'present-1' })
     const ok = await routes.createSession('ws1', 'hi', 'present-1')
     expect(ok.status).toBe(200)
-    const body = ok.body as { sessionId?: string }
-    expect(body.sessionId, 'kernel 预派 uuid 形').toMatch(/^[0-9a-f-]{36}$/)
+    expect(ok.body).toEqual({ sessionId: 'made-fork-present-1', permission: { applied: 'default' } })
 
-    expect(touches(), 'creator 零 fork 触达（fork 改走 kernel runTurn 全链）').toBe(0)
+    expect(touches()).toBe(1)
   })
 
   test('oracle 缺省 → fail-closed 400 零触达（禁静默放宽缺省形）', async () => {
