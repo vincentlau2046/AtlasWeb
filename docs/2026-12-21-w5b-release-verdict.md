@@ -3,9 +3,9 @@
 - 成文：2026-12-21（全量重录收口）；回票对象：Atlasweb-F4（复核 + 05 双端验收触发）+ Atlasweb-review（复验）
 - 工单：docs/2026-12-20-w0138-web-w1-w5-ticket.md §W5；W5-a 预检 = docs/2026-12-21-w5a-precheck.md（F4 已销账）；引擎侧 = 0.1.158 rider 在役（F4 裁定 ④，亲核令「宿主链即时开闸」）
 - 波链（本卡）：9654b25（carrier bump 0.1.158——双 manifest + 双锁）→ 47a4c9a（fix(d1) 修形 A 复用 + forkTurns 竞态修复）→ 64a5169（bump 0.1.38 四点契约 + 双锁随行）
-- 候选件：`@atlaswork/atlasweb` **0.1.38 终候选**（/tmp/w2-t7/cand038[c]/atlaswork-atlasweb-0.1.38.tgz）
-  - **终 sha256：`d6222050d49acacc07afbbde662c997832002c7f248b4a3202e5dc92a9dc05dd`**（§5 rider 链后重建 = 发布件；前值 12beb925→fd85bb2c 均被后续 rider 废弃，pw 终账对此件跑出）
-  - sha512Base64：`sha512-fPxHvF4Fh5FdcXToJwL3re9crQdW7xFUn+BO16BCZPFYeLrlxIqYT1k76zwvcTgVqV5XznOdVwksJvYjmxaBKA==`
+- 候选件：`@atlaswork/atlasweb` **0.1.38 终候选**（/tmp/w2-t7/cand038[d]/atlaswork-atlasweb-0.1.38.tgz）
+  - **终 sha256：`3f2e80e7d68566eaacc22ec2c4705a509feb9de876e4fd0f5f987ad547fd1f48`**（Mac 差分修复批 @5444c5a 后第四轮 = 发布件；废弃链 12beb925→fd85bb2c→d6222050，pw 终账对此件跑出）
+  - sha512Base64：`sha512-M4KPj2KZ4B4GOqAH0ER+aWB3FWuphONDwvRc3k80yamJWOe0m6hbs6z75dbH9Qibl62EBOG0rjkfZuzBRCJB1g==`
 - **配对：Web 0.1.38 ↔ Code 0.1.158**——包内 manifest `atlaswebCarrier = {version: "0.1.158", runtimeSha256: 31cfde30…a49b}` 实证（tar 解包直读）。
 - 定向验证候选（竞态修复首验）：891a5c1953829912（0.1.37 树 + carrier 0.1.158，d1/S3/L1 三绿在案；0.1.38 终账候选随之重建覆盖）。
 
