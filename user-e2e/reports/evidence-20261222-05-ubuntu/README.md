@@ -7,7 +7,7 @@
 
 - **截图 16 张**：全部 = page.screenshot 视口捕获（零浏览器 chrome/地址栏入画）；redeem URL（含一次性 token）从未渲染进页面内容（应用 redeem 即剥除 URL）——逐张 token 面检零命中。
 - **engine-wire.log / engine-argv.log**（tee shim 引擎 stdout/argv 全量留档）：真实凭据直查零命中——providers.iff.apiKey 值 0 次、Bearer/Authorization 0 次、历次 redeem token 串 0 次。模式扫描 24 命中全为 `inputTokens`/`maxOutputTokens`/`permission_denials` 类遥测字段假阳。
-- **host-personal-launch.log**：启动器 stdout（ready/redeem 行含一次性 token——**已用废 token**，每次重启轮换即废，无重放价值；保留 = 启动形证据）。数据目录路径 = 验收隔离沙箱（非用户真实路径）。
+- **host-personal-launch.log**：启动器 stdout（ready/redeem 行——**redeem token 已掩码 @review 独立扫描必改**：完整 43 字符明文曾落仓，现 = 前 8 位 + 「已废一次性令牌·重启轮换即废」注记；该 token 随实例 teardown 失效，零活体风险，掩码 = 死密钥不入档纪律）。数据目录路径 = 验收隔离沙箱（非用户真实路径）。
 - 用户真实 ~/.atlas / live :8940 / 生产路径：零入档。
 
 ## 清单
