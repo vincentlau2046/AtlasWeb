@@ -156,6 +156,58 @@ describe('W2-T2 七行状态机 routes×store 判据', () => {
       expect(body.bypassAuthorized).toBe(true)
     } finally { env.cleanup() }
   })
+
+  test('R3 接收结果与实际执行分列:确认回执带 mode + revision（显示态单源）', async () => {
+    const env = makeEnv()
+    try {
+      const confirm = await env.routes.confirmPermissionMode('actor-a', 'ws1', 'sess1', 'bypassPermissions', true)
+      const body = confirm.body as { mode?: string; revision?: number; bypassAuthorized?: boolean }
+      expect(body.mode).toBe('bypassPermissions')
+      expect(typeof body.revision).toBe('number')
+      expect(body.bypassAuthorized).toBe(true)
+    } finally { env.cleanup() }
+  })
+
+  test('T6 授权后重读:probe 每调用新鲜（能力翻转后 confirm 随动，零陈旧缓存）', async () => {
+    let bypassOk = false
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'w2routes-')))
+    try {
+      const auth0 = createWorkspaceAuthorizer()
+      auth0.grantWorkspace('ws1', join(dir, 'ws1'))
+      mkdirSync(join(dir, 'ws1'), { recursive: true })
+      const upstream = createExecutionUpstream({ actorId: () => 'actor-a', workspaceDir: (id) => auth0.workspaceDir(id), runTurn: async () => 'completed' })
+      upstream.permissionCapabilities = async () => ({ auto: true, bypass: bypassOk, model: 'm1' })
+      upstream.bypassAvailable = async () => bypassOk
+      const store = new PermissionStateStore(join(dir, 'cfg'))
+      mkdirSync(join(dir, 'cfg'), { recursive: true })
+      const routes = createExecutionRoutes({ upstream, workspaceAuth: auth0, permissionState: store, actorId: () => 'actor-a' })
+      const first = await routes.confirmPermissionMode('actor-a', 'ws1', 'sess1', 'bypassPermissions', true)
+      expect(first.status).toBe(400)
+      bypassOk = true // 能力翻转（信任/配置变更后真值）
+      const second = await routes.confirmPermissionMode('actor-a', 'ws1', 'sess1', 'bypassPermissions', true)
+      expect(second.status, '重读随动（零陈旧缓存）').toBe(200)
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
+
+  test('T6 标过期:probe 抛错 = fail-closed 400（store 保留最后已确认态，禁未证实高权限）', async () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'w2routes-')))
+    try {
+      const auth0 = createWorkspaceAuthorizer()
+      auth0.grantWorkspace('ws1', join(dir, 'ws1'))
+      mkdirSync(join(dir, 'ws1'), { recursive: true })
+      const upstream = createExecutionUpstream({ actorId: () => 'actor-a', workspaceDir: (id) => auth0.workspaceDir(id), runTurn: async () => 'completed' })
+      upstream.permissionCapabilities = async () => { throw new Error('cli probe failed') }
+      upstream.bypassAvailable = async () => { throw new Error('cli probe failed') }
+      const store = new PermissionStateStore(join(dir, 'cfg'))
+      mkdirSync(join(dir, 'cfg'), { recursive: true })
+      store.confirmBypass('actor-a', 'ws1', 'sess1') // 最后已确认态在案
+      const routes = createExecutionRoutes({ upstream, workspaceAuth: auth0, permissionState: store, actorId: () => 'actor-a' })
+      const r = await routes.confirmPermissionMode('actor-a', 'ws1', 'sess1', 'auto', true)
+      expect(r.status, 'probe 失败 = fail-closed 400 非抛穿 500').toBe(400)
+      expect((r.body as { code?: string }).code).toBe('permissionModeUnavailable')
+      expect(store.get('actor-a', 'ws1', 'sess1').mode, '最后已确认信息保留').toBe('bypassPermissions')
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
 })
 
 describe('W2-T3/T4 settle 窗目标语义（F4 防走样钉:已确认 Bypass 携带不落 default）', () => {

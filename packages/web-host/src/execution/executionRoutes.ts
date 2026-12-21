@@ -497,10 +497,20 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
         return { status: 400, body: { code: 'permissionModeUnavailable', message: 'Bypass 须显式确认。', retryable: false } }
       }
       if (mode !== 'default') {
-        const caps = await options.upstream.permissionCapabilities?.(workspaceId)
+        // W2-T6 授权后重读 + 标过期（F4 W1 集成缝裁）：probe 每调用新鲜
+        //（零缓存）；probe 失败 = fail-closed 400（最后已确认态保留在 store，
+        // 禁未证实高权限——非 500 抛穿）。
+        let caps: Awaited<ReturnType<NonNullable<ExecutionUpstream['permissionCapabilities']>>> | undefined
+        try {
+          caps = await options.upstream.permissionCapabilities?.(workspaceId)
+        } catch {
+          caps = undefined
+        }
         const available = mode === 'auto'
           ? caps?.auto === true
-          : (caps?.bypass ?? true) && Boolean(await options.upstream.bypassAvailable?.(workspaceId))
+          : (caps?.bypass ?? true) && await (async () => {
+            try { return Boolean(await options.upstream.bypassAvailable?.(workspaceId)) } catch { return false }
+          })()
         if (!available) {
           return { status: 400, body: { code: 'permissionModeUnavailable', message: mode === 'auto' ? '当前工作区或模型不支持自动模式。' : '当前 AtlasCode 运行环境不支持 Bypass。', retryable: false } }
         }
