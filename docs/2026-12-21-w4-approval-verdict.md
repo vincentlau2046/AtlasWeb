@@ -21,11 +21,12 @@
 - **0.1.156 陷阱守**：default 模式 spawn 零 `--permission-mode`（普通审批匹配已存规则依赖 CLI 不显式传——勿擅改钉，runner 负控腿）。
 - **敏感内容负控记档**（§W4-5）：分享/导出 = 客户端会话模型（conversationToMarkdown/sessionSnapshot）——审批预览命令内容宿主侧 livePreviews 零涉导出面。
 
-## 3. d1-fix 插卡（F4 裁定执行，详 W2 判定单 §6 + 修形 A 记录）
+## 3. d1-fix 插卡（修形 A → 实证纠正 → 复归，Shape 11 候裁）
 
-- 派生会话首回合审批卡缺失 = 宿主接收面（tee shim 实证引擎已发；upstream.ts:575 auto-deny 占位淘汰）；修形 A = fork 首轮走 kernel runTurn 全链（startSession += forkFromSessionId + forkTurns 注册表 + forkForSession spawn `--resume <源> --fork-session --session-id <预派>`，0.1.157 同 consum honoring 直证）。
-- **d1-derive-approval.pw.ts RED→GREEN**（gate 判据钉提前兑现）；wperm2 S3 升级满 R7 本体（派生审批卡 + 待批窗零执行 + store 零复制 + hydrate 回真）；W2 红线零动（transferOn 照旧/源授权零继承）。
-- bun 全仓 1077 = 1072/4/1（恒红集零新增）。
+- **修形 A 落地→复归全记**：fork 首轮审批卡缺失 = 宿主接收面（tee shim 实证引擎已发 approval_request；upstream.ts:575 auto-deny 占位）。修形 A（kernel turn + `--session-id <预派>` ∧ `--resume --fork-session`）落地后 d1 腿 RED→GREEN，**但全量 pw wdlv1 L1 新红复盘 + engine dist 取证：0.1.157 该组合 honors 强制 id 却弃父转录继承**（restore.ts sessionIdOverride 仅 !forkSession 分支生效）——派生丢上下文重于审批卡缺失 → **复归** @499ec94（routes fork 分支回专用 runner；L1/creator 契约三腿复归绿；d1 腿回 RED 披露面恢复；startSession forkFrom 形参 + forkTurns 机制保留为桥接案载体）。
+- **证据课**：旗标实证须双向（honoring ∧ 副作用）——单侧实证不完整即落码 = L1 gate 兜住。
+- **Shape 11 桥接案候 F4 裁**（kernel turn 绑 engine 派 id + live-fork 桥 waiter——requestApproval 全链 kernel 权威；引擎原生 fork 语义不动）：①全做（d1 判据保绿，upstream.ts 流循环抽出共用 ~150-200 行）/ ②复归现状 + d1 披露（gate 判据重裁，候引擎 0.1.158）/ ③桥接只接 approval 通道。
+- wperm2 S3 升级满 R7 断言形保留（d1 修复落地即满断言；现状 = S3 于派生卡缺席形下以 store 断言 + hydrate 回真承载——S4 非派生形承载行为本体）。bun 全仓 1077 = 1072/4/1（恒红集）。
 
 ## 4. 门面账（终账候选随 S2 重建后落位）
 
