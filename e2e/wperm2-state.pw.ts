@@ -180,17 +180,21 @@ test('S3 R7 派生隔离（store 断言面）：派生 createSession 授权不�
   const sid2 = /session=([A-Za-z0-9-]+)/.exec(page.url())?.[1]
   expect(sid2).toBeTruthy()
   expect(sid2).not.toBe(sid1)
-  // store 断言本体：授权条目数不增（派生零复制——恰源会话一条）且派生
-  // sessionKey 零 bypass 条目。
+  // 行为本体（d1-fix 后派生 = 正常会话审批语义）：授权不可核 → fail-closed
+  // default → **审批卡复现**（派生首回合审批通道接通——d1-fix 前此面缺失）
+  // + 引擎零 bypass 执行（待批窗 marker 零落盘）。
+  await expect(page.locator('[data-exec-approval]')).toBeVisible({ timeout: 60_000 })
+  await expect.poll(() => existsSync(join(app!.installDir, 'marker-sd2')), { timeout: 5_000 }).toBe(false)
+  // store 断言本体：授权条目数不增（派生零复制）且派生 sessionKey 零 bypass。
   await expect.poll(() => existsSync(storePath), { timeout: 10_000 }).toBe(true)
   const store = JSON.parse(readFileSync(storePath, 'utf8')) as Record<string, { mode?: string; bypassAuthorized?: boolean }>
   const authorized = Object.entries(store).filter(([, e]) => e.bypassAuthorized === true)
   expect(authorized.length, '授权条目数不增（源授权零复制到派生）').toBe(before)
   expect(authorized.every(([k]) => !k.endsWith(`,"${sid2}"]`)), '派生 sessionKey 零 bypass 授权').toBe(true)
-  // 行为面：引擎零 bypass 执行（marker 零落盘；D1 披露——审批卡面缺失由
-  // S4 非派生形承载，此处不断言卡）。
-  await expect.poll(() => existsSync(join(app!.installDir, 'marker-sd2')), { timeout: 30_000 }).toBe(false)
-  // 显示面随 hydrate 回真（引擎生效 = 审批）。
+  // 显示面随回合 settle + hydrate 回真（拒绝卡 → 回合终 → 引擎生效 = 审批）。
+  await page.getByRole('button', { name: '拒绝' }).click()
+  await expect(page.locator('[data-exec-approval]')).toBeHidden({ timeout: 30_000 })
+  await expect(page.locator('[data-exec-queue]')).toHaveCount(0, { timeout: 60_000 })
   await expect(page.locator('[data-exec-permission-unconfirmed]')).toHaveCount(0, { timeout: 30_000 })
   await expect(page.getByLabel('本轮权限')).toHaveValue('default', { timeout: 30_000 })
 })
