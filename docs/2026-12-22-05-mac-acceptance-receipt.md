@@ -11,7 +11,7 @@
 1. **round-3 全量**（独占，对 3f2e80e7）：pw 128@19 = **122 passed / 5 failed / 1 skipped**（12.5m）——wui1 mobile 375 ✓ + wweb1-control L1 ✓（修复批收效转绿）；5 红全 wtrust1 家族（rig fail-closed 修形当时未及上远端 + 仓内陈旧树遮蔽，见根因链）；d1 腿真跑 GREEN（13.0s，非 placeholder）、L5 探针修复后 GREEN。
 2. **wtrust1 族补跑**（bun install 刷新后）：**6 passed / 1 skipped（DEG-a 旧引擎条件腿，设计 skip）/ 0 failed**（44.1s）——T01-a/T02-a/T02-b/T02-c/T03-a 全绿。
 3. **合成终账：128 腿 = 127 passed + 1 条件 skip / 0 failed**。splice 披露：stale 树仅染 REPO_ROOT/.bin 回退腿 = wtrust1 族（spawn PATH REPO_ROOT/node_modules/.bin 无条件第二位，installedApp.ts:534）；其余腿 ATLASCODE_TGZ 钉不受染；两账同件同引擎钉。
-4. 证据：user-e2e/reports/evidence-20261222-05-mac/（三腿 trace.zip + /api/projects 响应体 + error-context + 两轮 log + 补跑摘录）。
+4. 证据：user-e2e/reports/evidence-20261222-05-mac/——三腿现场各两实体文件（`wtrust1.pw.ts-T01-a…/`、`-T02-a…/`、`-T02-c…/` 下 `trace.zip` + `error-context.md`）+ `api-projects-response-bodies.md`（响应体自 trace 内嵌 network 快照提取成文）+ `wtrust1-supplementary-summary.md`（补跑核平摘录）+ `logs/pw-rerun-final{2,3}.log`（两轮全量 log，受 `*.log` ignore 规则工作树留档——Ubuntu 列 engine-wire.log 同形态）。
 
 ## wtrust1 5 红根因链（已获 F4 采认，平台差分假象破译）
 

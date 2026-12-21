@@ -4,11 +4,12 @@
 
 ## 内容
 
-- `wtrust1.pw.ts-T01-a…/`、`wtrust1.pw.ts-T02-a…/`、`wtrust1.pw.ts-T02-c…/`：三腿诊断轮现场（trace.zip + error-context.md），--trace on、机器独占、Safari 实例/隧道静默
-- `api-projects-response-bodies.md`：三腿 /api/projects 响应体提取（根因决定性证据：trust 探针 `trustAvailable:false reason:unavailable version:0.1.156`）
+- `wtrust1.pw.ts-T01-a…/`、`wtrust1.pw.ts-T02-a…/`、`wtrust1.pw.ts-T02-c…/`：三腿诊断轮现场（每腿 = `trace.zip` + `error-context.md` 两实体文件），--trace on、机器独占、Safari 实例/隧道静默
+- `api-projects-response-bodies.md`：三腿 /api/projects 响应体提取（自各腿 trace.zip 内嵌 network 快照提取成文；根因决定性证据：trust 探针 `trustAvailable:false reason:unavailable version:0.1.156`）
 - `wtrust1-supplementary-summary.md`：bun install 刷新后 wtrust1 族补跑核平账（6/1，transcript 摘录形）
 - `logs/pw-rerun-final2.log`：d6222050 轮全量账（120/7/1，7 红簇首现轮）
 - `logs/pw-rerun-final3.log`：round-3 全量账（122/5/1，wui1/wweb1 修复批转绿轮）
+- 注：logs/ 两件受仓 `*.log` ignore 规则不入 git（Ubuntu 列 engine-wire.log 等同形态——工作树留档 + README 引用），实体在落仓机工作树。
 
 回执文档：`docs/2026-12-22-05-mac-acceptance-receipt.md`
 
