@@ -236,16 +236,29 @@ test('L5: host SIGTERM reaps the engine process group (reap rider A-form)', asyn
   // → shutdown 首步 reapAll）→ 引擎独立组内灭（自然终 ≈ 40s+，10s 内死 =
   // 组杀实证）。
   const host = await launchInstalledBinExecution(installed)
-  // 引擎定位 = host bin 直子（pgrep -P——cmdline 模式串可误中他进程内嵌文
-  // 本，探针实勘 207400 假阳面；直子关系无歧义）。
+  // 引擎定位（L5 探针归属修复，F4 派单 2026-12-22）：旧首行法 = 归属歧义
+  // ——宿主直子含短命 CLI 探针（--version / permissions capabilities /
+  // tasks snapshot：回合中 ~2s 轮询，tee argv 实锚），pgrep -P 首行可落
+  // 探针（其 pgid = 宿主组）→ detached 断言假红（Mac 107/108 唯红 +
+  // Linux 冻结红同因）。修形 = 全量直子扫描 + 引擎双形标记：turn 进程
+  // 早期 argv 携 --output-format stream-json，预热后引擎自改写进程标题
+  // 为 'atlascode'（cmdline 同步改写，进程表实勘）——探针族两形皆无。
+  // ps -ww 全宽（管道默认宽截断长 -p 文本，首勘踩坑）；断言本体不动
+  // （该直子 pgid === pid = detached 独立组证据，挂直子层）。
   const findEngine = (): { pid: number; pgid: number } | null => {
-    try {
-      const out = execFileSync('pgrep', ['-P', String(host.pid)], { encoding: 'utf8' }).trim()
-      const pid = Number(out.split('\n')[0])
-      if (!Number.isInteger(pid) || pid <= 0) return null
-      const pgid = Number(execFileSync('ps', ['-o', 'pgid=', '-p', String(pid)], { encoding: 'utf8' }).trim())
-      return { pid, pgid }
-    } catch { return null }
+    let out: string
+    try { out = execFileSync('pgrep', ['-P', String(host.pid)], { encoding: 'utf8' }).trim() } catch { return null }
+    for (const line of out ? out.split('\n') : []) {
+      const pid = Number(line)
+      if (!Number.isInteger(pid) || pid <= 0) continue
+      try {
+        const cmdline = execFileSync('ps', ['-ww', '-o', 'command=', '-p', String(pid)], { encoding: 'utf8' }).trim()
+        if (cmdline !== 'atlascode' && !/--output-format[ =]stream-json/.test(cmdline)) continue
+        const pgid = Number(execFileSync('ps', ['-ww', '-o', 'pgid=', '-p', String(pid)], { encoding: 'utf8' }).trim())
+        return { pid, pgid }
+      } catch { continue }
+    }
+    return null
   }
   const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true } catch { return false } }
   try {
