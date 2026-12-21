@@ -1,13 +1,11 @@
 import { extraHost, extraAuthority } from '../../../tests/loopbackFixture'
+import { scrubProxyEnv } from '../../../tests/loopbackNoProxy'
 import { describe, expect, test } from 'bun:test'
 
 // launchCli seam 禁代理加固（F4 rider 2026-12-21，W5-b 判定单 §3 勘正条实证）：
-// 本文件 spawn 真 CLI 子进程 + 对 127.0.0.2 authority 直连 fetch——Bun fetch 遵从
-// ambient 代理（http_proxy 等），而 no_proxy 豁免表通常只列 127.0.0.1 不含
-// 127.0.0.2（loopback 族）→ fence 拒绝腿经代理收 502 假红（环境翻转因子，
-// 不该在 gate 恒红集）。进程级卸载代理变量：spawn 子进程继承 + 本进程 fetch
-// 双面同收；服务端 seam 测试零出网需求，卸载零副作用。
-for (const k of ['HTTP_PROXY', 'http_proxy', 'HTTPS_PROXY', 'https_proxy', 'ALL_PROXY', 'all_proxy']) delete process.env[k]
+// 本文件 spawn 真 CLI 子进程 + 对 127.0.0.2 authority 直连 fetch——ambient 代
+// 理劫持面见 tests/loopbackNoProxy.ts 头注。
+scrubProxyEnv()
 
 // 启动入口 seam（裁定 ③，E2E-01/02 锚定面）：
 // spawn `bun packages/web-host/src/launchCli.ts --port 0 --secret … --scope id=dir`

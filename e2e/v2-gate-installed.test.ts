@@ -24,7 +24,12 @@ import { spawn } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { scrubProxyEnv } from '../tests/loopbackNoProxy'
 import { installTgz, type InstalledApp } from './fixtures/installedApp.ts'
+
+// 禁代理加固（review 回票第二处，2026-12-21）：③ fence 腿对 extraAuthority
+// （127.0.0.2）直连 fetch——ambient 代理劫持面见 tests/loopbackNoProxy.ts 头注。
+scrubProxyEnv()
 
 const tgz = process.env.ATLASWEB_TGZ
 const gateable = typeof tgz === 'string' && tgz.startsWith('/')
