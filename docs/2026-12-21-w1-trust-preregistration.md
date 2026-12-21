@@ -1,4 +1,32 @@
-# W1 目录选择与信任——预注册草案（2026-12-21，atlasweb-main 测试实施；04 工单 v1.3 W1 卡，F4 派单开工授权 2026-12-21；候 review 预审 + F4 复核）
+# W1 目录选择与信任——预注册（2026-12-21，atlasweb-main 测试实施；04 工单 v1.3 W1 卡，F4 派单开工授权；review 预审批准 2026-12-21 + 四裁示折入）
+
+## review 预审裁示（2026-12-21，全数折入）
+
+1. **包装 shim 三件**：(a) 拦截面 = `permissions trust` 命令形**精确前缀匹配**（非子串，防误拦真引擎其他 permissions 子命令）；(b) 固定样本应答按 A 卡冻结契约文本预注册（腿文件头注 sample-contract 形）；(c) W5 正式包重录照旧。
+2. **TTL 5 分钟**：自宿主暂存起算（非对话框打开起算）；过期应答 = 明确「选择已过期，请重选」+ 对话框回选择步，禁静默失败。
+3. **/api/projects action 扩展三件**：(a) 全 action 过既有宿主认证 + 本机同源 + 目标授权检查；(b) **页面永不传路径**——cwd 一律宿主从暂存引用解析（落成断言）；(c) wire 形 + 错误码（expired/conflict/unavailable）预注册入档（本文档 §host 面）。
+4. **conflict 重读恰一轮**：再冲突 = 上浮用户决（重试/放弃/仅打开），禁无限循环禁静默覆盖；自动重读仅限 revision 解析，不改写意图本体。
+
+**结构性条件（sample-form）**：trust 腿 = **sample-contract 形**（引擎 0.1.156 无 trust 命令面）——腿头显式标注；**升级触发 = A 卡（0.1.157）落地 → 对照真引擎重录转 real-form**；**F4 gate 判据裁定（2026-12-21 会签）= real-form 必需**：开发期 sample-form 合法作中间证据，0.1.38 gate 面必须在 Code 0.1.157 正式件上 real-form 重录（信任写入 = 核心交付，样本验收不顶真验收；重录窗口在 gate 前）。
+
+**243 豁免绑死**：豁免必须绑 token redeem 流（一次性 token 消费 = 授权本体）；bare ?session= 永远只是预选不自动开——豁免不得成为「URL 绕选择」后门。257 改形 + L3 前置照此落。
+
+**双脸注记（T06-F fixture 复用关系）**：wtrust1 env 的 UI trust 显示走 **shim**（cliPath 包装）；引擎 Auto 门走**真 `.atlas.json` 种子**（T06-F fixture）——两张脸不混用不合并。
+
+## 精确 --list 推导（预注册纪律）
+
+新文件 `e2e/wtrust1.pw.ts` 9 腿：
+1. T01-a pick 取消零变化（零跳转零记最近零写信任）
+2. T01-b 仅打开（打开成功 + status 回读信任未写入 + Auto 原因与入口 + 审批对话正常）
+3. T02-a 信任并打开（grant 成功 + status direct=true + 真实配置根回读一致）
+4. T02-b 撤销（仅直接授权移除 + 父级继承 effective 保持 + 最近记录不变）
+5. T02-c 幂等（同 operationId 重试双发零二次写 + revision_conflict 单轮重读后成功）
+6. T03-a 父级继承展示（inherited_from 祖先链）+ 仅目标直接记录变更（他项目零串）
+7. T03-b 同名目录/符号链接别名 realpath 重核（引用变化拒绝）
+8. DEG-a 旧引擎降级（trustAvailable=false 显文 + 仅打开可用 + 实际版本呈）
+9. DEG-b 零伪造写入（降级路径 shim/引擎 grants 零变更）
+
+243 族 = 既有腿改形（first-wave:257 转绿 + wweb1 L3 前置调整），零新增。**canon 116@16 → 125@17**（--list 实测核随实施）。
 
 ## 勘察基线（实施前置事实，全数在案）
 
