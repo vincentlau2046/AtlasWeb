@@ -24,6 +24,7 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  utimesSync,
   writeFileSync,
   writeSync,
 } from 'node:fs'
@@ -220,6 +221,57 @@ describe('自举序（必改 4）', () => {
     closeSync(fd)
     bootstrapPersonalData(dataDir, home)
     expect((statSync(secretPath).mode & 0o777)).toBe(0o644)
+  })
+})
+
+describe('copyPersonalConfig 跳拷 rider（F4 裁定 2026-12-21：镜像覆盖缺陷修——per-file last-writer-wins）', () => {
+  test('① 引擎后写保全：dst 新于 src → boot 不打回（凭据回退类丢失消除）', () => {
+    const home = tempHome()
+    mkdirSync(join(home, '.atlas'), { recursive: true })
+    writeFileSync(join(home, '.atlas', 'settings.json'), '{"v":1}')
+    writeFileSync(join(home, '.atlas', '.credentials.json'), '{"c":1}')
+    const dataDir = join(home, '.atlasweb')
+    bootstrapPersonalData(dataDir, home)
+    const paths = personalPaths(dataDir)
+    const settings = join(paths.cfgDir, 'settings.json')
+    // 引擎侧后写（ATLAS_CONFIG_DIR = 引擎正常配置目录：token 刷新/模型变更
+    // 落自己的 cfg）→ dst mtime 更新。再 boot：dst 不得被 ~/.atlas 旧镜像打回。
+    writeFileSync(settings, '{"v":1,"engineWrite":"token-refreshed"}')
+    utimesSync(join(home, '.atlas', 'settings.json'), 1000, 1000) // src 钉旧 mtime（确定性）
+    bootstrapPersonalData(dataDir, home)
+    expect(readFileSync(settings, 'utf8')).toBe('{"v":1,"engineWrite":"token-refreshed"}')
+  })
+  test('② src 更新传播：用户改 ~/.atlas（src 新于 dst）→ boot 照常拷贝', () => {
+    const home = tempHome()
+    mkdirSync(join(home, '.atlas'), { recursive: true })
+    writeFileSync(join(home, '.atlas', 'settings.json'), '{"v":1}')
+    const dataDir = join(home, '.atlasweb')
+    bootstrapPersonalData(dataDir, home)
+    const paths = personalPaths(dataDir)
+    const settings = join(paths.cfgDir, 'settings.json')
+    // 引擎后写在先（dst 新）→ 用户随后改源（src 更新）→ 传播照常。
+    writeFileSync(settings, '{"v":1,"engineWrite":"x"}')
+    writeFileSync(join(home, '.atlas', 'settings.json'), '{"v":2,"userEdit":true}')
+    utimesSync(join(home, '.atlas', 'settings.json'), 5000, 5000)
+    utimesSync(settings, 1000, 1000)
+    bootstrapPersonalData(dataDir, home)
+    expect(readFileSync(settings, 'utf8')).toBe('{"v":2,"userEdit":true}')
+  })
+  test('③ byte 等 → 零重写（dst 旧但内容同 src：mtime 不翻，消观察者抖动）', () => {
+    const home = tempHome()
+    mkdirSync(join(home, '.atlas'), { recursive: true })
+    writeFileSync(join(home, '.atlas', 'settings.json'), '{"v":1}')
+    const dataDir = join(home, '.atlasweb')
+    bootstrapPersonalData(dataDir, home)
+    const paths = personalPaths(dataDir)
+    const settings = join(paths.cfgDir, 'settings.json')
+    // dst 与 src 字节相等但 dst mtime 旧（等值回置形）——byte 等跳写生效即零 mtime 翻。
+    utimesSync(settings, 1000, 1000)
+    utimesSync(join(home, '.atlas', 'settings.json'), 2000, 2000)
+    const before = statSync(settings).mtimeMs
+    bootstrapPersonalData(dataDir, home)
+    expect(statSync(settings).mtimeMs).toBe(before)
+    expect(readFileSync(settings, 'utf8')).toBe('{"v":1}')
   })
 })
 

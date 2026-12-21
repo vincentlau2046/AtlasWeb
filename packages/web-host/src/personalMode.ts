@@ -26,7 +26,7 @@ import { ProjectRegistry, directory, available, projectKey } from './projectRegi
  */
 import { spawn, type ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { accessSync, chmodSync, closeSync, constants as fsConstants, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs'
+import { accessSync, chmodSync, closeSync, constants as fsConstants, existsSync, mkdirSync, openSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { homedir, userInfo, constants as osConstants } from 'node:os'
 import { join } from 'node:path'
@@ -115,7 +115,17 @@ function copyPersonalConfig(home: string, paths: ReturnType<typeof personalPaths
     const src = join(atlasSrc, name)
     const dst = join(paths.cfgDir, name)
     if (existsSync(src)) {
-      writeFileSync(dst, readFileSync(src), { mode: 0o600 })
+      // 跳拷 rider（F4 裁定 2026-12-21，npmEntryPersonal 三腿）：root cfg =
+      // 引擎正常配置目录（ATLAS_CONFIG_DIR）——旧镜像无条件整文件覆盖会把引
+      // 擎后写（token 刷新/模型变更）打回 = 凭据回退类数据丢失。per-file
+      // last-writer-wins：byte 等跳写（消 mtime 抖动）+ dst 新于 src 跳拷
+      // （引擎后写保全）；src 更新（用户改 ~/.atlas）照常传播。
+      const data = readFileSync(src)
+      if (existsSync(dst)) {
+        if (data.equals(readFileSync(dst))) continue
+        if (statSync(dst).mtimeMs > statSync(src).mtimeMs) continue
+      }
+      writeFileSync(dst, data, { mode: 0o600 })
       chmodSync(dst, 0o600) // 既有文件再刷新时 writeFileSync mode 不追改 → 显式钉 0600
     } else {
       warnings.push(
