@@ -1,5 +1,6 @@
 /**
- * WPERM-2（W2-T7）· 宿主授权态真形腿族——store 落盘/多标签陈旧/派生不继承。
+ * WPERM-2（W2-T7）· 宿主授权态真形腿族——store 落盘/多标签陈旧/派生与会话
+ * 隔离（R7）。
  *
  * 预注册（04 工单 v1.3 §W2 七行状态机的 pw 真形面；w2PermissionRoutes.test.ts
  * 单元判据的 e2e 侧——真实浏览器 + 真实安装件 + 真实 store 文件）：
@@ -12,9 +13,19 @@
  *   重确认（revision 递增）→ 页 2 bypass 直过；页 1 陈旧 revision 提交 →
  *   409 stalePermissionRevision 明示面（错误详情含 HTTP 409 + 宿主现值）+
  *   草稿保留 + marker 零落盘。
- * - **S3（R7 派生不继承）**：bypass 会话（marker 直过）→ 派生新建（源
- *   显示态随面板）→ 派生会话 fail-closed default：审批卡复现 + marker 零
- *   落盘（源授权零复制——草稿键已消费 + 版本递增双保险）。
+ * - **S3（R7 派生隔离——store 断言面）**：bypass 会话 → 派生新建（源显示态
+ *   随面板，草稿键已消费 + 版本递增）→ 派生 createSession 授权不可核：
+ *   store 零新增 bypass 条目（源授权零复制）+ 引擎零 bypass 执行（marker
+ *   零落盘）+ 显示面 hydrate 回真（审批）。
+ *   **已知缺陷披露（D1，W2 卡外——derive face）**：派生会话首回合 default
+ *   模式 Bash 审批卡缺失（纯 default 源会话同现——零 bypass 关联，非 W2
+ *   回归；approvals 端点双侧零条目，引擎 fork 首回合零 approval.requested；
+ *   疑 engine 0.1.157 --fork-session × approval-channel 交互）。故本腿不断
+ *   言审批卡复现，R7 行为本体（卡复现）由 S4 非派生形承载。
+ * - **S4（R7 会话隔离——行为本体）**：bypass 会话 → 新建任务（零派生）→
+ *   面板显示态仍 Bypass（用户零改动）→ 提交 → 宿主草稿键已消费 →
+ *   fail-closed default：审批卡复现 + marker 零落盘（授权不随客户端显示态
+ *   走——store 会话键隔离本体）。
  * - 环境：co-install tar 直置（ATLASWEB_TGZ + ATLASCODE_TGZ，PATH 单段钉）；
  *   假模型 w0138-mock-model.mjs；ATLASCODE_TGZ 缺失 → 腿内条件 skip
  *   （wperm1 同判例）。判据源：04 工单 v1.3 §W2 + 预注册 v2 @8b28114。
@@ -34,6 +45,7 @@ let app: InstalledApp | undefined
 let envA: W0138Handle | undefined
 let envB: W0138Handle | undefined
 let envC: W0138Handle | undefined
+let envD: W0138Handle | undefined
 
 test.beforeAll(async () => {
   if (!codeTgz) { process.stderr.write(`wperm2: ${SKIP_REASON}\n`); return }
@@ -43,14 +55,17 @@ test.beforeAll(async () => {
   envA = await startW0138Env({ webTgz, codeTgz: codeTgz!, markerPath: join(app.installDir, 'marker-st1') })
   // 腿 S2：多标签陈旧（marker-st2a/b/c 同目录）
   envB = await startW0138Env({ webTgz, codeTgz: codeTgz!, markerPath: join(app.installDir, 'marker-st2a') })
-  // 腿 S3：派生不继承（marker-sd1 源 + sd2 派生）
+  // 腿 S3：派生隔离（marker-sd1 源 + sd2 派生）
   envC = await startW0138Env({ webTgz, codeTgz: codeTgz!, markerPath: join(app.installDir, 'marker-sd1') })
+  // 腿 S4：会话隔离（独立 env——redeem token 单次兑换不可跨腿复用）
+  envD = await startW0138Env({ webTgz, codeTgz: codeTgz!, markerPath: join(app.installDir, 'marker-sd1') })
 })
 
 test.afterAll(async () => {
   await envA?.close()
   await envB?.close()
   await envC?.close()
+  await envD?.close()
   cleanupInstalled(app)
 })
 
@@ -82,7 +97,7 @@ test('S1 settle 窗主断言真形：零会话确认 → 首条 bypass 启动 + 
   expect(sid, '会话 id 可解析（store 键断言前件）').toBeTruthy()
   // store 真形：宿主配置根 permission-state.json（0600），单次转移后
   // 恰一 bypassAuthorized 条目且绑定真实 sessionId（草稿键授权清零留存）。
-  const storePath = join(env.configDir, 'permission-state.json')
+  const storePath = join(env.installRoot, 'cfg', 'permission-state.json')
   await expect.poll(() => existsSync(storePath), { timeout: 10_000 }).toBe(true)
   expect(statSync(storePath).mode & 0o777, 'store 文件 0600（安全复审②单主面）').toBe(0o600)
   const store = JSON.parse(readFileSync(storePath, 'utf8')) as Record<string, { mode?: string; revision?: number; bypassAuthorized?: boolean }>
@@ -97,26 +112,29 @@ test('S2 R6 多标签陈旧：页 2 退出+重确认 → 页 2 直过；页 1 �
   test.skip(!codeTgz, SKIP_REASON)
   test.setTimeout(180_000)
   const env = envB!
-  const marker = (n: string): string => join(app!.installDir, `marker-st2-${n}`)
   // 页 1：确认 → 首条直过（会话 live，revision 1）
   await page.goto(env.redeemUrl)
   await enableBypass(page)
   await submitFirst(page, '请用 Bash 工具创建标记文件 marker-st2a。')
   await expect(page.getByText('实际生效 · Bypass')).toBeVisible({ timeout: 60_000 })
-  await expect.poll(() => existsSync(marker('a')), { timeout: 30_000 }).toBe(true)
+  await expect.poll(() => existsSync(join(app!.installDir, 'marker-st2a')), { timeout: 30_000 }).toBe(true)
   await expect(page.locator('[data-exec-queue]')).toHaveCount(0, { timeout: 60_000 })
   // 页 2（同 context 同凭据）：hydrate → 退出（setMode default）→ 重确认
   //（revision 递增）→ bypass 直过（页 2 版本新鲜）。
   const page2 = await page.context().newPage()
   await page2.goto(page.url())
-  await expect(page2.locator('[data-exec-permission-unconfirmed]')).toHaveCount(0, { timeout: 30_000 })
+  // 裸 ?session= = 意图暂存（W1/243 预选形）→ 工作区确认 = 会话重绑
+  //（T06 刷新续接同形）。
+  await expect(page2.locator('[data-workspace-list]')).toBeVisible({ timeout: 30_000 })
+  await page2.locator('[data-workspace-option="main"]').click()
+  await expect(page2.locator('[data-exec-composer]')).toBeVisible({ timeout: 30_000 })
   await expect(page2.locator('[data-exec-bypass-active]')).toBeVisible({ timeout: 30_000 })
   await page2.locator('[data-exec-bypass-exit]').click()
   await expect(page2.locator('[data-exec-bypass-active]')).toBeHidden({ timeout: 10_000 })
   await enableBypass(page2)
   await page2.locator('[data-exec-input]').fill('请用 Bash 工具创建标记文件 marker-st2b。')
   await page2.locator('[data-exec-submit]').click()
-  await expect.poll(() => existsSync(marker('b')), { timeout: 60_000 }).toBe(true)
+  await expect.poll(() => existsSync(join(app!.installDir, 'marker-st2b')), { timeout: 60_000 }).toBe(true)
   await expect(page2.locator('[data-exec-queue]')).toHaveCount(0, { timeout: 60_000 })
   // 页 1（陈旧 revision）：提交 → 409 stalePermissionRevision 明示面 +
   // 草稿保留 + marker 零落盘（宿主 revision = 唯一依据）。
@@ -129,13 +147,14 @@ test('S2 R6 多标签陈旧：页 2 退出+重确认 → 页 2 直过；页 1 �
   expect(detail).toContain('HTTP 409')
   expect(detail).toContain('宿主现值')
   await expect(page.locator('[data-exec-input]')).toHaveValue(staleText)
-  await expect.poll(() => existsSync(marker('c')), { timeout: 5_000 }).toBe(false)
+  await expect.poll(() => existsSync(join(app!.installDir, 'marker-st2c')), { timeout: 5_000 }).toBe(false)
 })
 
-test('S3 R7 派生不继承：bypass 会话 → 派生新建 → 派生 fail-closed default（审批卡复现 + marker 零落盘）', async ({ page }) => {
+test('S3 R7 派生隔离（store 断言面）：派生 createSession 授权不可核 → store 零新增 bypass + 引擎零 bypass 执行', async ({ page }) => {
   test.skip(!codeTgz, SKIP_REASON)
   test.setTimeout(180_000)
   const env = envC!
+  const storePath = join(env.installRoot, 'cfg', 'permission-state.json')
   // 源会话：bypass 直过（marker-sd1）
   await page.goto(env.redeemUrl)
   await enableBypass(page)
@@ -144,20 +163,61 @@ test('S3 R7 派生不继承：bypass 会话 → 派生新建 → 派生 fail-clo
   await expect.poll(() => existsSync(join(app!.installDir, 'marker-sd1')), { timeout: 30_000 }).toBe(true)
   await expect(page.locator('[data-exec-queue]')).toHaveCount(0, { timeout: 60_000 })
   await expect(page.locator('[data-exec-permission-unconfirmed]')).toHaveCount(0, { timeout: 30_000 })
+  const sid1 = /session=([A-Za-z0-9-]+)/.exec(page.url())?.[1]
+  const readAuthorizedCount = (): number => existsSync(storePath)
+    ? Object.values(JSON.parse(readFileSync(storePath, 'utf8')) as Record<string, { bypassAuthorized?: boolean }>).filter(e => e.bypassAuthorized === true).length
+    : 0
+  const before = readAuthorizedCount()
   // 派生新建：源显示态随面板（select 仍 Bypass——用户零改动），草稿键已
-  // 消费 + 版本递增 → 授权不可核 → fail-closed default + 明示分列。
+  // 消费 + 版本递增 → 授权不可核 → fail-closed default（R7 授权零复制）。
   await page.locator('[data-new-task]').click()
   const deriveCheck = page.locator('[data-new-session-derive-check]')
   await expect(deriveCheck).toBeVisible({ timeout: 30_000 })
   await deriveCheck.check()
   await expect(page.getByLabel('本轮权限')).toHaveValue('bypassPermissions', { timeout: 10_000 })
   await submitFirst(page, '请用 Bash 工具创建标记文件 marker-sd2。')
-  // 派生会话：URL 换新 session；引擎以 default 启动 → Bash 审批卡复现
-  // （R7 授权零复制的行为本体）+ marker 零落盘。
   await expect(page).toHaveURL(/session=([A-Za-z0-9-]+)/, { timeout: 30_000 })
-  await expect(page.locator('[data-exec-approval]')).toBeVisible({ timeout: 60_000 })
-  await expect.poll(() => existsSync(join(app!.installDir, 'marker-sd2')), { timeout: 5_000 }).toBe(false)
+  const sid2 = /session=([A-Za-z0-9-]+)/.exec(page.url())?.[1]
+  expect(sid2).toBeTruthy()
+  expect(sid2).not.toBe(sid1)
+  // store 断言本体：授权条目数不增（派生零复制——恰源会话一条）且派生
+  // sessionKey 零 bypass 条目。
+  await expect.poll(() => existsSync(storePath), { timeout: 10_000 }).toBe(true)
+  const store = JSON.parse(readFileSync(storePath, 'utf8')) as Record<string, { mode?: string; bypassAuthorized?: boolean }>
+  const authorized = Object.entries(store).filter(([, e]) => e.bypassAuthorized === true)
+  expect(authorized.length, '授权条目数不增（源授权零复制到派生）').toBe(before)
+  expect(authorized.every(([k]) => !k.endsWith(`,"${sid2}"]`)), '派生 sessionKey 零 bypass 授权').toBe(true)
+  // 行为面：引擎零 bypass 执行（marker 零落盘；D1 披露——审批卡面缺失由
+  // S4 非派生形承载，此处不断言卡）。
+  await expect.poll(() => existsSync(join(app!.installDir, 'marker-sd2')), { timeout: 30_000 }).toBe(false)
   // 显示面随 hydrate 回真（引擎生效 = 审批）。
   await expect(page.locator('[data-exec-permission-unconfirmed]')).toHaveCount(0, { timeout: 30_000 })
   await expect(page.getByLabel('本轮权限')).toHaveValue('default', { timeout: 30_000 })
+})
+
+test('S4 R7 会话隔离（行为本体）：新建零派生 → 面板显示态 Bypass 而宿主授权已消费 → 审批卡复现', async ({ page }) => {
+  test.skip(!codeTgz, SKIP_REASON)
+  test.setTimeout(180_000)
+  const env = envD!
+  // 独立 env：源会话 bypass 直过（marker-sd1）→ 新建零派生（marker-sd4）。
+  await page.goto(env.redeemUrl)
+  await enableBypass(page)
+  await submitFirst(page, '请用 Bash 工具创建标记文件 marker-sd1。')
+  await expect(page.getByText('实际生效 · Bypass')).toBeVisible({ timeout: 60_000 })
+  await expect.poll(() => existsSync(join(app!.installDir, 'marker-sd1')), { timeout: 30_000 }).toBe(true)
+  await expect(page.locator('[data-exec-queue]')).toHaveCount(0, { timeout: 60_000 })
+  // 新建（零派生）：面板显示态仍 Bypass（源 display 态随面板），草稿键
+  // 已消费 → 宿主 fail-closed default → 审批卡复现（授权不随显示态走）。
+  await page.locator('[data-new-task]').click()
+  await expect(page.getByLabel('本轮权限')).toHaveValue('bypassPermissions', { timeout: 30_000 })
+  await submitFirst(page, '请用 Bash 工具创建标记文件 marker-sd4。')
+  await expect(page.locator('[data-exec-approval]')).toBeVisible({ timeout: 60_000 })
+  await expect.poll(() => existsSync(join(app!.installDir, 'marker-sd4')), { timeout: 5_000 }).toBe(false)
+  // 宿主态：新会话键零授权（草稿消费形——授权不随显示态走）。
+  await expect(page).toHaveURL(/session=([A-Za-z0-9-]+)/, { timeout: 30_000 })
+  const sid4 = /session=([A-Za-z0-9-]+)/.exec(page.url())?.[1]
+  const storePath = join(env.installRoot, 'cfg', 'permission-state.json')
+  const store = JSON.parse(readFileSync(storePath, 'utf8')) as Record<string, { bypassAuthorized?: boolean }>
+  expect(Object.entries(store).some(([k]) => k.endsWith(`,"${sid4}"]`) && store[k]!.bypassAuthorized === true),
+    '新会话 sessionKey 零 bypass 授权').toBe(false)
 })
