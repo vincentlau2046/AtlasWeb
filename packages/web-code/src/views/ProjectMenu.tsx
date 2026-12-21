@@ -96,6 +96,9 @@ export function TrustDialog({info, onClose}: {
               : trust.direct ? '已直接授权' : trust.inherited ? `继承自 ${trust.inheritedFrom ?? '父目录'} 的信任` : '未信任（打开不授予信任）'}
           </small>}
           <small>信任允许 AtlasCode 在此目录及子目录按其策略执行；默认不授予，可随时在此撤销（仅影响本目录直接授权）。</small>
+          {/* W1 收口小改（F-05-01 裁定 2026-12-21）：跨实例授权落宿主实例根 =
+              A 契约设计语义（trust CLI 只写己根）——用户可感面显文化。 */}
+          <small data-trust-instance-scope>此授权作用于当前实例的 AtlasCode 配置根；其他实例需在其内另行授权。</small>
           {trust?.trustAvailable === false && <p role="alert" data-trust-unavailable>
             当前 AtlasCode（{trust.version ?? '未知版本'}）不支持目录信任管理，可仅打开。</p>}
           <div className="project-actions">
