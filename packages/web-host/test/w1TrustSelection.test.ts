@@ -208,6 +208,27 @@ describe('confirmTrustOpen（W1 §3：信任写 + 幂等 + 分列反馈）', () 
     }, { ref, actor: 'actor-1', decision: 'openOnly', operationId: 'op-1', path: '/etc/passwd' } as never)
     expect(switched).toBe('/tmp/proj-a')
   })
+
+  test('真实目录重核：realpath 变化（链接换目标/替换）→ 拒开 + 不消费 + dir_changed 显文', async () => {
+    const stash = new TrustSelections()
+    const { ref } = stash.stash('/tmp/proj-a', 'pick', 'actor-1')
+    const calls = { grant: [] as string[], status: 0, revoke: 0 }
+    let switched = ''
+    const result = await confirmTrustOpen({
+      stash, cli: fakeCli({ status: OK_STATUS, calls }),
+      switchProject: async dir => { switched = dir; return { url: 'http://x/' } },
+      verifyDir: dir => dir !== '/tmp/proj-a',
+    }, { ref, actor: 'actor-1', decision: 'trustAndOpen', operationId: 'op-1' })
+    expect(switched).toBe('')
+    expect(calls.grant).toEqual([])
+    expect(result).toEqual({ trust: undefined, open: { error: 'dir_changed' } })
+    const retry = await confirmTrustOpen({
+      stash, cli: fakeCli({ status: OK_STATUS, calls }),
+      switchProject: async () => ({ url: 'http://x/' }),
+      verifyDir: () => true,
+    }, { ref, actor: 'actor-1', decision: 'openOnly', operationId: 'op-2' })
+    expect(retry).toEqual({ trust: undefined, open: { url: 'http://x/' } })
+  })
 })
 
 describe('A 契约解析（sample-contract 形；A 卡落地后 real-form 重录）', () => {

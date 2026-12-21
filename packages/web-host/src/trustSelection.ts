@@ -34,6 +34,12 @@ export interface TrustCli {
   revoke(cwd: string, input: { workspaceId: string; expectedRevision: number; operationId: string }): Promise<TrustWriteResult>
 }
 
+/** W1 信任面（launchCli 装配：stash 恒在——纯宿主态；cli 缺接口 = 降级显文）。 */
+export interface TrustSurface {
+  stash: TrustSelections
+  cli: TrustCli
+}
+
 /** A 契约 status 解析（sample-contract 形；坏形 → trustAvailable:false 零伪造）。 */
 export function parseTrustStatus(data: unknown): TrustRead {
   if (typeof data !== 'object' || data === null) return { trustAvailable: false, reason: 'unavailable' }
@@ -166,6 +172,9 @@ export interface ConfirmDeps {
   stash: TrustSelections
   cli: TrustCli
   switchProject: (dir: string) => Promise<{ url: string }>
+  /** 真实目录重核（工单 §1「确认时重核真实目录」）——realpath 恒等判定由宿主
+   *  注入（链接换目标/替换即 false）；false → 拒开 + 不消费 + dir_changed 显文。 */
+  verifyDir?: (dir: string) => boolean
 }
 
 export interface ConfirmInput {
@@ -179,14 +188,18 @@ export interface ConfirmInput {
 
 export type ConfirmResult = {
   trust?: TrustWriteOk | { error: 'revision_conflict'; escalated: true } | { error: 'trust_unavailable'; version?: string } | { error: 'trust_error' }
-  open: { url: string } | { error: 'not_opened' }
+  open: { url: string } | { error: 'not_opened' } | { error: 'dir_changed' }
 }
 
-/** 确认流（W1 §1/§3）：信任写与打开分列反馈；写失败不自动切换（ref 保持可改选
- *  仅打开）；revision_conflict 恰一轮重读再写（同 operationId），再冲突 = 上浮
- *  用户（escalated）；cwd 一律来自暂存引用（页面路径忽略）。 */
+/** 确认流（W1 §1/§3）：信任写与打开分列反馈；真实目录重核先行（变化 → 拒开
+ *  不消费）；写失败不自动切换（ref 保持可改选仅打开）；revision_conflict 恰一
+ *  轮重读再写（同 operationId），再冲突 = 上浮用户（escalated）；cwd 一律来自
+ *  暂存引用（页面路径忽略）。 */
 export async function confirmTrustOpen(deps: ConfirmDeps, input: ConfirmInput): Promise<ConfirmResult> {
   const outcome = await deps.stash.run(input.ref, input.actor, input.operationId, async dir => {
+    if (deps.verifyDir !== undefined && !deps.verifyDir(dir)) {
+      return { response: { trust: undefined, open: { error: 'dir_changed' } }, consumed: false }
+    }
     if (input.decision === 'openOnly') {
       return { response: { trust: undefined, open: await deps.switchProject(dir) }, consumed: true }
     }

@@ -44,6 +44,8 @@ import { createMcpPanel } from './execution/mcpPanel'
 import { createSessionHost, type SessionHost } from './sessionHost'
 import { createLaunchAuth } from './auth'
 import { createHttpHost } from './httpHost'
+import { checkCli } from './execution/cliHealth'
+import { createTrustCli, TrustSelections, type TrustSurface } from './trustSelection'
 import { controlFilePath, readControlFile, removeControlFile, writeControlFile } from './controlSidecar'
 import { createExecutionUpstream } from './execution/upstream'
 import { createWorkspaceAuthorizer } from './execution/workspaceAuth'
@@ -321,11 +323,20 @@ export async function main(argv: string[]): Promise<void> {
     })
     process.once('disconnect', () => process.kill(process.pid, 'SIGTERM'))
   }
+  // W1 目录选择与信任（04 工单 v1.3）：选择引用暂存（纯宿主态，TTL 5min 自
+  // 暂存起算）+ A 契约 trust 命令消费面（cliPath 同引擎面——sample-contract
+  // 形，A 卡 0.1.157 落地后 real-form；缺接口 = 降级显文零伪造）。
+  const trustCommand = args.cliPath ?? 'atlas'
+  const trust: TrustSurface = {
+    stash: new TrustSelections(),
+    cli: createTrustCli(trustCommand, async () => (await checkCli(trustCommand)).version),
+  }
   const server = createHttpHost({
     sessionHost,
     personal,
     auth,
     controlToken,
+    trust,
     ...(args.followSlowConsumerMs !== undefined ? { followSlowConsumerMs: args.followSlowConsumerMs } : {}),
     ...(args.staticDir !== undefined ? { staticDir: args.staticDir } : {}),
     ...(args.host !== undefined ? { allowedExtraHost: args.host } : {}),

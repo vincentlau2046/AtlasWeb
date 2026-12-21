@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto'
+import { realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { desktop, launchTool, pickFolder } from './desktop'
 import { available, directory, ProjectRegistry } from './projectRegistry'
+import { confirmTrustOpen, type TrustSurface } from './trustSelection'
 
 function switchProject(open: string) {
   return new Promise<string>((resolve, reject) => {
@@ -20,24 +22,85 @@ function switchProject(open: string) {
 }
 
 let picking = false
-export async function projectAction(root: string, input: unknown) {
+/** W1 两步拆分（04 工单 v1.3）：pick/switch 不再直切——宿主暂存候选目录 + 身份
+ *  发短期单次选择引用；确认（trustView/confirm/revoke）经引用消费。trust 面由
+ *  launchCli 装配（stash 恒在；cli 缺接口 = 降级显文，零伪造写入）。 */
+export async function projectAction(root: string, input: unknown, trust?: TrustSurface) {
   const registry = new ProjectRegistry(join(process.env.HOME!, '.atlasweb'))
   const caps = desktop()
   const {action, path, alias} = input as {action: string; path?: string; alias?: string}
+  const actor = (input as {actor?: unknown}).actor
+  const requireTrust = (): TrustSurface => {
+    if (trust === undefined) throw new Error('trust surface unavailable')
+    return trust
+  }
+  const requireActor = (): string => {
+    if (typeof actor !== 'string' || actor.length === 0 || actor.length > 128) throw new Error('actor required')
+    return actor
+  }
   if (action === 'pick') {
     if (picking) throw new Error('Already picking')
     picking = true
     try {
       const selected = await pickFolder(root)
-      if (selected) return { url: await switchProject(directory(selected)) }
+      if (selected) {
+        // W1 两步：候选暂存发引用，零切换零记最近。
+        const surface = requireTrust()
+        const dir = realpathSync(directory(selected))
+        const actorId = requireActor()
+        const { ref, candidate } = surface.stash.stash(dir, 'pick', actorId)
+        return { ...registry.list(root), platform: process.platform,
+          picker: !!caps.picker, manager: !!caps.manager, vscode: !!caps.vscode, terminal: !!caps.terminal,
+          selectionRef: ref, candidate }
+      }
     } finally { picking = false }
   } else if (action === 'switch' || action === 'remove') {
     if (!path || !registry.read().some(row => row.path === path)) throw new Error('Unknown workspace')
     if (action === 'switch') {
       if (!available(path)) throw new Error('Missing directory')
-      return { url: await switchProject(path) }
+      // W1 两步：最近项选择同样走引用（确认对话框决策信任）。
+      const surface = requireTrust()
+      const dir = realpathSync(path)
+      const actorId = requireActor()
+      const { ref, candidate } = surface.stash.stash(dir, 'recent', actorId)
+      return { ...registry.list(root), platform: process.platform,
+        picker: !!caps.picker, manager: !!caps.manager, vscode: !!caps.vscode, terminal: !!caps.terminal,
+        selectionRef: ref, candidate }
     }
     registry.update(path, 'remove')
+  } else if (action === 'trustView') {
+    // 对话框展示面（非消费）：规范化路径 + 来源（直接/继承 + inherited_from）。
+    const surface = requireTrust()
+    const actorId = requireActor()
+    const { ref } = input as { ref?: string }
+    if (typeof ref !== 'string') throw new Error('ref required')
+    const view = surface.stash.view(ref, actorId)
+    if ('error' in view) return { selectionExpired: true }
+    return { candidate: view.dir, trust: await surface.cli.status(view.dir) }
+  } else if (action === 'confirm') {
+    // 确认消费：信任写与打开分列反馈；页面零路径入参（cwd 宿主解析）。
+    const surface = requireTrust()
+    const actorId = requireActor()
+    const body = input as { ref?: string; decision?: string; operationId?: string }
+    if (typeof body.ref !== 'string' || typeof body.operationId !== 'string' ||
+        (body.decision !== 'openOnly' && body.decision !== 'trustAndOpen')) throw new Error('invalid confirm')
+    return await confirmTrustOpen({
+      stash: surface.stash, cli: surface.cli, switchProject,
+      verifyDir: dir => { try { return realpathSync(dir) === dir } catch { return false } },
+    }, { ref: body.ref, actor: actorId, decision: body.decision, operationId: body.operationId })
+  } else if (action === 'revoke') {
+    // 撤销：仅当前目录直接授权（CLI 语义）；非消费（对话框可持续操作）；回读实际状态。
+    const surface = requireTrust()
+    const actorId = requireActor()
+    const body = input as { ref?: string; operationId?: string }
+    if (typeof body.ref !== 'string' || typeof body.operationId !== 'string') throw new Error('invalid revoke')
+    const view = surface.stash.view(body.ref, actorId)
+    if ('error' in view) return { selectionExpired: true }
+    const before = await surface.cli.status(view.dir)
+    if (!before.trustAvailable) return { trust: before }
+    const revoke = await surface.cli.revoke(view.dir, { workspaceId: before.workspaceId, expectedRevision: before.revision, operationId: body.operationId })
+    const after = await surface.cli.status(view.dir)
+    return { revoke, trust: after }
   } else if (action === 'rename' && typeof alias === 'string') {
     registry.update(root, 'rename', alias)
   } else if (action === 'manager' || action === 'terminal' || action === 'vscode') {

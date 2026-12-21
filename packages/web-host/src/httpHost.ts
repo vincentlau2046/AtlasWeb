@@ -49,6 +49,10 @@ export interface HttpHostOptions {
    * fence 仍全局面生效。fail-closed：非绝对路径/不存在/非目录 → throw。
    */
   staticDir?: string
+  /** W1 目录选择与信任（04 工单 v1.3）：personal /api/projects 两步拆分面——
+   *  选择引用暂存 + A 契约 trust 命令消费（cli 缺接口 = 降级显文零伪造）。
+   *  launchCli 组合根恰一次装配。 */
+  trust?: import('./trustSelection').TrustSurface
   /**
    * 可选执行出口（B 附表 §1，默认 off）：提供即挂载 POST /execution/*
    * 路由（auth fence 之后）；缺省 = 404 且零 upstream 构造（E1 引擎零
@@ -520,7 +524,7 @@ export function createHttpHost(options: HttpHostOptions): Server {
             sendJson(res, 403, { error: 'local browser required' })
             return
           }
-          try { sendJson(res, 200, await projectAction(project, await readJsonBody(req))) }
+          try { sendJson(res, 200, await projectAction(project, await readJsonBody(req), options.trust)) }
           catch { sendJson(res, 400, { error: 'operation unavailable' }) }
           return
         }
