@@ -14,7 +14,7 @@ import type { PermissionSelection } from '../execution/permissionMode'
 import { useEffect, useRef, useState } from 'react'
 import { observeComposition } from '@atlasweb/web-primitives'
 import { QueueList } from './QueueList.tsx'
-import { ApprovalCard, type ApprovalCardDecision } from './ApprovalCard.tsx'
+import { ApprovalCard, ApprovalDenials, type ApprovalCardDecision } from './ApprovalCard.tsx'
 import type { ExecutionPhase, ExecutionStatusModel } from '../execution/executionController.ts'
 
 /** 上传注入契约：index.tsx 装配 /api/upload 面（workspace 解析 + cookie 同源）。 */
@@ -113,6 +113,7 @@ export function Composer({ draft, phase, queue, disconnected, autoAvailable, aut
         <ApprovalCard key={approval.approvalId} approvalId={approval.approvalId} turnId={approval.turnId} toolName={approval.toolName} path={approval.path} previewUrl={approvalScope && !approval.path ? '/execution/approval-preview?' + new URLSearchParams({ ...approvalScope, approvalId: approval.approvalId }) : undefined} disabled={disconnected} ruleBusy={ruleBusy === approval.approvalId}
           onSaveRule={rulesAvailable ? scope => { void saveRule(approval.approvalId, scope) } : undefined} onDecide={onDecide} />
       ))}
+      {approvalScope && <ApprovalDenials workspaceId={approvalScope.workspaceId} sessionId={approvalScope.sessionId} revision={pendingApprovals.length + settledApprovals.length} />}
       {settledApprovals.length > 0 && <details className="approval-history">
         <summary>审批记录 · {settledApprovals.length} 项</summary>
         {settledApprovals.map(entry => (

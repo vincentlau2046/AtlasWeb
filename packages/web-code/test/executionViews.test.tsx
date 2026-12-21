@@ -5,7 +5,7 @@ import { describe, expect, test } from 'bun:test'
 import { renderToString } from 'react-dom/server'
 import { Composer } from '../src/views/Composer.tsx'
 import { QueueList } from '../src/views/QueueList.tsx'
-import { ApprovalCard } from '../src/views/ApprovalCard.tsx'
+import { ApprovalCard, ApprovalReasonLine, ApprovalDenialEntries, approvalReasonFace } from '../src/views/ApprovalCard.tsx'
 import type { ExecutionStatusModel } from '../src/execution/executionController.ts'
 
 const status = (over: Partial<ExecutionStatusModel> = {}): ExecutionStatusModel => ({
@@ -135,6 +135,52 @@ describe('ApprovalCard + settled 展示', () => {
     expect(named).not.toContain('file_path')
     expect(named).not.toContain('command')
     expect(named).not.toContain('digest')
+  })
+
+  test('W4-S1 触发原因行恒在：SSR 缺省 = 未报告（preview 到达前不杜撰高权限语义）', () => {
+    const html = renderToString(<ApprovalCard approvalId='ap-1' turnId='turn-A' toolName='Bash' onDecide={noop} />)
+    expect(html).toContain('data-exec-approval-reason')
+    expect(html).toContain('触发原因：未报告')
+    expect(html, '缺省零强制徽标（未报告不伴徽标）').not.toContain('data-exec-approval-forced')
+  })
+
+  test('W4-S1 approvalReasonFace 四值：ordinary/explicit/safety/unknown+缺席 → 文案与强制旗', () => {
+    expect(approvalReasonFace('ordinary_ask')).toEqual({ label: '普通审批' })
+    expect(approvalReasonFace('explicit_ask')).toEqual({ label: '规则要求确认', forced: true })
+    expect(approvalReasonFace('safety_check')).toEqual({ label: '安全检查拦截', forced: true })
+    expect(approvalReasonFace('unknown')).toEqual({ label: '未报告' })
+    expect(approvalReasonFace(undefined)).toEqual({ label: '未报告' })
+    expect(approvalReasonFace('forged')).toEqual({ label: '未报告' })
+  })
+
+  test('W4-S1 强制徽标行：explicit/safety → 徽标在场（即使 Bypass 也需确认）；ordinary/未报告 → 零徽标', () => {
+    const forced = renderToString(<ApprovalReasonLine reason='safety_check' />)
+    expect(forced).toContain('data-exec-approval-reason')
+    expect(forced).toContain('触发原因：安全检查拦截')
+    expect(forced).toContain('data-exec-approval-forced')
+    expect(forced).toContain('即使 Bypass 也需确认')
+    const forced2 = renderToString(<ApprovalReasonLine reason='explicit_ask' />)
+    expect(forced2).toContain('data-exec-approval-forced')
+    const ordinary = renderToString(<ApprovalReasonLine reason='ordinary_ask' />)
+    expect(ordinary).toContain('触发原因：普通审批')
+    expect(ordinary).not.toContain('data-exec-approval-forced')
+    const unreported = renderToString(<ApprovalReasonLine reason={undefined} />)
+    expect(unreported).toContain('触发原因：未报告')
+    expect(unreported).not.toContain('data-exec-approval-forced')
+  })
+
+  test('W4-S1 硬拒绝分列块：条目渲染工具+原因类+来源，零批准钮（不可批准面）', () => {
+    const html = renderToString(<ApprovalDenialEntries entries={[
+      { toolName: 'Bash', reason: 'safety_check', source: 'policy:hard-deny', ts: 1797849000000 },
+      { toolName: 'Write', ts: 1797849001000 },
+    ]} />)
+    expect(html).toContain('data-exec-approval-denial')
+    expect(html).toContain('Bash')
+    expect(html).toContain('安全检查拦截')
+    expect(html).toContain('policy:hard-deny')
+    expect(html, '第二条 reason 缺席 → 未报告').toContain('未报告')
+    expect(html, '硬拒绝零批准钮').not.toContain('data-exec-approve')
+    expect(html, '硬拒绝零拒绝钮（非待批卡）').not.toContain('data-exec-deny')
   })
 
   test('W-SEARCH-1 T2 全链 digest 负控：非空 actionDigest 经 controller 投影 → Composer 卡面不入 DOM', () => {

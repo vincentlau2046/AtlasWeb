@@ -20,10 +20,83 @@ const approvalActions = new Map([
   ['MultiEdit', '批量编辑文件'], ['Write', '写入文件'], ['WebSearch', '搜索网页'],
 ])
 
+/** W4-S1：B 卡触发原因四值人读文案（0.1.157 wire 在役；缺席/enum 外 =
+ *  未报告——禁杜撰，禁推断模式失效）。explicit/safety = 强制徽标（即使
+ *  Bypass 也需确认——引擎强制门非策略可绕面）。 */
+export function approvalReasonFace(reason?: string): { label: string; forced?: boolean } {
+  switch (reason) {
+    case 'ordinary_ask': return { label: '普通审批' }
+    case 'explicit_ask': return { label: '规则要求确认', forced: true }
+    case 'safety_check': return { label: '安全检查拦截', forced: true }
+    default: return { label: '未报告' }
+  }
+}
+
+export function ApprovalReasonLine({ reason }: { reason?: string }) {
+  const face = approvalReasonFace(reason)
+  return (
+    <div data-exec-approval-reason>
+      {'触发原因：' + face.label}
+      {face.forced && <span className='webcode-approval-forced' data-exec-approval-forced>即使 Bypass 也需确认</span>}
+    </div>
+  )
+}
+
+export interface ApprovalDenialEntry {
+  toolName: string
+  reason?: string
+  source?: string
+  ts: number
+}
+
+/** W4-S1：硬拒绝读面（GET /execution/approval-denials——workspace 强制限定
+ *  服务端执法；details 开启 + revision 变更拉取；entries 上屏经
+ *  ApprovalDenialEntries 展示面）。 */
+export function ApprovalDenials({ workspaceId, sessionId, revision }: { workspaceId: string; sessionId: string; revision: number }) {
+  const [open, setOpen] = useState(false)
+  const [entries, setEntries] = useState<ApprovalDenialEntry[]>()
+  useEffect(() => {
+    if (!open) return
+    const abort = new AbortController()
+    fetch('/execution/approval-denials?' + new URLSearchParams({ workspaceId, sessionId }), { signal: abort.signal, cache: 'no-store' })
+      .then(async res => {
+        const value = await res.json()
+        if (!abort.signal.aborted) setEntries(res.ok && Array.isArray(value.entries) ? value.entries : [])
+      }).catch(() => { if (!abort.signal.aborted) setEntries([]) })
+    return () => abort.abort()
+  }, [workspaceId, sessionId, open, revision])
+  return <details onToggle={event => setOpen(event.currentTarget.open)} data-exec-approval-denials-block>
+    <summary>硬拒绝 · 引擎强制拦截</summary>
+    {entries !== undefined && (entries.length === 0
+      ? <p>本会话暂无引擎硬拒绝记录。</p>
+      : <ApprovalDenialEntries entries={entries} />)}
+  </details>
+}
+
+/** W4-S1：引擎硬拒绝分列块（工具 + 原因类 + 来源；与执行结果分列，零批准
+ *  钮——不可批准面）。 */
+export function ApprovalDenialEntries({ entries }: { entries: ApprovalDenialEntry[] }) {
+  return (
+    <div className='webcode-approval-denials' data-exec-approval-denials>
+      {entries.map((entry, i) => {
+        const face = approvalReasonFace(entry.reason)
+        return (
+          <div key={`${entry.ts}-${i}`} className='webcode-approval-denial' data-exec-approval-denial>
+            <span>{entry.toolName}</span>
+            <span>{face.label}</span>
+            {entry.source && <code dir='ltr'>{entry.source}</code>}
+            <small>{new Date(entry.ts).toLocaleTimeString()}</small>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
 export function ApprovalCard({ approvalId, turnId, toolName, path, previewUrl, ruleBusy, onSaveRule, disabled, onDecide }: ApprovalCardProps) {
   const named = typeof toolName === 'string' && toolName.length > 0 && toolName !== 'unknown'
   const action = named ? approvalActions.get(toolName) ?? '使用 ' + toolName : '执行操作'
-  const [detail, setDetail] = useState<{ url: string; command?: string; target?: string; purpose?: string; canApprove: boolean; offer?: { preview: string; scopes: string[] } }>()
+  const [detail, setDetail] = useState<{ url: string; command?: string; target?: string; purpose?: string; reason?: string; canApprove: boolean; offer?: { preview: string; scopes: string[] } }>()
   const [confirmWorkspace, setConfirmWorkspace] = useState(false)
   useEffect(() => {
     setDetail(undefined)
@@ -37,6 +110,8 @@ export function ApprovalCard({ approvalId, turnId, toolName, path, previewUrl, r
           url: previewUrl,
           command: typeof data.command === 'string' ? data.command : undefined,
           purpose: typeof data.purpose === 'string' ? data.purpose : undefined,
+          // W4-S1：四值 enum-gated（enum 外/缺席 → undefined = 未报告）。
+          reason: (['ordinary_ask', 'explicit_ask', 'safety_check', 'unknown'] as const).includes(data.reason) ? data.reason : undefined,
           target: typeof data.target === 'string' ? data.target : undefined,
           offer: data.offer && Array.isArray(data.offer.scopes) && typeof data.offer.preview === 'string' ? data.offer : undefined,
           canApprove: data.canApprove === true && (typeof data.command === 'string' || typeof data.target === 'string'),
@@ -64,6 +139,7 @@ export function ApprovalCard({ approvalId, turnId, toolName, path, previewUrl, r
       {canApprove && path && <code dir="ltr" className="webcode-approval-path">{path}</code>}
       <div className="webcode-approval-note" role="status">
         <div>{preview?.purpose ? '模型提供的用途（未经验证） · ' + preview.purpose : '申请理由未提供'}</div>
+        <ApprovalReasonLine reason={preview?.reason} />
         {explanation}
       </div>
       {preview?.offer && canApprove && onSaveRule && <div className="webcode-rule-choice">
