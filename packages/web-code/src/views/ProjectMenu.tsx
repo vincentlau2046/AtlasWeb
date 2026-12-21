@@ -1,5 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 
+/** 加密随机 id（安全复审核 1：逐值独立调用 crypto.randomUUID；无 randomUUID
+ *  环境 = getRandomValues 十六进制回退，禁 Math.random 作标识源）。 */
+function randomId(): string {
+  const crypto = globalThis.crypto
+  if (typeof crypto?.randomUUID === 'function') return crypto.randomUUID()
+  const bytes = new Uint8Array(16)
+  crypto.getRandomValues(bytes)
+  return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('')
+}
+
 type Project = { path: string; name: string; available: boolean }
 type Projects = { current: Project; recent: Project[]; picker: boolean; platform: string;
   manager: boolean; terminal: boolean; vscode: boolean }
@@ -12,16 +22,17 @@ type TrustRead = {
  *  不授予（仅打开为默认焦点）；取消零跳转零记最近零写信任 + 焦点归位；信任
  *  写与打开成功**分列反馈**；选择过期 = 显文回选择步（禁静默失败）；旧引擎
  *  降级 = 仅打开 + 缺失能力与实际版本显文（零伪造写入）。路径与 inherited_from
- *  仅本机 UI 呈现（脱敏红线：禁入日志/分享/导出/诊断）。 */
-export function TrustDialog({info, actor, onClose}: {
+ *  仅本机 UI 呈现（脱敏红线：禁入日志/分享/导出/诊断）。actor = 服务端从认证
+ *  cookie 派生（安全复审核 1），页面零身份自报。 */
+export function TrustDialog({info, onClose}: {
   info: { ref: string; candidate: string }
-  actor: string
   onClose: () => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
-  // 同一对话框确认重试共用一个 operationId（幂等重放零二次信任写——review 条件 2）。
-  const operationId = useRef((globalThis.crypto?.randomUUID ?? Math.random).toString())
-  const revokeOperationId = useRef((globalThis.crypto?.randomUUID ?? Math.random).toString())
+  // 同一对话框确认重试共用一个 operationId（幂等重放零二次信任写——review 条
+  // 件 2）；逐对话框独立生成（安全复审核 1：禁共享源码串/伪随机）。
+  const operationId = useRef(randomId())
+  const revokeOperationId = useRef(randomId())
   const [trust, setTrust] = useState<TrustRead>()
   const [busy, setBusy] = useState('')
   const [notice, setNotice] = useState('')
@@ -32,18 +43,18 @@ export function TrustDialog({info, actor, onClose}: {
     void (async () => {
       try {
         const res = await fetch('/api/projects', {method: 'POST', headers: {'Content-Type':'application/json'},
-          body: JSON.stringify({action: 'trustView', ref: info.ref, actor})})
+          body: JSON.stringify({action: 'trustView', ref: info.ref})})
         const value = await res.json() as { selectionExpired?: boolean; trust?: TrustRead }
         if (value.selectionExpired) { setExpired(true); return }
         setTrust(value.trust)
       } catch { setNotice('无法读取信任状态，可仅打开。') }
     })()
-  }, [info.ref, actor])
+  }, [info.ref])
   async function confirm(decision: 'openOnly' | 'trustAndOpen') {
     setBusy(decision); setNotice(''); setTrustNotice('')
     try {
       const res = await fetch('/api/projects', {method: 'POST', headers: {'Content-Type':'application/json'},
-        body: JSON.stringify({action: 'confirm', ref: info.ref, actor, decision, operationId: operationId.current})})
+        body: JSON.stringify({action: 'confirm', ref: info.ref, decision, operationId: operationId.current})})
       const value = await res.json() as { selectionExpired?: boolean; trust?: { ok?: boolean; error?: string; version?: string; revision?: number }; open?: { url?: string; error?: string } }
       if (value.selectionExpired) { setExpired(true); setBusy(''); return }
       if (value.trust?.ok) setTrustNotice('信任已写入。')
@@ -60,11 +71,16 @@ export function TrustDialog({info, actor, onClose}: {
     setBusy('revoke'); setTrustNotice('')
     try {
       const res = await fetch('/api/projects', {method: 'POST', headers: {'Content-Type':'application/json'},
-        body: JSON.stringify({action: 'revoke', ref: info.ref, actor, operationId: revokeOperationId.current})})
-      const value = await res.json() as { selectionExpired?: boolean; trust?: TrustRead }
+        body: JSON.stringify({action: 'revoke', ref: info.ref, operationId: revokeOperationId.current})})
+      // fail-visible（安全复审核 2）：非 2xx/坏形/显式失败 = 失败反馈，禁误报成功。
+      if (!res.ok) { setTrustNotice('撤销失败，请重试。'); return }
+      const value = await res.json() as { selectionExpired?: boolean; revoke?: { ok?: boolean }; trust?: TrustRead }
       if (value.selectionExpired) { setExpired(true); return }
       setTrust(value.trust)
-      setTrustNotice(value.trust?.direct ? '撤销未生效，请重试。' : '已撤销此目录的直接授权。')
+      const revoked = value.revoke?.ok === true
+      if (revoked && value.trust?.trustAvailable === true && value.trust.direct === false) setTrustNotice('已撤销此目录的直接授权。')
+      else if (value.trust?.trustAvailable === true && value.trust.direct) setTrustNotice('撤销未生效，请重试。')
+      else setTrustNotice('撤销结果未知，请重新打开核对信任状态。')
     } catch { setTrustNotice('撤销失败，请重试。') }
     finally { setBusy('') }
   }
@@ -103,8 +119,8 @@ export function ProjectMenu({onNew, fallback}: { onNew?: () => void; fallback: R
   const [busy, setBusy] = useState('')
   const [notice, setNotice] = useState('')
   const [editing, setEditing] = useState(false)
-  // W1 两步拆分：候选选择引用（宿主暂存——短期单次绑定来源与页面身份）。
-  const actor = useRef((globalThis.crypto?.randomUUID ?? Math.random).toString())
+  // W1 两步拆分：候选选择引用（宿主暂存——短期单次绑定来源；actor 服务端从认
+  // 证 cookie 派生，页面零身份自报——安全复审核 1）。
   const [selection, setSelection] = useState<{ ref: string; candidate: string }>()
   const dialog = useRef<HTMLDialogElement>(null)
   async function action(action: string, path?: string, alias?: string) {
@@ -112,7 +128,7 @@ export function ProjectMenu({onNew, fallback}: { onNew?: () => void; fallback: R
     setNotice('')
     try {
       const result = await fetch('/api/projects', {method: 'POST', headers: {'Content-Type':'application/json'},
-        body: JSON.stringify({action, path, alias, actor: actor.current})})
+        body: JSON.stringify({action, path, alias})})
       if (!result.ok) throw new Error()
       const value = await result.json()
       if (value.url) { window.location.assign(value.url); return }
@@ -167,6 +183,6 @@ export function ProjectMenu({onNew, fallback}: { onNew?: () => void; fallback: R
         <div role="status">{busy === 'pick' ? '请在系统窗口中选择文件夹…' : notice}</div>
       </div>
     </dialog>
-    {selection && <TrustDialog info={selection} actor={actor.current} onClose={() => setSelection(undefined)} />}
+    {selection && <TrustDialog info={selection} onClose={() => setSelection(undefined)} />}
   </>
 }

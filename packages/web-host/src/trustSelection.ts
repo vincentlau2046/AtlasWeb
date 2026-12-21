@@ -11,6 +11,7 @@
 // operationId + revision 数字，inherited_from 与绝对路径禁入日志/分享/导出/诊断。
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
+import { statSync } from 'node:fs'
 
 export interface TrustStatus {
   trustAvailable: true
@@ -96,8 +97,20 @@ export function createTrustCli(cli: string, versionProbe?: () => Promise<string 
   }
 }
 
+interface DirIdentity { dev: number; ino: number }
+
+/** 目录身份捕获（安全复审核 2/3：realpath 单判有 TOCTOU 缝——暂存时钉 dev+ino，
+ *  每次消费前重比：链接换目标/同路径替换/删除皆身份失配 → selection_expired）。 */
+function identityOf(dir: string): DirIdentity | undefined {
+  try {
+    const stat = statSync(dir)
+    return { dev: stat.dev, ino: stat.ino }
+  } catch { return undefined }
+}
+
 interface StashEntry {
   dir: string
+  identity: DirIdentity
   source: string
   actor: string
   createdAt: number
@@ -107,8 +120,8 @@ interface StashEntry {
 }
 
 /** 选择引用暂存（W1 §1）：短期（TTL 自暂存起算）、单次（成功消费；失败不消费）、
- *  绑定签发者与来源；同 operationId 重试 = memo 重放（重复确认/重试零二次执行，
- *  review 条件 2）；并发同 ref = 单次执行共享（双击零并发双跑）。 */
+ *  绑定签发者与来源、绑定目录身份（dev+ino）；同 operationId 重试 = memo 重放
+ *  （重复确认/重试零二次执行，review 条件 2）；并发同 ref = 单次执行共享。 */
 export class TrustSelections {
   private entries = new Map<string, StashEntry>()
 
@@ -119,26 +132,37 @@ export class TrustSelections {
   }
 
   stash(dir: string, source: string, actor: string): { ref: string; candidate: string } {
+    const identity = identityOf(dir)
+    if (identity === undefined) throw new Error('candidate directory unavailable')
     const ref = randomUUID()
-    this.entries.set(ref, { dir, source, actor, createdAt: (this.opts.now ?? Date.now)() })
+    this.entries.set(ref, { dir, identity, source, actor, createdAt: (this.opts.now ?? Date.now)() })
     return { ref, candidate: dir }
   }
 
-  /** 非消费读（对话框 status 展示可重复读；过期/异者 = selection_expired 显文）。 */
+  /** 非消费读（对话框 status 展示；过期/异者/目录身份失配 = selection_expired）。 */
   view(ref: string, actor: string): { dir: string } | { error: 'selection_expired' } {
     const entry = this.entries.get(ref)
     if (!entry || entry.actor !== actor || this.expired(entry)) return { error: 'selection_expired' }
+    const current = identityOf(entry.dir)
+    if (current === undefined || current.dev !== entry.identity.dev || current.ino !== entry.identity.ino) {
+      return { error: 'selection_expired' }
+    }
     return { dir: entry.dir }
   }
 
-  /** 引用受控执行：validate（不消费）→ 并发共享 → exec 成功才消费 + memo；
-   *  exec 抛错 = 不消费（ref 保持可再用——「写失败允许改选仅打开」路径）。 */
+  /** 引用受控执行：validate（不消费，含目录身份重比）→ 并发共享 → exec 成功
+   *  才消费 + memo；exec 抛错 = 不消费（ref 保持可再用——「写失败允许改选仅
+   *  打开」路径）。 */
   async run<T>(ref: string, actor: string, operationId: string,
     exec: (dir: string) => Promise<{ response: T; consumed: boolean }>): Promise<
       { consumed: true; response: T; replayed?: true } | { consumed: false; response: T } | { error: 'selection_expired' } | { error: 'exec_failed' }
     > {
     const entry = this.entries.get(ref)
     if (!entry || entry.actor !== actor || this.expired(entry)) return { error: 'selection_expired' }
+    const current = identityOf(entry.dir)
+    if (current === undefined || current.dev !== entry.identity.dev || current.ino !== entry.identity.ino) {
+      return { error: 'selection_expired' }
+    }
     if (entry.memo && entry.memo.operationId === operationId) {
       return { consumed: true, response: entry.memo.response as T, replayed: true }
     }
@@ -172,9 +196,6 @@ export interface ConfirmDeps {
   stash: TrustSelections
   cli: TrustCli
   switchProject: (dir: string) => Promise<{ url: string }>
-  /** 真实目录重核（工单 §1「确认时重核真实目录」）——realpath 恒等判定由宿主
-   *  注入（链接换目标/替换即 false）；false → 拒开 + 不消费 + dir_changed 显文。 */
-  verifyDir?: (dir: string) => boolean
 }
 
 export interface ConfirmInput {
@@ -188,18 +209,15 @@ export interface ConfirmInput {
 
 export type ConfirmResult = {
   trust?: TrustWriteOk | { error: 'revision_conflict'; escalated: true } | { error: 'trust_unavailable'; version?: string } | { error: 'trust_error' }
-  open: { url: string } | { error: 'not_opened' } | { error: 'dir_changed' }
+  open: { url: string } | { error: 'not_opened' }
 }
 
-/** 确认流（W1 §1/§3）：信任写与打开分列反馈；真实目录重核先行（变化 → 拒开
- *  不消费）；写失败不自动切换（ref 保持可改选仅打开）；revision_conflict 恰一
- *  轮重读再写（同 operationId），再冲突 = 上浮用户（escalated）；cwd 一律来自
- *  暂存引用（页面路径忽略）。 */
+/** 确认流（W1 §1/§3）：信任写与打开分列反馈；目录身份重核在暂存层先行（失配 =
+ *  selection_expired → 重选）；写失败不自动切换（ref 保持可改选仅打开）；
+ *  revision_conflict 恰一轮重读再写（同 operationId），再冲突 = 上浮用户
+ *  （escalated）；cwd 一律来自暂存引用（页面路径忽略）。 */
 export async function confirmTrustOpen(deps: ConfirmDeps, input: ConfirmInput): Promise<ConfirmResult> {
   const outcome = await deps.stash.run(input.ref, input.actor, input.operationId, async dir => {
-    if (deps.verifyDir !== undefined && !deps.verifyDir(dir)) {
-      return { response: { trust: undefined, open: { error: 'dir_changed' } }, consumed: false }
-    }
     if (input.decision === 'openOnly') {
       return { response: { trust: undefined, open: await deps.switchProject(dir) }, consumed: true }
     }

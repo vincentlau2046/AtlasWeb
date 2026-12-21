@@ -1,5 +1,5 @@
-import { describe, expect, test } from 'bun:test'
-import { mkdirSync, realpathSync } from 'node:fs'
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { mkdirSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -17,6 +17,11 @@ function tmpDir(): string {
   mkdirSync(dir, { recursive: true })
   return dir
 }
+
+// 身份捕获（dev+ino）要求实存目录——全族用真实临时目录（afterEach 清理）。
+let dir: string
+beforeEach(() => { dir = tmpDir() })
+afterEach(() => { rmSync(dir, { recursive: true, force: true }) })
 function realpathTmp(): string {
   return realpathSync(tmpdir())
 }
@@ -56,24 +61,24 @@ const OK_STATUS: TrustRead = {
 describe('TrustSelections 暂存语义（W1 §1：短期单次绑定用户+来源）', () => {
   test('stash → view 非消费（对话框 status 展示可重复读）', () => {
     const stash = new TrustSelections()
-    const { ref } = stash.stash('/tmp/proj-a', 'pick', 'actor-1')
-    expect(stash.view(ref, 'actor-1')).toEqual({ dir: '/tmp/proj-a' })
-    expect(stash.view(ref, 'actor-1')).toEqual({ dir: '/tmp/proj-a' })
+    const { ref } = stash.stash(dir, 'pick', 'actor-1')
+    expect(stash.view(ref, 'actor-1')).toEqual({ dir: dir })
+    expect(stash.view(ref, 'actor-1')).toEqual({ dir: dir })
   })
 
   test('TTL 过期 → selection_expired（自宿主暂存起算）', () => {
     let now = 1_000
     const stash = new TrustSelections({ ttlMs: 5 * 60_000, now: () => now })
-    const { ref } = stash.stash('/tmp/proj-a', 'pick', 'actor-1')
+    const { ref } = stash.stash(dir, 'pick', 'actor-1')
     now += 4 * 60_000
-    expect(stash.view(ref, 'actor-1')).toEqual({ dir: '/tmp/proj-a' })
+    expect(stash.view(ref, 'actor-1')).toEqual({ dir: dir })
     now += 2 * 60_000
     expect(stash.view(ref, 'actor-1')).toEqual({ error: 'selection_expired' })
   })
 
   test('单次消费：成功后异 operationId 再 run = selection_expired', async () => {
     const stash = new TrustSelections()
-    const { ref } = stash.stash('/tmp/proj-a', 'pick', 'actor-1')
+    const { ref } = stash.stash(dir, 'pick', 'actor-1')
     const first = await stash.run(ref, 'actor-1', 'op-1', async () => ({ response: 'ran', consumed: true }))
     expect(first).toEqual({ consumed: true, response: 'ran' })
     const second = await stash.run(ref, 'actor-1', 'op-2', async () => 'ran-again')
@@ -82,7 +87,7 @@ describe('TrustSelections 暂存语义（W1 §1：短期单次绑定用户+来�
 
   test('同 operationId 重试 = memo 重放（exec 恰一次——重复确认零二次执行）', async () => {
     const stash = new TrustSelections()
-    const { ref } = stash.stash('/tmp/proj-a', 'pick', 'actor-1')
+    const { ref } = stash.stash(dir, 'pick', 'actor-1')
     let runs = 0
     await stash.run(ref, 'actor-1', 'op-1', async () => { runs += 1; return { response: 'first', consumed: true } })
     const replay = await stash.run(ref, 'actor-1', 'op-1', async () => { runs += 1; return { response: 'second', consumed: true } })
@@ -92,7 +97,7 @@ describe('TrustSelections 暂存语义（W1 §1：短期单次绑定用户+来�
 
   test('exec 失败不消费：ref 保持可再用（改选仅打开路径）', async () => {
     const stash = new TrustSelections()
-    const { ref } = stash.stash('/tmp/proj-a', 'pick', 'actor-1')
+    const { ref } = stash.stash(dir, 'pick', 'actor-1')
     const failed = await stash.run(ref, 'actor-1', 'op-1', async () => { throw new Error('trust failed') })
     expect('error' in failed && failed.error).toBe('exec_failed')
     const retry = await stash.run(ref, 'actor-1', 'op-2', async () => ({ response: 'recovered', consumed: true }))
@@ -101,7 +106,7 @@ describe('TrustSelections 暂存语义（W1 §1：短期单次绑定用户+来�
 
   test('并发同 ref = 单次执行共享（双击零并发双跑）', async () => {
     const stash = new TrustSelections()
-    const { ref } = stash.stash('/tmp/proj-a', 'pick', 'actor-1')
+    const { ref } = stash.stash(dir, 'pick', 'actor-1')
     let runs = 0
     const [a, b] = await Promise.all([
       stash.run(ref, 'actor-1', 'op-1', async () => { runs += 1; return { response: 'same', consumed: true } }),
@@ -114,7 +119,7 @@ describe('TrustSelections 暂存语义（W1 §1：短期单次绑定用户+来�
 
   test('actor 不绑 → selection_expired（引用绑定签发者）', () => {
     const stash = new TrustSelections()
-    const { ref } = stash.stash('/tmp/proj-a', 'pick', 'actor-1')
+    const { ref } = stash.stash(dir, 'pick', 'actor-1')
     expect(stash.view(ref, 'actor-2')).toEqual({ error: 'selection_expired' })
   })
 })
@@ -122,7 +127,7 @@ describe('TrustSelections 暂存语义（W1 §1：短期单次绑定用户+来�
 describe('confirmTrustOpen（W1 §3：信任写 + 幂等 + 分列反馈）', () => {
   test('openOnly：零 grant + 打开 + 消费', async () => {
     const stash = new TrustSelections()
-    const { ref } = stash.stash('/tmp/proj-a', 'pick', 'actor-1')
+    const { ref } = stash.stash(dir, 'pick', 'actor-1')
     const calls = { grant: [] as string[], status: 0, revoke: 0 }
     let switched = ''
     const result = await confirmTrustOpen({
@@ -130,13 +135,13 @@ describe('confirmTrustOpen（W1 §3：信任写 + 幂等 + 分列反馈）', () 
       switchProject: async dir => { switched = dir; return { url: 'http://x/?ws=proj-a' } },
     }, { ref, actor: 'actor-1', decision: 'openOnly', operationId: 'op-1' })
     expect(calls.grant).toEqual([])
-    expect(switched).toBe('/tmp/proj-a')
+    expect(switched).toBe(dir)
     expect(result).toEqual({ trust: undefined, open: { url: 'http://x/?ws=proj-a' } })
   })
 
   test('trustAndOpen：fresh expectedRevision grant + 信任/打开分列反馈', async () => {
     const stash = new TrustSelections()
-    const { ref } = stash.stash('/tmp/proj-a', 'pick', 'actor-1')
+    const { ref } = stash.stash(dir, 'pick', 'actor-1')
     const calls = { grant: [] as string[], status: 0, revoke: 0 }
     const result = await confirmTrustOpen({
       stash, cli: fakeCli({ status: OK_STATUS, calls, grants: [{ ok: true, workspaceId: 'ws-canonical', revision: 8, direct: true, effective: true }] }),
@@ -151,7 +156,7 @@ describe('confirmTrustOpen（W1 §3：信任写 + 幂等 + 分列反馈）', () 
 
   test('revision_conflict → 恰一轮重读再写（同 operationId）→ 成功', async () => {
     const stash = new TrustSelections()
-    const { ref } = stash.stash('/tmp/proj-a', 'pick', 'actor-1')
+    const { ref } = stash.stash(dir, 'pick', 'actor-1')
     const calls = { grant: [] as string[], status: 0, revoke: 0 }
     const result = await confirmTrustOpen({
       stash, cli: fakeCli({
@@ -167,7 +172,7 @@ describe('confirmTrustOpen（W1 §3：信任写 + 幂等 + 分列反馈）', () 
 
   test('二次 conflict = 上浮用户（escalated）+ 不切换 + ref 仍可改选仅打开', async () => {
     const stash = new TrustSelections()
-    const { ref } = stash.stash('/tmp/proj-a', 'pick', 'actor-1')
+    const { ref } = stash.stash(dir, 'pick', 'actor-1')
     const calls = { grant: [] as string[], status: 0, revoke: 0 }
     const result = await confirmTrustOpen({
       stash, cli: fakeCli({
@@ -187,7 +192,7 @@ describe('confirmTrustOpen（W1 §3：信任写 + 幂等 + 分列反馈）', () 
 
   test('trust 不可用（旧引擎）→ 零 grant 零切换 + ref 保持（允许仅打开）+ 版本呈', async () => {
     const stash = new TrustSelections()
-    const { ref } = stash.stash('/tmp/proj-a', 'pick', 'actor-1')
+    const { ref } = stash.stash(dir, 'pick', 'actor-1')
     const calls = { grant: [] as string[], status: 0, revoke: 0 }
     const cli = fakeCli({ status: { trustAvailable: false, reason: 'unavailable', version: '0.1.156' }, calls })
     const result = await confirmTrustOpen({
@@ -199,35 +204,29 @@ describe('confirmTrustOpen（W1 §3：信任写 + 幂等 + 分列反馈）', () 
 
   test('页面传路径 = 忽略（cwd 一律宿主从暂存引用解析）', async () => {
     const stash = new TrustSelections()
-    const { ref } = stash.stash('/tmp/proj-a', 'pick', 'actor-1')
+    const { ref } = stash.stash(dir, 'pick', 'actor-1')
     const calls = { grant: [] as string[], status: 0, revoke: 0 }
     let switched = ''
     await confirmTrustOpen({
       stash, cli: fakeCli({ status: OK_STATUS, calls }),
       switchProject: async dir => { switched = dir; return { url: 'http://x/' } },
     }, { ref, actor: 'actor-1', decision: 'openOnly', operationId: 'op-1', path: '/etc/passwd' } as never)
-    expect(switched).toBe('/tmp/proj-a')
+    expect(switched).toBe(dir)
   })
 
-  test('真实目录重核：realpath 变化（链接换目标/替换）→ 拒开 + 不消费 + dir_changed 显文', async () => {
-    const stash = new TrustSelections()
-    const { ref } = stash.stash('/tmp/proj-a', 'pick', 'actor-1')
-    const calls = { grant: [] as string[], status: 0, revoke: 0 }
-    let switched = ''
-    const result = await confirmTrustOpen({
-      stash, cli: fakeCli({ status: OK_STATUS, calls }),
-      switchProject: async dir => { switched = dir; return { url: 'http://x/' } },
-      verifyDir: dir => dir !== '/tmp/proj-a',
-    }, { ref, actor: 'actor-1', decision: 'trustAndOpen', operationId: 'op-1' })
-    expect(switched).toBe('')
-    expect(calls.grant).toEqual([])
-    expect(result).toEqual({ trust: undefined, open: { error: 'dir_changed' } })
-    const retry = await confirmTrustOpen({
-      stash, cli: fakeCli({ status: OK_STATUS, calls }),
-      switchProject: async () => ({ url: 'http://x/' }),
-      verifyDir: () => true,
-    }, { ref, actor: 'actor-1', decision: 'openOnly', operationId: 'op-2' })
-    expect(retry).toEqual({ trust: undefined, open: { url: 'http://x/' } })
+  test('目录身份重核（dev+ino）：路径同串目录被替换 → selection_expired（身份捕获于暂存时）', async () => {
+    const dir = tmpDir()
+    try {
+      const stash = new TrustSelections()
+      const { ref } = stash.stash(dir, 'pick', 'actor-1')
+      expect(stash.view(ref, 'actor-1')).toEqual({ dir })
+      // 同路径换目录（新 inode——链接换目标/替换的单元形）。
+      rmSync(dir, { recursive: true })
+      mkdirSync(dir, { recursive: true })
+      expect(stash.view(ref, 'actor-1')).toEqual({ error: 'selection_expired' })
+      const outcome = await stash.run(ref, 'actor-1', 'op-1', async () => ({ response: 'x', consumed: true }))
+      expect(outcome).toEqual({ error: 'selection_expired' })
+    } finally { rmSync(dir, { recursive: true, force: true }) }
   })
 })
 

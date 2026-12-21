@@ -19,7 +19,7 @@ import { browseWorkspace, desktopApps, openWorkspaceFile, workspaceGit } from '.
  * terminal); client disconnect releases the subscription (slot freed).
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
-import { randomUUID, timingSafeEqual } from 'node:crypto'
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto'
 import { lstatSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { extname, join, isAbsolute, sep } from 'node:path'
 import { isLoopbackRequest } from './fence'
@@ -32,6 +32,20 @@ import { handleUpload } from './uploadRoute'
 import { serveWorkspaceFile } from './workspaceFile'
 
 export const SESSION_COOKIE = 'atlas_session'
+
+/** W1 actor 服务端派生（安全复审核 1）：认证 cookie 值 SHA-256 指纹前 24 位——
+ *  客户端自报身份不作绑定依据。 */
+function cookieActor(req: IncomingMessage, cookieName: string): string {
+  const header = req.headers.cookie ?? ''
+  for (const pair of header.split(';')) {
+    const eq = pair.indexOf('=')
+    if (eq === -1) continue
+    if (pair.slice(0, eq).trim() === cookieName) {
+      return createHash('sha256').update(pair.slice(eq + 1).trim()).digest('hex').slice(0, 24)
+    }
+  }
+  return 'anonymous'
+}
 
 export interface HttpHostOptions {
   sessionHost: SessionHost
@@ -524,7 +538,9 @@ export function createHttpHost(options: HttpHostOptions): Server {
             sendJson(res, 403, { error: 'local browser required' })
             return
           }
-          try { sendJson(res, 200, await projectAction(project, await readJsonBody(req), options.trust)) }
+          // W1 actor = 服务端派生（认证 cookie 指纹——安全复审核 1：客户端自报
+          // 身份不作绑定依据；body 内 actor 字段一律忽略）。
+          try { sendJson(res, 200, await projectAction(project, await readJsonBody(req), options.trust, cookieActor(req, cookieName))) }
           catch { sendJson(res, 400, { error: 'operation unavailable' }) }
           return
         }

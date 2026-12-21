@@ -24,18 +24,19 @@ function switchProject(open: string) {
 let picking = false
 /** W1 两步拆分（04 工单 v1.3）：pick/switch 不再直切——宿主暂存候选目录 + 身份
  *  发短期单次选择引用；确认（trustView/confirm/revoke）经引用消费。trust 面由
- *  launchCli 装配（stash 恒在；cli 缺接口 = 降级显文，零伪造写入）。 */
-export async function projectAction(root: string, input: unknown, trust?: TrustSurface) {
+ *  launchCli 装配（stash 恒在；cli 缺接口 = 降级显文，零伪造写入）。actor = 服务
+ *  端派生（httpHost 从认证 cookie 指纹——安全复审核 1：客户端自报身份不作绑定
+ *  依据，body 内 actor 字段一律忽略）。 */
+export async function projectAction(root: string, input: unknown, trust?: TrustSurface, actor?: string) {
   const registry = new ProjectRegistry(join(process.env.HOME!, '.atlasweb'))
   const caps = desktop()
   const {action, path, alias} = input as {action: string; path?: string; alias?: string}
-  const actor = (input as {actor?: unknown}).actor
   const requireTrust = (): TrustSurface => {
     if (trust === undefined) throw new Error('trust surface unavailable')
     return trust
   }
   const requireActor = (): string => {
-    if (typeof actor !== 'string' || actor.length === 0 || actor.length > 128) throw new Error('actor required')
+    if (typeof actor !== 'string' || actor.length === 0) throw new Error('actor required')
     return actor
   }
   if (action === 'pick') {
@@ -86,10 +87,10 @@ export async function projectAction(root: string, input: unknown, trust?: TrustS
         (body.decision !== 'openOnly' && body.decision !== 'trustAndOpen')) throw new Error('invalid confirm')
     return await confirmTrustOpen({
       stash: surface.stash, cli: surface.cli, switchProject,
-      verifyDir: dir => { try { return realpathSync(dir) === dir } catch { return false } },
     }, { ref: body.ref, actor: actorId, decision: body.decision, operationId: body.operationId })
   } else if (action === 'revoke') {
-    // 撤销：仅当前目录直接授权（CLI 语义）；非消费（对话框可持续操作）；回读实际状态。
+    // 撤销：仅当前目录直接授权（CLI 语义）；非消费（对话框可持续操作）；身份重
+    // 核（view 内 dev+ino 比对）+ 回读实际状态。
     const surface = requireTrust()
     const actorId = requireActor()
     const body = input as { ref?: string; operationId?: string }
