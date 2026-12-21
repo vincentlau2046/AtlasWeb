@@ -94,6 +94,8 @@ export interface ExecutionUpstream {
     { result: Promise<RuleResult>; undo(): void } | undefined
   pendingPreview?: (workspace: string, session: string, turn: string, ref: string) => ApprovalPreview | undefined
   observedModels?: (workspaceId: string, sessionId: string) => string[]
+  /** W4-S1：引擎硬拒绝记录（per [ws, session]；展示面——B 卡独立分列源）。 */
+  approvalDenials?: (workspaceId: string, sessionId: string) => Array<{ toolName: string; reason?: string; source?: string; ts: number }>
   checkCli?: () => ReturnType<typeof checkCli>
   /** 合同 §2 六命令一一对应（capability.probe 由 routes 域承载，不经 kernel）。 */
   handleCommand(command: WebExecutionCommand): Promise<ExecutionResult>
@@ -149,6 +151,10 @@ export function createSpawnCliTurnRunner(options: {
   capabilities?: (workspace: string) => Promise<PermissionCapabilities | undefined>
   permissionMode?: (bind: Parameters<ExecutionTurnRunner>[0]['bind']) => PermissionMode
   savePermission?: (workspace: string, session: string, mode?: string, turn?: string) => void
+  /** W4-S1：引擎硬拒绝注册面（宿主独立读面源——B 卡 approval_denied 分列）。 */
+  saveApprovalDenied?: (workspace: string, session: string, entry: { toolName: string; reason?: string; source?: string }) => void
+  /** 单测 seam（组合根缺省真体——同 F2 形）。 */
+  checkCli?: typeof checkCli
   livePreviews?: Map<string, ApprovalPreview>
   ruleSavers?: Map<string, (scope: RuleScope) => { result: Promise<RuleResult>; undo(): void } | undefined>
   enableModelMetadata?: boolean
@@ -175,7 +181,7 @@ export function createSpawnCliTurnRunner(options: {
       throw new Error(`workspace "${deps.bind.workspaceId}" not granted (runTurn cwd unresolvable)`)
     }
     const model = options.modelForSession?.(deps.bind.sessionId)
-    const version = options.enableModelMetadata ? (await checkCli(cliPath)).version : undefined
+    const version = options.enableModelMetadata ? (await (options.checkCli ?? checkCli)(cliPath)).version : undefined
     const metadata = supportsModelContract(version)
     const selectedPermission = options.permissionMode?.(deps.bind) ?? 'default'
     const caps = supportsPermissionRules(version) && options.capabilities ? await options.capabilities(deps.bind.workspaceId) : undefined
@@ -244,7 +250,7 @@ export function createSpawnCliTurnRunner(options: {
       const modern = supportsTaskAndApprovalWire(version)
       const ref = modern && req.v2?.session === deps.bind.sessionId && options.livePreviews ? randomUUID() : undefined
       const key = ref ? JSON.stringify([deps.bind.workspaceId, deps.bind.sessionId, deps.bind.turnId, ref]) : undefined
-      const preview = key && req.v2 ? readApprovalPreview(req.toolName, req.v2.kind, req.inputDigest, req.v2.purpose) : undefined
+      const preview = key && req.v2 ? readApprovalPreview(req.toolName, req.v2.kind, req.inputDigest, req.v2.purpose, req.reason) : undefined
       const offer = selectedPermission === 'default' && caps?.rules && preview?.canApprove && req.toolName === 'WebSearch'
         ? readRuleOffer(req.v2?.ruleOffer) : undefined
       if (key && preview) {
@@ -314,6 +320,12 @@ export function createSpawnCliTurnRunner(options: {
         const approvalReq = streamJsonApprovalRequest(line)
         if (approvalReq !== null) {
           void handleApprovalRequest(approvalReq)
+          continue
+        }
+        // W4-S1：引擎硬拒绝事件 → 注册面（宿主独立读面源；卡/执行结果分列）。
+        const denied = streamJsonApprovalDenied(line)
+        if (denied !== null) {
+          options.saveApprovalDenied?.(deps.bind.workspaceId, deps.bind.sessionId, denied)
           continue
         }
         if (line.includes('"approval_rule_result"')) {
@@ -410,8 +422,15 @@ export interface StreamJsonApprovalRequest {
   approvalId: string
   toolName: string
   inputDigest: Record<string, unknown>
+  /** W4-S1：B 卡触发原因四值（engine 0.1.157 在役 wire；enum 外/缺席 =
+   *  undefined → 客户端「未报告」面，禁杜撰）。 */
+  reason?: 'ordinary_ask' | 'explicit_ask' | 'safety_check' | 'unknown'
   v2?: { session: string; operation: string; kind: unknown; purpose: unknown; ruleOffer: unknown }
 }
+
+const APPROVAL_REASONS: ReadonlySet<string> = new Set(['ordinary_ask', 'explicit_ask', 'safety_check', 'unknown'])
+const readWireReason = (value: unknown): StreamJsonApprovalRequest['reason'] =>
+  typeof value === 'string' && APPROVAL_REASONS.has(value) ? value as StreamJsonApprovalRequest['reason'] : undefined
 
 /**
  * stream-json 单行 → approval_request（非审批请求行则 null）。
@@ -440,8 +459,37 @@ export function streamJsonApprovalRequest(line: string): StreamJsonApprovalReque
     approvalId: rec.approval_id,
     toolName: typeof rec.tool_name === 'string' ? rec.tool_name : 'unknown',
     inputDigest,
+    reason: readWireReason(rec.reason),
     ...(typeof rec.operation_id === 'string' && rec.operation_id.length > 0 && typeof rec.session_id === 'string'
       ? { v2: { session: rec.session_id, operation: rec.operation_id, kind: rec.kind, purpose: rec.purpose, ruleOffer: rec.rule_offer } } : {}),
+  }
+}
+
+/** W4-S1：引擎硬拒绝事件（system/subtype:approval_denied——B 卡 wire 在役
+ *  形 2026-12-21 dist 取证）；tool_name 缺席 → null（展示面无源不立）。 */
+export interface StreamJsonApprovalDenied {
+  toolName: string
+  reason?: 'ordinary_ask' | 'explicit_ask' | 'safety_check' | 'unknown'
+  source?: string
+}
+
+export function streamJsonApprovalDenied(line: string): StreamJsonApprovalDenied | null {
+  const trimmed = line.trim()
+  if (trimmed.length === 0) return null
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(trimmed)
+  } catch {
+    return null
+  }
+  if (typeof parsed !== 'object' || parsed === null) return null
+  const rec = parsed as Record<string, unknown>
+  if (rec.type !== 'system' || rec.subtype !== 'approval_denied') return null
+  if (typeof rec.tool_name !== 'string' || rec.tool_name.length === 0) return null
+  return {
+    toolName: rec.tool_name,
+    reason: readWireReason(rec.reason),
+    source: typeof rec.source === 'string' && rec.source.length > 0 && rec.source.length <= 256 ? rec.source : undefined,
   }
 }
 
@@ -519,6 +567,8 @@ export function createSpawnCliSessionCreator(options: {
   pdeathsig?: 'auto' | 'off'
   saveModels?: (workspace: string, session: string, models: string[]) => void
   savePermission?: (workspace: string, session: string, mode: string) => void
+  /** W4-S1：引擎硬拒绝注册面（fork 首轮同源）。 */
+  saveApprovalDenied?: (workspace: string, session: string, entry: { toolName: string; reason?: string; source?: string }) => void
 }): SessionCreator {
   const doSpawn = options.spawn ?? nodeSpawn
   const cliPath = options.cliPath ?? 'atlas'
@@ -592,6 +642,13 @@ export function createSpawnCliSessionCreator(options: {
         const approvalReq = streamJsonApprovalRequest(line)
         if (approvalReq !== null) {
           handleApprovalRequest(approvalReq)
+          continue
+        }
+        // W4-S1：fork 首轮硬拒绝同源注册（auto-deny 语义不动的旁记面——
+        // 派生审批流修复卡另行落；本行只保证 denial 展示零漏）。
+        const deniedReq = streamJsonApprovalDenied(line)
+        if (deniedReq !== null) {
+          if (sessionId !== null) options.saveApprovalDenied?.(input.workspaceId, sessionId, deniedReq)
           continue
         }
         receipt = readPermissionReceipt(line) ?? receipt
@@ -693,6 +750,7 @@ export function createExecutionUpstream(options: ExecutionUpstreamOptions): Exec
     ...(!options.spawn ? { capabilities: permissionCapabilities } : {}),
     permissionMode: bind => queuedModes.get(modeKey(bind, bind.turnId)) ?? 'default',
     ...(!options.spawn ? { enableModelMetadata: true, saveModels, livePreviews, ruleSavers, savePermission } : {}),
+    saveApprovalDenied: recordApprovalDenied,
     ...(first ? { modelForSession: id => firstTurnModels.get(id) } : {}),
     workspaceDir: options.workspaceDir,
     ...(options.spawn !== undefined ? { spawn: options.spawn } : {}),
@@ -700,9 +758,20 @@ export function createExecutionUpstream(options: ExecutionUpstreamOptions): Exec
     ...(options.pdeathsig !== undefined ? { pdeathsig: options.pdeathsig } : {}),
     reapRider,
   })
+  // W4-S1：引擎硬拒绝注册表（per [ws, session]；帽 64 条——展示面非证据面，
+  // 证据七字段零涉）。B 卡 approval_denied 独立分列的宿主读面源。
+  const approvalDenials = new Map<string, Array<{ toolName: string; reason?: string; source?: string; ts: number }>>()
+  const recordApprovalDenied = (workspaceId: string, sessionId: string, entry: { toolName: string; reason?: string; source?: string }): void => {
+    const key = JSON.stringify([workspaceId, sessionId])
+    const list = approvalDenials.get(key) ?? []
+    list.push({ ...entry, ts: Date.now() })
+    if (list.length > 64) list.shift()
+    approvalDenials.set(key, list)
+  }
   // 格 5：会话创建器（缺省真体；route 层直调入口，不经 kernel 命令并型）。
   const sessionCreator = options.sessionCreator ?? createSpawnCliSessionCreator({
     ...(!options.spawn ? { saveModels, savePermission } : {}),
+    saveApprovalDenied: recordApprovalDenied,
     workspaceDir: options.workspaceDir,
     ...(options.spawn !== undefined ? { spawn: options.spawn } : {}),
     ...(options.cliPath !== undefined ? { cliPath: options.cliPath } : {}),
@@ -747,6 +816,7 @@ export function createExecutionUpstream(options: ExecutionUpstreamOptions): Exec
   }
   return {
     permissionCapabilities,
+    approvalDenials: (workspaceId: string, sessionId: string) => (approvalDenials.get(JSON.stringify([workspaceId, sessionId])) ?? []).map(e => ({ ...e })),
     bypassAvailable: async ws => {
       if (/^(1|true|yes|on)$/i.test(process.env.ATLAS_RESTRICTED ?? '')) return false
       const version = (await checkCli(options.cliPath)).version

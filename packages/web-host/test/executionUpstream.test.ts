@@ -3,7 +3,7 @@ import { mkdtemp, writeFile } from 'node:fs/promises'
 import { rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createExecutionUpstream, createSpawnCliTurnRunner, streamJsonApprovalRequest, streamJsonResult, streamJsonTextDelta } from '../src/execution/upstream'
+import { createExecutionUpstream, createSpawnCliTurnRunner, streamJsonApprovalDenied, streamJsonApprovalRequest, streamJsonResult, streamJsonTextDelta } from '../src/execution/upstream'
 import type { SpawnSeam } from '../src/execution/upstream'
 import { createWorkspaceAuthorizer } from '../src/execution/workspaceAuth'
 import type { WebExecutionCommand } from '@atlaswork/atlascode/web-session-runtime/execution'
@@ -471,7 +471,65 @@ describe('W1 审批通道接线（0.1.129 呈批书 §2 形 A，批复 @af5684e9
     expect(streamJsonApprovalRequest(line({ type: 'approval_request', approval_id: 'a-2' })))
       .toEqual({ approvalId: 'a-2', toolName: 'unknown', inputDigest: {} })
   })
+
+  test('W4-S1 reason 四值解析：enum 内携带 / enum 外与缺席 → undefined（0.1.156 降级形）', () => {
+    for (const reason of ['ordinary_ask', 'explicit_ask', 'safety_check', 'unknown']) {
+      expect(streamJsonApprovalRequest(line({ type: 'approval_request', approval_id: 'a', tool_name: 'Bash', reason }))?.reason,
+        `${reason} 在役携带`).toBe(reason)
+    }
+    expect(streamJsonApprovalRequest(line({ type: 'approval_request', approval_id: 'a', tool_name: 'Bash', reason: 'forged_value' }))?.reason,
+      'enum 外 → undefined（防杜撰）').toBeUndefined()
+    expect(streamJsonApprovalRequest(line({ type: 'approval_request', approval_id: 'a', tool_name: 'Bash' }))?.reason,
+      '0.1.156 无字段 → undefined（未报告面）').toBeUndefined()
+  })
+
+  test('W4-S1 approval_denied 行解析：system/subtype 形 → {toolName, reason, source}；非形/缺 id → null', () => {
+    const ok = streamJsonApprovalDenied(line({ type: 'system', subtype: 'approval_denied', v: 1, workspace_id: 'w', session_id: 's', tool_name: 'Bash', reason: 'safety_check', source: 'policy:hard-deny' }))
+    expect(ok).toEqual({ toolName: 'Bash', reason: 'safety_check', source: 'policy:hard-deny' })
+    // reason 缺席/enum 外 → undefined（未报告形）；source 缺席 → undefined；超长 source 截弃。
+    expect(streamJsonApprovalDenied(line({ type: 'system', subtype: 'approval_denied', v: 1, tool_name: 'Bash' })))
+      .toEqual({ toolName: 'Bash', reason: undefined, source: undefined })
+    expect(streamJsonApprovalDenied(line({ type: 'system', subtype: 'approval_denied', v: 1, tool_name: 'Bash', reason: 'forged', source: 'x'.repeat(300) })))
+      .toEqual({ toolName: 'Bash', reason: undefined, source: undefined })
+    expect(streamJsonApprovalDenied(line({ type: 'system', subtype: 'other', v: 1 }))).toBe(null)
+    expect(streamJsonApprovalDenied(line({ type: 'assistant', message: {} }))).toBe(null)
+    expect(streamJsonApprovalDenied('not json')).toBe(null)
+    expect(streamJsonApprovalDenied('')).toBe(null)
+  })
+
+  test('W4-S1 reason 随 preview 通道：approval_request.reason → livePreviews 记录（卡面经 GET approval-preview 消费，kernel 事件 schema 零触）', async () => {
+    const f = fakeApprovalSpawn()
+    const previews = new Map<string, import('../src/execution/approvalPreview').ApprovalPreview>()
+    const runner = createSpawnCliTurnRunner({ workspaceDir: () => '/tmp/ws1', spawn: f.seam, livePreviews: previews, enableModelMetadata: true, checkCli: async () => ({ state: 'ready', version: '0.1.157' }) })
+    // pending 窗内取样（preview 条目生命周期 = 待批窗——决策即 clear，生产语义）
+    const gate = defer<void>()
+    const seen: Array<import('../src/execution/approvalPreview').ApprovalPreview | undefined> = []
+    const p = runner({ ...runArgs, requestApproval: async () => { seen.push([...previews.values()][0]); await gate.promise; return 'denied' } })
+    await tick()
+    f.emit(line({ type: 'approval_request', approval_id: 'a-1', tool_name: 'Bash', kind: 'command', operation_id: 'op-1', session_id: 'sess1', input_digest: { state: 'complete', fields: { command: 'echo hi' } }, purpose: 'demo', reason: 'safety_check' }))
+    await tick()
+    f.close(0)
+    gate.resolve()
+    await p
+    const rec = seen[0]
+    expect(rec?.canApprove).toBe(true)
+    expect(rec?.reason, 'reason 随 preview 记录').toBe('safety_check')
+  })
+
+  test('W4-S1 approval_denied 注册面：runner 解析行 → saveApprovalDenied 载荷（宿主独立读面源）', async () => {
+    const f = fakeApprovalSpawn()
+    const seen: Array<{ toolName: string; reason?: string; source?: string }> = []
+    const runner = createSpawnCliTurnRunner({ workspaceDir: () => '/tmp/ws1', spawn: f.seam, saveApprovalDenied: (ws, sid, entry) => { seen.push(entry) } })
+    const p = runner({ ...runArgs, requestApproval: async () => 'denied' })
+    await tick()
+    f.emit(line({ type: 'system', subtype: 'approval_denied', v: 1, workspace_id: 'w', session_id: 'sess1', tool_name: 'Bash', reason: 'safety_check', source: 'policy:hard-deny' }))
+    await tick()
+    f.close(0)
+    await p
+    expect(seen).toEqual([{ toolName: 'Bash', reason: 'safety_check', source: 'policy:hard-deny' }])
+  })
 })
+
 
 describe('streamJsonTextDelta · 结构化协议解析（合同 §9 边界）', () => {
   test('assistant text 块 → text；非 assistant/非 text/非法行 → null', () => {

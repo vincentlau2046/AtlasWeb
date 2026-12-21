@@ -774,6 +774,16 @@ export function createHttpHost(options: HttpHostOptions): Server {
             })
             return
           }
+          if (sub === 'approval-denials') {
+            // W4-S1：引擎硬拒绝独立读面（B 卡 approval_denied 分列——展示面，
+            // 不可批准；workspace 强制限定同族）。
+            const sessionId = url.searchParams.get('sessionId') ?? undefined
+            sendJson(res, 200, {
+              workspaceId: ws,
+              entries: executionRoutes.approvalDenials(ws, sessionId),
+            })
+            return
+          }
           if (sub === 'events') {
             const sessionId = url.searchParams.get('sessionId') ?? ''
             if (sessionId.length === 0) {
