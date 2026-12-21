@@ -25,7 +25,8 @@
 
 ## 3. 门面账（终账，候选 sha256 12beb925…）
 
-- **bun 全仓**：1081 = **1076 pass / 1 skip / 4 fail**（49.9s）——四红全归属恒红集：格J G1/G2 gate truth table ×3（review 口径恒红 = 3）+ launchCli seam W-USE-1 格 4 --host happy（我 rig 第 4，spawn 因子，环境依赖）。**零新红，零未归属**。
+- **bun 全仓**：1081 = **1077 pass / 1 skip / 3 fail**（46.3s 无代理复跑定谳账）——恒红 = 格J G1/G2 gate truth table ×3（**review 口径全等**）。**零新红，零未归属**。
+- **第 4 红勘正（F4 澄清令兑现——命名归属，不许笼统）**：初报 4 fail 含 launchCli seam W-USE-1 格 4 --host happy（fence 拒绝腿 Expected 403 Received **502**）。根因一行 = **宿主 rig ambient 代理（http_proxy=127.0.0.1:7897）劫持 Bun fetch：no_proxy 豁免表只列 127.0.0.1/localhost 而不含 extraAuthority 127.0.0.2（loopback 族）→ 拒绝腿经代理 → 代理 502 假红**（502 = 代理跳板产物，atlasweb 服务端不产 502；同测试 401 放行腿经 no_proxy 命中面差异可过——负载下代理上游建立失败面）。既有族归属三证：①launchCli 测试族零触 carrier 元数据（源树 CLI spawn，--host/--scope 参数面）；②第 4 红先于 0.1.158 bump（W2 收口账即 4 红 @1072/4/1，bump 前多日）；③同树同候选无代理复跑即刻 1077/3。**答 F4 问：0.1.158 后 launchCli 命中行为零变化——变化的是我跑账 env 未带 runbook 级代理卸载（pw runbook 的 `env -u` 约束在 bun 侧同适用，执行疏漏非产品/版本因子）**。初报「spawn 因子」归属 = 未实证命名，本条勘正（归属亦须实证，证据课自处）。
 - **pw 全量**（三 env：0.1.158 carrier + 0.1.156 守腿 tgz + 0.1.38 宿主候选；--workers=1）：`--list` = **128@19**（canon 基准整）；实跑 = **127 pass / 1 fail（8.8m）**——唯一红 = wdlv1 L5 冻结既知红（reap rider detached 组断言「engine leads its own process group」，rig spawn 因子，canon 在案；bun 侧 L5 腿 T5 清账恒绿）。
   - W4 收口账三红归属消解：d1 = 裁定 ④ 预期红 → **GREEN**；wperm2 S3 = 腿先行 → **满断言 GREEN**；wdlv1 L5 = 冻结 → 维持（唯一存留）。**零未归属红**；wperm1 8/8 + 全部 W4/W2 无关族绿。
 
