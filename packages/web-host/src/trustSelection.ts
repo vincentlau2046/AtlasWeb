@@ -103,7 +103,15 @@ export function trustCliCommand(cli: string, cwd: string, args: string[]): Promi
 export function createTrustCli(cli: string, versionProbe?: () => Promise<string | undefined>): TrustCli {
   return {
     async version() { return versionProbe?.() },
-    async status(cwd) { return parseTrustStatus(await trustCliCommand(cli, cwd, ['status'])) },
+    async status(cwd) {
+      const read = parseTrustStatus(await trustCliCommand(cli, cwd, ['status']))
+      if (read.trustAvailable) return read
+      // 降级显文 = 实际版本非未知（预注册 DEG 面「trustAvailable=false 版本显
+      // 文」）：探针失败/缺席 → version 缺省（face 落「未知版本」容忍形）。
+      let version: string | undefined
+      try { version = await versionProbe?.() } catch { version = undefined }
+      return version !== undefined ? { ...read, version } : read
+    },
     async grant(cwd, input) {
       return parseTrustWrite(await trustCliCommand(cli, cwd, ['grant',
         '--workspace-id', input.workspaceId, '--expected-revision', String(input.expectedRevision), '--operation-id', input.operationId]))
@@ -213,7 +221,9 @@ export class TrustSelections {
 export interface ConfirmDeps {
   stash: TrustSelections
   cli: TrustCli
-  switchProject: (dir: string) => Promise<{ url: string }>
+  /** 打开面：IPC 监督（projectActions）回裸 URL 字符串；{url} 形 = 既有 mock
+   *  契约——confirmTrustOpen 归一为 {url}（对话框导航消费面）。 */
+  switchProject: (dir: string) => Promise<string | { url: string }>
 }
 
 export interface ConfirmInput {
@@ -223,6 +233,12 @@ export interface ConfirmInput {
   operationId: string
   /** 页面永不传路径（review 裁示 3b）——入参如有 path 一律忽略（断言面）。 */
   path?: unknown
+}
+
+/** IPC 裸 URL 字符串 → {url}（对话框 value.open?.url 消费形；字符串原样穿传 =
+ *  零导航静默——run2 T02-a e2e 实勘）。 */
+function asOpen(open: string | { url: string }): { url: string } {
+  return typeof open === 'string' ? { url: open } : open
 }
 
 export type ConfirmResult = {
@@ -237,7 +253,7 @@ export type ConfirmResult = {
 export async function confirmTrustOpen(deps: ConfirmDeps, input: ConfirmInput): Promise<ConfirmResult> {
   const outcome = await deps.stash.run(input.ref, input.actor, input.operationId, async dir => {
     if (input.decision === 'openOnly') {
-      return { response: { trust: undefined, open: await deps.switchProject(dir) }, consumed: true }
+      return { response: { trust: undefined, open: asOpen(await deps.switchProject(dir)) }, consumed: true }
     }
     const status = await deps.cli.status(dir)
     if (!status.trustAvailable) {
@@ -262,7 +278,7 @@ export async function confirmTrustOpen(deps: ConfirmDeps, input: ConfirmInput): 
     if (!after.trustAvailable) {
       return { response: { trust: { error: 'trust_error' }, open: { error: 'not_opened' } }, consumed: false }
     }
-    const open = await deps.switchProject(dir)
+    const open = asOpen(await deps.switchProject(dir))
     return {
       response: {
         trust: { ok: true, workspaceId: after.workspaceId, revision: after.revision, direct: after.direct, effective: after.effective },

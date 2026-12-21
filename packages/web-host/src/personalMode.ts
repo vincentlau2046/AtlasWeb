@@ -123,6 +123,14 @@ function copyPersonalConfig(home: string, paths: ReturnType<typeof personalPaths
       )
     }
   }
+  // W1 信任态随拷（wtrust1 实勘：trust CLI 读 ATLAS_CONFIG_DIR 面——不随拷则
+  // 预置/既有信任状态对工作区实例不可见）。缺席 = 零基线正常，零告警。
+  const trustSrc = join(atlasSrc, '.atlas.json')
+  if (existsSync(trustSrc)) {
+    const trustDst = join(paths.cfgDir, '.atlas.json')
+    writeFileSync(trustDst, readFileSync(trustSrc), { mode: 0o600 })
+    chmodSync(trustDst, 0o600)
+  }
   return warnings
 }
 

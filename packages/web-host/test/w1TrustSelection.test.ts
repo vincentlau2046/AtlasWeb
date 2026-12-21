@@ -3,6 +3,7 @@ import { mkdirSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
+  createTrustCli,
   parseTrustStatus,
   parseTrustWrite,
   TrustSelections,
@@ -242,6 +243,28 @@ describe('confirmTrustOpen（W1 §3：信任写 + 幂等 + 分列反馈；real-f
     expect(switched).toBe(dir)
   })
 
+  test('switchProject IPC 形（裸 URL 字符串）归一 {url}——对话框导航契约（run2 T02-a 实勘）', async () => {
+    const calls = { grant: [] as string[], status: 0, revoke: 0 }
+    // projectActions.switchProject = IPC Promise<string>（真实形）；confirmTrustOpen
+    // 必归一 {url}——否则对话框 value.open?.url 恒 undefined = 零导航静默。
+    const stashA = new TrustSelections()
+    const result = await confirmTrustOpen({
+      stash: stashA, cli: fakeCli({ status: OK_STATUS, calls }),
+      switchProject: async () => 'http://127.0.0.1:8942/auth/redeem?token=t' as never,
+    }, { ref: stashA.stash(dir, 'pick', 'actor-1').ref, actor: 'actor-1', decision: 'openOnly', operationId: 'op-1' })
+    expect(result.open).toEqual({ url: 'http://127.0.0.1:8942/auth/redeem?token=t' })
+    const stashB = new TrustSelections()
+    const result2 = await confirmTrustOpen({
+      stash: stashB, cli: fakeCli({
+        status: OK_STATUS, calls,
+        statusAfterGrant: { trustAvailable: true, workspaceId: 'ws-canonical', revision: 8, direct: true, inherited: false, effective: true, allowed_actions: ['grant', 'revoke'] },
+        grants: [{ ok: true, workspaceId: 'ws-canonical', revision: 8, result: 'granted' }],
+      }),
+      switchProject: async () => 'http://127.0.0.1:8943/auth/redeem?token=u' as never,
+    }, { ref: stashB.stash(dir, 'pick', 'actor-1').ref, actor: 'actor-1', decision: 'trustAndOpen', operationId: 'op-2' })
+    expect(result2.open).toEqual({ url: 'http://127.0.0.1:8943/auth/redeem?token=u' })
+  })
+
   test('目录身份重核（dev+ino）：路径同串目录被替换 → selection_expired（身份捕获于暂存时）', async () => {
     const stash = new TrustSelections()
     const { ref } = stash.stash(dir, 'pick', 'actor-1')
@@ -295,5 +318,18 @@ describe('A 契约解析（real-form @A 卡 fcb45dcf handler 逐字；判定单 
     expect(parseTrustWrite(undefined)).toEqual({ ok: false, error: 'trust_unavailable' })
     // 旧想象形（direct/effective 成功面）= 非 real-form → trust_error（防误收）。
     expect(parseTrustWrite({ v: 1, workspace_id: 'ws', revision: 8, direct: true, effective: true })).toEqual({ ok: false, error: 'trust_error' })
+  })
+
+  test('createTrustCli.status 不可用面挂版本探针（降级显文 = 实际版本非未知）', async () => {
+    // 真实 exec 失败面（CLI 死/旧引擎无子命令同形）+ probe 在场 → version 必呈。
+    const cli = createTrustCli('/nonexistent-wtrust1-atlas-bin', async () => '0.1.156')
+    const read = await cli.status(dir)
+    expect(read.trustAvailable).toBe(false)
+    expect((read as { version?: string }).version, '降级显文版本 = 探针实值').toBe('0.1.156')
+    // probe 缺席 = version 缺省（face 落「未知版本」——容忍形）。
+    const bare = createTrustCli('/nonexistent-wtrust1-atlas-bin')
+    const bareRead = await bare.status(dir)
+    expect(bareRead.trustAvailable).toBe(false)
+    expect((bareRead as { version?: string }).version).toBeUndefined()
   })
 })
