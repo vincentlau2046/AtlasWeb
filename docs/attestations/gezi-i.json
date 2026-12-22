@@ -12,9 +12,9 @@
     "downgradeSha256Prefix": "490a2ca1373101c1"
   },
   "suites": {
-    "hostPass": 1132,
+    "hostPass": 1137,
     "hostFail": 0,
-    "e2ePass": 129,
+    "e2ePass": 131,
     "e2eFail": 0
   }
 }
