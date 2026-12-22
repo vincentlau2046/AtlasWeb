@@ -234,16 +234,23 @@ describe('runner ask 通道接线（分派后置 + onAskRequest 转发 + 答案�
   })
 
   // —— 0.1.40 发布 gate 预注册：Codex 复核五条补充验收腿（宿主域 bun 形）
-  test('gate 腿 a：stdin 写失败≠成功报告——write false/管道亡 → unknown + pending 保留可重试', async () => {
+  test('gate 腿 a：stdin 写失败≠成功报告——definite failure（writableEnded/throw）→ unknown + pending 保留；write false = backpressure 缓冲接受 → settled 零重试（exactly-once）', async () => {
     const stdoutListeners: Array<(c: Buffer) => void> = []
     const closeListeners: Array<(code: number | null) => void> = []
     const writes: string[] = []
-    let writeOk = false // 首态 = 管道拒
+    let sinkState: 'ok' | 'backpressure' | 'ended' | 'throw' = 'backpressure'
     const child = {
       stdout: { on: (_: string, l: (c: Buffer) => void) => { stdoutListeners.push(l) } },
       stderr: { on: () => {} },
       stdin: {
-        write: (s: string) => { if (!writeOk) return false; writes.push(s); return true },
+        get writableEnded() { return sinkState === 'ended' },
+        get destroyed() { return false },
+        write: (s: string) => {
+          if (sinkState === 'throw') throw new Error('EPIPE')
+          if (sinkState === 'backpressure') { writes.push(s); return false } // 缓冲接受（非失败）
+          writes.push(s)
+          return true
+        },
         end: () => {},
         on: () => {},
       },
@@ -267,19 +274,45 @@ describe('runner ask 通道接线（分派后置 + onAskRequest 转发 + 答案�
       questions: [{ question: 'q', header: 'h', options: [], multiSelect: false }],
     }))
     await tick()
-    // 首写失败：管道拒（write false）→ settled 面禁入（unknown）+ pending 保留。
-    expect(answer?.('ws1', 'sess1', 'ask-w1', { answers: { q: 'a' } })).toBe('unknown')
-    expect(writes).toHaveLength(0)
-    // 管道恢复 → 重试可达引擎（pending 未被假 settled 污染——一次性零回归）。
-    writeOk = true
+    // backpressure（write false）= 缓冲接受 → settled（零重试——exactly-once：false 重试 = 双写违规）。
     expect(answer?.('ws1', 'sess1', 'ask-w1', { answers: { q: 'a' } })).toBe('settled')
     expect(writes).toHaveLength(1)
-    // settled 后二次 = alreadyAnswered（一次性权威不动）。
+    // settled 后二次 = alreadyAnswered（一次性权威不动——零二次写）。
     expect(answer?.('ws1', 'sess1', 'ask-w1', { answers: { q: 'b' } })).toBe('alreadyAnswered')
     expect(writes).toHaveLength(1)
     emit(line({ type: 'assistant', message: { content: [{ type: 'text', text: 'done' }] } }))
     closeListeners.forEach(x => x(0))
     await p
+    // definite failure 形②：writableEnded（管道已关）→ unknown 零写。
+    const stdout2: Array<(c: Buffer) => void> = []
+    const close2: Array<(c: number | null) => void> = []
+    const writes2: string[] = []
+    const deadChild = {
+      stdout: { on: (_: string, l: (c: Buffer) => void) => { stdout2.push(l) } },
+      stderr: { on: () => {} },
+      stdin: { writableEnded: true, destroyed: false, write: (s: string) => { writes2.push(s); return true }, end: () => {}, on: () => {} },
+      on: (ev: string, l: (code: number | null) => void) => { if (ev === 'close') close2.push(l) },
+      kill: () => {},
+    }
+    let answer2: ((ws: string, sid: string, askId: string, payload: { answers: Record<string, string> }) => 'settled' | 'alreadyAnswered' | 'unknown') | undefined
+    const runner2 = createSpawnCliTurnRunner({
+      workspaceDir: () => '/tmp/ws1',
+      spawn: (() => deadChild) as never,
+      enableModelMetadata: true,
+      checkCli: (async () => ({ state: 'ready', version: '0.1.166' })) as never,
+      askAnswerer: (fn) => { answer2 = fn },
+    })
+    const p2 = runner2({ ...runArgs, requestApproval: async () => 'denied' })
+    await tick()
+    stdout2.forEach(x => x(Buffer.from(line({
+      type: 'ask_user_request', v: 1, ask_id: 'ask-w2', tool_name: 'AskUserQuestion',
+      questions: [{ question: 'q', header: 'h', options: [], multiSelect: false }],
+    }))))
+    await tick()
+    expect(answer2?.('ws1', 'sess1', 'ask-w2', { answers: { q: 'a' } })).toBe('unknown') // definite failure 零写
+    expect(writes2).toHaveLength(0)
+    close2.forEach(x => x(0))
+    await p2.catch(() => {})
   })
 
   test('gate 腿 c：取消 → 引擎 kill → close → pending 清 + settle unknown（零默认代选）', async () => {
