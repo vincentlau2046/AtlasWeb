@@ -232,6 +232,135 @@ describe('runner ask 通道接线（分派后置 + onAskRequest 转发 + 答案�
     await p.catch(() => {})
     expect(answer?.('ws1', 'sess1', 'ask-eof', { answers: { q: 'a' } })).toBe('unknown')
   })
+
+  // —— 0.1.40 发布 gate 预注册：Codex 复核五条补充验收腿（宿主域 bun 形）
+  test('gate 腿 a：stdin 写失败≠成功报告——write false/管道亡 → unknown + pending 保留可重试', async () => {
+    const stdoutListeners: Array<(c: Buffer) => void> = []
+    const closeListeners: Array<(code: number | null) => void> = []
+    const writes: string[] = []
+    let writeOk = false // 首态 = 管道拒
+    const child = {
+      stdout: { on: (_: string, l: (c: Buffer) => void) => { stdoutListeners.push(l) } },
+      stderr: { on: () => {} },
+      stdin: {
+        write: (s: string) => { if (!writeOk) return false; writes.push(s); return true },
+        end: () => {},
+        on: () => {},
+      },
+      on: (ev: string, l: (code: number | null) => void) => { if (ev === 'close') closeListeners.push(l) },
+      kill: () => {},
+    }
+    const emit = (l: string) => stdoutListeners.forEach(x => x(Buffer.from(l)))
+    const seam: import('../src/execution/upstream').SpawnSeam = () => child as never
+    let answer: ((ws: string, sid: string, askId: string, payload: { answers: Record<string, string> }) => 'settled' | 'alreadyAnswered' | 'unknown') | undefined
+    const runner = createSpawnCliTurnRunner({
+      workspaceDir: () => '/tmp/ws1',
+      spawn: seam,
+      enableModelMetadata: true,
+      checkCli: (async () => ({ state: 'ready', version: '0.1.166' })) as never,
+      askAnswerer: (fn) => { answer = fn },
+    })
+    const p = runner({ ...runArgs, requestApproval: async () => 'denied' })
+    await tick()
+    emit(line({
+      type: 'ask_user_request', v: 1, ask_id: 'ask-w1', tool_name: 'AskUserQuestion',
+      questions: [{ question: 'q', header: 'h', options: [], multiSelect: false }],
+    }))
+    await tick()
+    // 首写失败：管道拒（write false）→ settled 面禁入（unknown）+ pending 保留。
+    expect(answer?.('ws1', 'sess1', 'ask-w1', { answers: { q: 'a' } })).toBe('unknown')
+    expect(writes).toHaveLength(0)
+    // 管道恢复 → 重试可达引擎（pending 未被假 settled 污染——一次性零回归）。
+    writeOk = true
+    expect(answer?.('ws1', 'sess1', 'ask-w1', { answers: { q: 'a' } })).toBe('settled')
+    expect(writes).toHaveLength(1)
+    // settled 后二次 = alreadyAnswered（一次性权威不动）。
+    expect(answer?.('ws1', 'sess1', 'ask-w1', { answers: { q: 'b' } })).toBe('alreadyAnswered')
+    expect(writes).toHaveLength(1)
+    emit(line({ type: 'assistant', message: { content: [{ type: 'text', text: 'done' }] } }))
+    closeListeners.forEach(x => x(0))
+    await p
+  })
+
+  test('gate 腿 c：取消 → 引擎 kill → close → pending 清 + settle unknown（零默认代选）', async () => {
+    const f = fakeSpawn()
+    let answer: ((ws: string, sid: string, askId: string, payload: { answers: Record<string, string> }) => 'settled' | 'alreadyAnswered' | 'unknown') | undefined
+    const ac = new AbortController()
+    const runner = createSpawnCliTurnRunner({
+      workspaceDir: () => '/tmp/ws1',
+      spawn: f.seam,
+      enableModelMetadata: true,
+      checkCli: (async () => ({ state: 'ready', version: '0.1.166' })) as never,
+      askAnswerer: (fn) => { answer = fn },
+    })
+    const p = runner({ ...runArgs, signal: ac.signal, requestApproval: async () => 'denied' })
+    await tick()
+    f.emit(line({
+      type: 'ask_user_request', v: 1, ask_id: 'ask-cancel', tool_name: 'AskUserQuestion',
+      questions: [{ question: 'q', header: 'h', options: [], multiSelect: false }],
+    }))
+    await tick()
+    // 用户取消：abort → 宿主 kill → 引擎退（close）→ pending 清。
+    ac.abort()
+    f.close(null)
+    await p.catch(() => {})
+    expect(answer?.('ws1', 'sess1', 'ask-cancel', { answers: { q: 'a' } })).toBe('unknown') // EOF 同向兜底
+  })
+
+  test('gate 腿 d：fork 派生轮 ask 分派（bind sid 权威）+ 并发双域各自 settled 互不串', async () => {
+    // fork 轮：forkForSession 在场 → --resume --fork-session --session-id 预派；ask 行域 = bind sid。
+    const f = fakeSpawn()
+    const seen: Array<Record<string, unknown>> = []
+    let answer: ((ws: string, sid: string, askId: string, payload: { answers: Record<string, string> }) => 'settled' | 'alreadyAnswered' | 'unknown') | undefined
+    const runner = createSpawnCliTurnRunner({
+      workspaceDir: () => '/tmp/ws1',
+      spawn: f.seam,
+      enableModelMetadata: true,
+      checkCli: (async () => ({ state: 'ready', version: '0.1.166' })) as never,
+      forkForSession: () => 'source-s1',
+      onAskRequest: (ws, sid, entry) => { seen.push({ ws, sid, ...entry }) },
+      askAnswerer: (fn) => { answer = fn },
+    })
+    const forkSid = 'fork-aaaa-bbbb'
+    const p = runner({ ...runArgs, bind: { ...runArgs.bind, sessionId: forkSid }, requestApproval: async () => 'denied' })
+    await tick()
+    expect(f.args().includes('--fork-session')).toBe(true)
+    f.emit(line({
+      type: 'ask_user_request', v: 1, ask_id: 'ask-f1', tool_name: 'AskUserQuestion',
+      questions: [{ question: 'q', header: 'h', options: [], multiSelect: false }],
+    }))
+    await tick()
+    expect(seen).toHaveLength(1)
+    expect(seen[0]).toMatchObject({ ws: 'ws1', sid: forkSid, askId: 'ask-f1' }) // bind 权威（fork 轮同形）
+    expect(answer?.('ws1', forkSid, 'ask-f1', { answers: { q: 'a' } })).toBe('settled')
+    f.emit(line({ type: 'assistant', message: { content: [{ type: 'text', text: 'done' }] } }))
+    f.close(0)
+    await p
+  })
+
+  test('gate 腿 e：三模式 spawn args——default 零 mode flag / auto / bypass 带门，ask-channel 恒在（版本门独立）', async () => {
+    for (const [mode, expectFlag] of [['default', false], ['auto', true], ['bypassPermissions', true]] as const) {
+      const f = fakeSpawn()
+      const runner = createSpawnCliTurnRunner({
+        workspaceDir: () => '/tmp/ws1',
+        spawn: f.seam,
+        enableModelMetadata: true,
+        checkCli: (async () => ({ state: 'ready', version: '0.1.166' })) as never,
+        capabilities: async () => ({ workspaceId: 'ws1', model: 'm', auto: true, bypass: true, rules: true }),
+        bypassAvailable: async () => true,
+        permissionMode: () => mode,
+      })
+      const p = runner({ ...runArgs, requestApproval: async () => 'denied' })
+      await tick()
+      f.emit(line({ type: 'assistant', message: { content: [{ type: 'text', text: 'done' }] } }))
+      f.close(0)
+      await p
+      expect(f.args().includes('--ask-channel'), `ask-channel 恒在（${mode}）`).toBe(true)
+      const hasMode = f.args().includes('--permission-mode')
+      expect(hasMode, `mode flag（${mode}）`).toBe(expectFlag)
+      if (expectFlag) expect(f.args()[f.args().indexOf('--permission-mode') + 1]).toBe(mode)
+    }
+  })
 })
 
 // —— creator 面 ask 通道（活体 RED 根因修形：首个 turn 走 creator spawn——
@@ -498,6 +627,15 @@ describe('routes answer API + pending 投影（W-0140 卡 1）', () => {
     // 投影：tombstone 不出表（pending 视图零残留）
     expect(routes.pendingAsks('ws1', 'sess1')).toEqual([])
     expect(answerCalls).toHaveLength(1)
+  })
+
+  test('gate 腿 c 续（Codex 腿）：宿主进程亡（routes 生命周期亡）→ 投影 miss 失效显文（断线/退出待答清理）', () => {
+    const { routes, fire } = askRoutes(['settled'])
+    fire()
+    expect(routes.pendingAsks('ws1', 'sess1')).toHaveLength(1)
+    // 宿主重启 = 新 routes 实例（表随生命周期亡）→ 投影 miss → 失效显文形。
+    const { routes: routes2 } = askRoutes([])
+    expect(routes2.pendingAsks('ws1', 'sess1')).toEqual([]) // 零跨进程缓存重建（④红线镜像）
   })
 
   test('跨工作区 confused deputy 负腿（安全 HIGH）：ws2 活 ask 用 ws1/sess1 身份答 → unknown 零委派零 stdin 写，ws2 表仍 pending', async () => {

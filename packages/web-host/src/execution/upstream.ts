@@ -548,7 +548,12 @@ export function createAskChannelBridge(): AskChannelBridge {
         ...(pending.sessionId !== undefined ? { session_id: pending.sessionId } : {}),
         ...(payload.annotations !== undefined ? { annotations: payload.annotations } : {}),
       }
-      pending.child.stdin?.write(`${JSON.stringify(response)}\n`)
+      // 0.1.40 gate 腿 a（Codex 腿）：stdin 写失败 ≠ 成功报告——write false/
+      // 管道亡（writableEnded/destroyed）= 引擎未收 → 禁 settled 假成功，
+      // pending 保留（管道恢复可重试；一次性权威只认实收）。
+      const sink = pending.child.stdin
+      if (sink === undefined || sink.writableEnded || sink.destroyed) return 'unknown'
+      if (!sink.write(`${JSON.stringify(response)}\n`)) return 'unknown'
       pendingAsks.delete(askId)
       settledAsks.set(askId, { workspaceId, sessionId })
       return 'settled'

@@ -67,8 +67,11 @@ test('AC-06 答案通道活体：ask 卡片渲染（载荷透传）→ 提交 �
   await page.locator('[data-ask-option="甲方案"] input').first().check()
   await page.locator('[data-ask-submit]').click()
 
-  // 续跑闭合：assistant 终局在案（回合完成——data-ask-cards 消失 = 表清）。
+  // 续跑闭合（0.1.40 gate 腿 b——Codex 判据：卡片消失≠成功，**引擎 tool_result
+  // 实收答案续跑 = 唯一成功判据**）：表清 + assistant 终局在案（mock rule 3
+  // final_after_tool 二调 → 'done' 对话区呈现 = 引擎实收答案续跑实证）。
   await expect(page.locator('[data-ask-cards]')).toHaveCount(0, { timeout: 60_000 })
+  await expect(page.getByText('done', { exact: true }).first(), '引擎续跑终局在案（tool_result 实收）').toBeVisible({ timeout: 30_000 })
 
   // 一次性 wire 形：同 askId 二次提交 → 409 alreadyAnswered（resolved 镜像）。
   const second = await page.evaluate(async ({ id, sid }) => {
