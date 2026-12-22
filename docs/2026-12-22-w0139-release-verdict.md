@@ -45,3 +45,11 @@
 
 - pw canon **129/0**（9.5m，+ 卡 2 验收腿）@cand039c + 0.1.161；bun 全仓 **1105 = 1104 pass / 1 skip / 0 fail** 零红守恒；格J **5/5 GREEN**。
 - 版本四点契约 0.1.39（root/apps/capture-golden/EXPORT + 双锁）随 bump @9bf1ca6。
+
+## 收口采认（F4 2026-12-22 wave CLOSED）
+
+- 直验三层 + live 升级 + 活体探针（**session.model live 首验** = P39 G2 wire 链
+  端到端成立）全采认。
+- review 修形增量 verdict = **PASS**（裁 A 五条件 diff 实锤 + pw 独立实跑）——
+  verdict 在档于 F4 账 + Atlasweb-review 回执（跨会话双档），本判定单引用归档
+  即闭（wave 收口随行件，F4 收口令 ②）。
