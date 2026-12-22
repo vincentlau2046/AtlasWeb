@@ -91,11 +91,12 @@ interface PairingRollbackAttestation {
 
 const EXPECTED = {
   kind: 'pairing-rollback-attestation',
-  // npm 安装、回退和回升记录见 docs/2026-12-14-atlascode-0146-pairing.md。
-  upgradeVersion: '0.1.146',
-  upgradeSha256Prefix: 'ad73c87ced81254f',
-  downgradeVersion: '0.1.143',
-  downgradeSha256Prefix: '26d855c57bb7f89a',
+  // npm 安装、回退和回升记录见 docs/2026-12-22-gezi-i-0158-pairing.md
+  // （0.1.38 发布波重签：降级 0.1.37/0.1.157 真 registry → 回升 0.1.38/0.1.158）。
+  upgradeVersion: '0.1.158',
+  upgradeSha256Prefix: 'd3ebc1efa3fed561',
+  downgradeVersion: '0.1.157',
+  downgradeSha256Prefix: '5da40007a46bc68b',
 } as const
 
 function isHex(s: string, len: number): boolean {
