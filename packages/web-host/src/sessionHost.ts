@@ -38,6 +38,7 @@ import {
   writePin,
   writeTitleOverride,
 } from './sessionSidecar.ts'
+import { querySessionModel } from './sessionModelQuery'
 
 /** W-USE-2 T2：sidecar 错误面（host 预验 fail-closed；路由按 code 分态）。 */
 function sidecarError(code: 'scopeDenied' | 'invalidRequest', message: string): Error {
@@ -54,6 +55,8 @@ export interface SessionHostOptions {
   limits?: ReadonlySessionLimits
   /** 测试注入缝：覆盖底层 runtime（生产路径恒用上游 published factory）。 */
   runtimeOverride?: ReadonlySessionRuntime
+  /** W-0139 卡 2：G2 会话持久态只读投影消费臂配置（capabilities --session-id）。 */
+  sessionModel?: { cliPath?: string; spawn?: import('./execution/upstream').SpawnSeam; timeoutMs?: number }
 }
 
 export interface SessionHost {
@@ -71,6 +74,9 @@ export interface SessionHost {
   // id 的 replay/follow 仍可达（数据在，仅列表隐）。
   deleteSession(request: { scopeId: string; sessionId: string }): Promise<void>
   renameSession(request: { scopeId: string; sessionId: string; title: string }): Promise<void>
+  /** W-0139 卡 2：G2 会话持久态只读投影（capabilities --session-id 委派；
+   *  query 只读红线 = 引擎侧担保；跨域并入 session_not_found rc0 形）。 */
+  sessionModel(request: { scopeId: string; sessionId: string }): Promise<import('./sessionModelQuery').SessionModelQueryResult>
   // W-SIDE-1 T1（工单 docs/2026-12-06-sidebar-pin-group-ticket.md §2）：侧栏
   // pin/group 状态投影 + 置顶写。pin/group 落 .atlasweb/ sidecar（引擎转录
   // 零触碰——§0-7 判例）；投影过滤以「当前可见会话集」为权威（外域/陈旧 id
@@ -248,6 +254,21 @@ export function createSessionHost(options: SessionHostOptions): SessionHost {
       }
       // titles override 面：custom-title JSONL 行零触碰（v1.1 必改 1）。
       writeTitleOverride(dir, request.sessionId, title)
+    },
+    async sessionModel(request) {
+      if (closed) throw new Error('closed')
+      if (!started) throw new Error('not started')
+      const dir = scopeDirs.get(request.scopeId)
+      if (dir === undefined) throw sidecarError('scopeDenied', 'scope denied')
+      // G2 消费臂委派（W-0139 卡 2）：uuid 预验/spawn/rc0 分态全在
+      // querySessionModel（独立模块——单测 seam 注入 + 真体双覆盖）。
+      return querySessionModel({
+        cwd: dir,
+        sessionId: request.sessionId,
+        cliPath: options.sessionModel?.cliPath,
+        spawn: options.sessionModel?.spawn,
+        timeoutMs: options.sessionModel?.timeoutMs,
+      })
     },
     async sidebarState(request) {
       if (closed) throw new Error('closed')

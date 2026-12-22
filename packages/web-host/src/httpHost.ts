@@ -978,6 +978,28 @@ export function createHttpHost(options: HttpHostOptions): Server {
         // W-SIDE-1 T1：侧栏状态 + 置顶（.atlasweb/ sidecar 族——引擎转录零
         // 触碰）。同 auth fence（401 归既有面）；envelope op 名逐条钉；错误
         // 面同族（scopeDenied→403 / invalidRequest→400 / resourceLimit→429）。
+        const modelMatch = path.match(/^\/sessions\/([^/]+)\/model$/)
+        if (req.method === 'GET' && modelMatch) {
+          // W-0139 卡 2：G2 会话持久态只读投影（capabilities --session-id 委
+          // 派——session.model 历史事实透传，非 resume 期预测）。错误映射：
+          // session_not_found → 404（跨域并入防存在性探针——跨域 id 与无记录
+          // id 同形应答零 scope_denied 泄漏）/ invalidRequest → 400 /
+          // readFailed·unavailable → 503（fail-closed 不猜）。
+          const scopeId = url.searchParams.get('scopeId') ?? 'main'
+          const sessionId = decodeURIComponent(modelMatch[1]!)
+          try {
+            const result = await sessionHost.sessionModel({ scopeId, sessionId })
+            if (result.state === 'ready') sendEnvelope(res, 'sessionModel', scopeId, productId, result)
+            else if (result.state === 'session_not_found') sendContractError(res, 404, 'sessionNotFound', 'session not found', scopeId, productId)
+            else if (result.state === 'invalidRequest') sendContractError(res, 400, 'invalidRequest', 'invalid session id', scopeId, productId)
+            else sendContractError(res, 503, 'sessionModelUnavailable', 'session model unavailable', scopeId, productId)
+          } catch (error) {
+            const code = (error as { code?: string }).code
+            if (code === 'scopeDenied') sendContractError(res, 403, 'scopeDenied', 'scope denied', scopeId, productId)
+            else sendJson(res, 500, { error: 'internal', code })
+          }
+          return
+        }
         if (req.method === 'GET' && path === '/ui/sidebar') {
           const scopeId = url.searchParams.get('scopeId') ?? 'main'
           try {
