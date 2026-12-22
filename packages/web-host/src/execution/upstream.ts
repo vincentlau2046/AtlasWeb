@@ -957,7 +957,9 @@ export function createExecutionUpstream(options: ExecutionUpstreamOptions): Exec
     permissionMode: bind => queuedModes.get(modeKey(bind, bind.turnId)) ?? 'default',
     ...(!options.spawn ? { enableModelMetadata: true, saveModels, livePreviews, ruleSavers, savePermission } : {}),
     saveApprovalDenied: recordApprovalDenied,
-    ...(options.onAskRequest !== undefined ? { onAskRequest: options.onAskRequest } : {}),
+    // 活读闭包（同 creator 形——firstTurn/resumeTurn 在构造期 prepare 建定，
+    // 快照 = routes 订阅 mutate 前的 undefined 键缺席，runner ask 转发死链）。
+    onAskRequest: (ws, sid, entry) => options.onAskRequest?.(ws, sid, entry),
     askBridge,
     ...(first ? { modelForSession: id => firstTurnModels.get(id) } : {}),
     forkForSession: id => forkTurns.get(id),
@@ -981,10 +983,13 @@ export function createExecutionUpstream(options: ExecutionUpstreamOptions): Exec
     approvalDenials.set(key, list)
   }
   // 格 5：会话创建器（缺省真体；route 层直调入口，不经 kernel 命令并型）。
+  // onAskRequest 活读闭包（routes onAskRequests 订阅 mutate options 后生效——
+  // 构造时快照 = 订阅前 undefined 键缺席，creator ask 转发死链——pw 表空
+  // 分叉信号实锤的最后一环）。
   const sessionCreator = options.sessionCreator ?? createSpawnCliSessionCreator({
     ...(!options.spawn ? { saveModels, savePermission } : {}),
     saveApprovalDenied: recordApprovalDenied,
-    ...(options.onAskRequest !== undefined ? { onAskRequest: options.onAskRequest } : {}),
+    onAskRequest: (ws, sid, entry) => options.onAskRequest?.(ws, sid, entry),
     askBridge,
     workspaceDir: options.workspaceDir,
     ...(options.spawn !== undefined ? { spawn: options.spawn } : {}),

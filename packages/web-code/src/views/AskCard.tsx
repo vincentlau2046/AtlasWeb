@@ -8,6 +8,7 @@
 // - annotations[q]：选中项 option.preview → preview（选项预览回填——引擎
 //   mapToolResult selected preview 消费契约）；自由补充文本 → notes
 // - 脱敏（红线转述）：questions/answers/annotations 禁入日志/导出/诊断。
+import { useState } from 'react'
 import type { PendingAskEntry } from '../controller.ts'
 /** 选项 duck 型（引擎 AskUserQuestionOption 转写——preview 选项预览可选）。 */
 export interface AskOption {
@@ -52,10 +53,31 @@ export interface AskCardProps {
   disabled?: boolean
 }
 
-/** 单题受控态（装配面 useState 驱动；SSR 静态初值零交互）。 */
+/** 选项勾选 reducer（纯——pw 活体交互后端；组件 useState 消费）：
+ *  单选覆盖置 [label]；多选 toggle 加/去；异题隔离；原态零改写。 */
+export function applySelection(prev: Map<string, string[]>, text: string, label: string, multiSelect: boolean): Map<string, string[]> {
+  const next = new Map(prev)
+  if (multiSelect) {
+    const cur = next.get(text) ?? []
+    next.set(text, cur.includes(label) ? cur.filter(l => l !== label) : [...cur, label])
+  } else {
+    next.set(text, [label])
+  }
+  return next
+}
+
+/** 自由补充 reducer（纯——写/覆盖，原态零改写）。 */
+export function applyNote(prev: Map<string, string>, text: string, value: string): Map<string, string> {
+  const next = new Map(prev)
+  next.set(text, value)
+  return next
+}
+
+/** 单题受控态（useState + reducer——pw 活体交互链：勾选 → 受控态 → submit
+ *  enabled → onAnswer；SSR 初态零选 = submit disabled）。 */
 export function AskCard(props: AskCardProps) {
-  const selections = new Map<string, string[]>()
-  const notes = new Map<string, string>()
+  const [selections, setSelections] = useState<Map<string, string[]>>(() => new Map())
+  const [notes, setNotes] = useState<Map<string, string>>(() => new Map())
   const { answers, annotations } = buildAskAnswer(props.entry, selections, notes)
   return (
     <div className='web-code-ask-card' data-ask-card data-ask-id={props.entry.askId}>
@@ -71,14 +93,24 @@ export function AskCard(props: AskCardProps) {
             {options.map(o => (
               <div key={o.label} className='web-code-ask-option' data-ask-option={o.label}>
                 <label>
-                  <input type={multiSelect ? 'checkbox' : 'radio'} name={`ask-${props.entry.askId}-${text}`} disabled={props.disabled} />
+                  <input
+                    type={multiSelect ? 'checkbox' : 'radio'}
+                    name={`ask-${props.entry.askId}-${text}`}
+                    disabled={props.disabled}
+                    checked={(selections.get(text) ?? []).includes(o.label)}
+                    onChange={() => setSelections(prev => applySelection(prev, text, o.label, multiSelect))}
+                  />
                   <span data-ask-option-label={o.label}>{o.label}</span>
                   {o.description !== undefined && <small data-ask-option-description={o.description}>{o.description}</small>}
                   {o.preview !== undefined && <code data-ask-option-preview={o.label}>{o.preview}</code>}
                 </label>
               </div>
             ))}
-            <input type='text' data-ask-notes={text} placeholder='自由补充（可空）' disabled={props.disabled} aria-label={`补充说明：${text}`} />
+            <input
+              type='text' data-ask-notes={text} placeholder='自由补充（可空）' disabled={props.disabled}
+              aria-label={`补充说明：${text}`} value={notes.get(text) ?? ''}
+              onChange={e => setNotes(prev => applyNote(prev, text, e.target.value))}
+            />
           </div>
         )
       })}

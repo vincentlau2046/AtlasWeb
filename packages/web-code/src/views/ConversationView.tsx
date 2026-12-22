@@ -478,7 +478,7 @@ export function ConversationView(props: ConversationViewProps) {
       {(props.pendingAsks?.length ?? 0) > 0 && (
         <div data-ask-cards>
           {props.pendingAsks!.map(entry => (
-            <AskCard key={entry.askId} entry={entry} onAnswer={props.onAskAnswer} />
+            <AskCard key={entry.askId} entry={entry} onAnswer={(answers, annotations) => props.onAskAnswer?.(entry.askId, answers, annotations)} />
           ))}
         </div>
       )}

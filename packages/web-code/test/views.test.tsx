@@ -811,4 +811,31 @@ describe('AskCard (W-0140 卡 1)', () => {
     expect(html).toContain('data-ask-once-hint') // 一次性显文（红线 3）
     expect(html).not.toContain('data-exec-approval') // 独立通道分立（零触碰审批卡面）
   })
+
+  test('applySelection/applyNote reducer（pw 活体交互的后端——受控态纯函数）', async () => {
+    const { applySelection, applyNote } = await import('../src/views/AskCard.tsx')
+    // 单选：置 [label]（幂等重选同值）。
+    const s0 = new Map<string, string[]>()
+    const s1 = applySelection(s0, '用哪个库?', 'A', false)
+    expect(s1.get('用哪个库?')).toEqual(['A'])
+    expect(applySelection(s1, '用哪个库?', 'A', false).get('用哪个库?')).toEqual(['A'])
+    expect(applySelection(s1, '用哪个库?', 'B', false).get('用哪个库?')).toEqual(['B']) // 单选覆盖
+    // 多选 toggle：加/去。
+    const m0 = new Map<string, string[]>()
+    const m1 = applySelection(m0, '用哪个库?', 'A', true)
+    expect(m1.get('用哪个库?')).toEqual(['A'])
+    const m2 = applySelection(m1, '用哪个库?', 'B', true)
+    expect(m2.get('用哪个库?')).toEqual(['A', 'B'])
+    const m3 = applySelection(m2, '用哪个库?', 'A', true)
+    expect(m3.get('用哪个库?')).toEqual(['B']) // toggle 去 A
+    // 异题隔离 + 原态不变（纯）。
+    expect(s1.get('补充说明?')).toBeUndefined()
+    expect(s0.size).toBe(0)
+    // notes：写/覆盖。
+    const n0 = new Map<string, string>()
+    const n1 = applyNote(n0, '补充说明?', '自由文本')
+    expect(n1.get('补充说明?')).toBe('自由文本')
+    expect(applyNote(n1, '补充说明?', '改写').get('补充说明?')).toBe('改写')
+    expect(n0.size).toBe(0)
+  })
 })
