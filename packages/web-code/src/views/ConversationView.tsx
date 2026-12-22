@@ -65,6 +65,12 @@ export interface ConversationViewProps {
    */
   turnInFlight?: boolean
   /**
+   * W-0139 卡 2：G2 会话持久态只读投影（session.model 历史事实 ref——装配面
+   * controller.sessionModel resolved 形才供；null/缺席 = 不显示禁猜测；
+   * P-T01 = 投影为历史事实非 resume 期预测）。
+   */
+  sessionModelRef?: string
+  /**
    * W-SHARE-1（F4 回票 §5-8）：markdown 远端图渲染开关，转发 MarkdownText
    * `remoteImages`。缺省 true（live 语义零变）；静态导出传 false——导出件
    * 不得拉取远端子资源，图剥到 alt 文本兜底。
@@ -469,6 +475,7 @@ export function ConversationView(props: ConversationViewProps) {
     <div className='web-code-conversation' data-conversation>
       <div className='web-code-conversation-header' data-conversation-header>
         <strong className="web-code-session-title">{props.sessionTitle || props.pendingTask?.text || (conversation.status === 'idle' ? '会话记录' : '未命名会话')}</strong>
+        {props.sessionModelRef !== undefined && <span className='web-code-session-model' data-session-model={props.sessionModelRef}>{props.sessionModelRef}</span>}
         <span data-conn-status={conversation.status}>{{
           idle: '待选择', live: '已连接', replay: props.pendingTask ? '任务已提交' : '正在加载', 'paging-walk': '加载历史',
           reconnecting: '重新连接中', reset: '正在恢复', closed: '连接已关闭', error: '连接异常',

@@ -733,3 +733,53 @@ describe('WebCodeController pin/group actions (W-SIDE-1 T4)', () => {
     expect(listCalls).toBe(base + 5) // 每动作后刷新（pullSidebar 同链重拉）
   })
 })
+
+// —— W-0139 卡 2：sessionModel 消费（G2 会话持久态只读投影——P-T01 历史事实
+// 非 resume 期预测；错误静默置 null 禁猜测；代际守卫防串会话）。
+describe('WebCodeController — sessionModel (W-0139 卡 2)', () => {
+  async function modelHarness(modelImpl: (sessionId: string) => Promise<unknown>) {
+    const { connection } = stubConnection()
+    const calls: string[] = []
+    const controller = new WebCodeController({
+      ...connection,
+      getSessionModel: async (sessionId: string) => { calls.push(sessionId); return await modelImpl(sessionId) as never },
+    } as AtlasConnection)
+    return { controller, calls }
+  }
+
+  test('openSession → resolved model ref 透传（历史事实非预测）；startNewSession 清位', async () => {
+    const { controller, calls } = await modelHarness(async () => ({ model: { status: 'resolved', ref: 'glm-5.3-flash', source: 'user' }, session: null }))
+    await controller.openSession('s1')
+    await new Promise(r => setTimeout(r, 0))
+    expect(calls).toEqual(['s1'])
+    expect(controller.sessionModel.getSnapshot()).toEqual({ status: 'resolved', ref: 'glm-5.3-flash', source: 'user' })
+    controller.startNewSession()
+    expect(controller.sessionModel.getSnapshot()).toBeNull()
+  })
+
+  test('unavailable 披露门拒 / model null / 查询 throw（404 跨域）→ 一律 null 零猜测零炸面', async () => {
+    const { controller } = await modelHarness(async (id) => {
+      if (id === 's1') return { model: { status: 'unavailable', reasonCode: 'policy_denied' }, session: null }
+      throw Object.assign(new Error('not found'), { status: 404, code: 'sessionNotFound' })
+    })
+    await controller.openSession('s1')
+    await new Promise(r => setTimeout(r, 0))
+    expect(controller.sessionModel.getSnapshot()).toEqual({ status: 'unavailable', reasonCode: 'policy_denied' })
+    await controller.openSession('s2')
+    await new Promise(r => setTimeout(r, 0))
+    expect(controller.sessionModel.getSnapshot()).toBeNull()
+  })
+
+  test('代际守卫：慢响应跨会话切换 → 陈旧应答不落位（防串会话）', async () => {
+    let releaseS1: (() => void) | undefined
+    const { controller } = await modelHarness(async (id) => {
+      if (id === 's1') await new Promise<void>(r => { releaseS1 = r })
+      return { model: { status: 'resolved', ref: id, source: 'user' }, session: null }
+    })
+    void controller.openSession('s1')
+    await controller.openSession('s2')
+    releaseS1?.()
+    await new Promise(r => setTimeout(r, 5))
+    expect(controller.sessionModel.getSnapshot()).toEqual({ status: 'resolved', ref: 's2', source: 'user' })
+  })
+})

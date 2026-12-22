@@ -24,6 +24,28 @@ interface Fixture {
   stop(): Promise<void>
 }
 
+// W-0139 卡 2：sessionModel 臂 fixture CLI（uuid → resolved / UUID_GONE →
+// session_not_found rc0 形；其余非零退）。
+const MODEL_UUID_OK = '11111111-1111-4111-8111-111111111111'
+const MODEL_UUID_GONE = '22222222-2222-4222-8222-222222222222'
+function writeModelFixtureCli(dir: string): string {
+  const fake = join(dir, 'atlas-fixture')
+  writeFileSync(fake, `#!/usr/bin/env node
+const i = process.argv.indexOf('--session-id');
+const id = process.argv[i + 1];
+if (id === '${MODEL_UUID_OK}') {
+  process.stdout.write(JSON.stringify({ v: 1, session: { model: { status: 'resolved', ref: 'fixture-model', source: 'user' }, permission_mode: null } }));
+  process.exit(0);
+}
+if (id === '${MODEL_UUID_GONE}') {
+  process.stdout.write(JSON.stringify({ v: 1, error: 'session_not_found' }));
+  process.exit(0);
+}
+process.exit(2);
+`, { mode: 0o700 })
+  return fake
+}
+
 async function startFixture(): Promise<Fixture> {
   const { createHttpHost } = await import('../../web-host/src/httpHost')
   const { createSessionHost } = await import('../../web-host/src/sessionHost')
@@ -33,7 +55,7 @@ async function startFixture(): Promise<Fixture> {
   writeFileSync(transcript, [
     JSON.stringify({ type: 'user', uuid: 'u1', parentUuid: null, timestamp: '2026-11-16T08:00:00.000Z', message: { role: 'user', content: 'hi' } }),
   ].join('\n') + '\n')
-  const sessionHost = createSessionHost({ productId: 'atlascode', scopes: [{ scopeId: 'main', storageDir: dir }] })
+  const sessionHost = createSessionHost({ productId: 'atlascode', scopes: [{ scopeId: 'main', storageDir: dir }], sessionModel: { cliPath: writeModelFixtureCli(dir) } })
   const auth = createLaunchAuth({ secret: 'connection-test-secret-32-bytes!' })
   const server = createHttpHost({ sessionHost, auth })
   await new Promise<void>(resolve => server.listen(0, HOST, resolve))
@@ -556,6 +578,35 @@ describe('connection group face (W-SIDE-1 T2)', () => {
       expect((await conn.getSidebarState()).groups[0]!.members).toEqual([])
       await conn.deleteGroup(groupId)
       expect((await conn.getSidebarState()).groups).toEqual([])
+    } finally {
+      await fixture.stop()
+    }
+  })
+})
+
+// —— W-0139 卡 2：getSessionModel（G2 会话持久态只读投影消费；ready 透传 +
+// session_not_found → 404 AtlasConnectionError——跨域并入防存在性探针）。
+describe('connection sessionModel face (W-0139 卡 2)', () => {
+  test('ready → model 透传（零改写）；session_not_found → AtlasConnectionError 404', async () => {
+    const fixture = await startFixture()
+    try {
+      const { connect } = await loadAdapter()
+      const conn = (await connect({ baseUrl: fixture.base, credential: fixture.credential })) as AtlasConnectionStub & {
+        getSessionModel(sessionId: string, opts?: Record<string, unknown>): Promise<{
+          model: { status: string; ref?: string; source?: string; reasonCode?: string } | null
+          session: Record<string, unknown> | null
+        }>
+      }
+      const ok = await conn.getSessionModel(MODEL_UUID_OK)
+      expect(ok.model).toEqual({ status: 'resolved', ref: 'fixture-model', source: 'user' })
+      let status = 0
+      let code = ''
+      try { await conn.getSessionModel(MODEL_UUID_GONE) } catch (e) {
+        status = (e as { status?: number }).status ?? 0
+        code = (e as { code?: string }).code ?? ''
+      }
+      expect(status).toBe(404)
+      expect(code).toBe('sessionNotFound')
     } finally {
       await fixture.stop()
     }

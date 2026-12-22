@@ -744,3 +744,23 @@ describe('NavigationColumnView — W-SIDE-1 T4 菜单+a11y 面', () => {
     expect(html).toContain('aria-labelledby')
   })
 })
+
+// —— W-0139 卡 2：sessionModelRef 详情投影（F4 裁定③：详情为主列表不列；
+// P-T01 = 历史事实显示；null/缺席 = 不显示禁猜测）。
+describe('ConversationView sessionModelRef (W-0139 卡 2)', () => {
+  const seededModelRef = {
+    sessionId: 's1', productId: 'atlascode', scopeId: 'main',
+    semantics: 'persisted-effective-conversation',
+    messages: [
+      { id: 'm1', role: 'user', createdAt: '2026-11-20T00:00:00Z', blocks: [{ kind: 'text', text: 'hello' }] },
+    ],
+    truncated: false,
+  }
+  test('resolved ref → 头部渲染 data-session-model；缺席 → 零渲染', () => {
+    const model = modelFromProjection({ projection: seededModelRef })
+    const withModel = renderToString(<ConversationView conversation={model} sessionModelRef='glm-5.3-flash' />)
+    expect(withModel).toContain('data-session-model="glm-5.3-flash"')
+    const without = renderToString(<ConversationView conversation={model} />)
+    expect(without).not.toContain('data-session-model')
+  })
+})

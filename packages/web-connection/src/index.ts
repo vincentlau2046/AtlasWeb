@@ -101,6 +101,15 @@ export interface AtlasConnection {
   deleteSession(sessionId: string, opts?: { scopeId?: string }): Promise<void>
   renameSession(sessionId: string, title: string, opts?: { scopeId?: string }): Promise<void>
   /**
+   * W-0139 卡 2：G2 会话持久态只读投影消费（GET sessions/:id/model 信封族）。
+   * model 透传零改写（P-T01 = 历史事实非 resume 期预测）；session_not_found
+   * （跨域并入）→ AtlasConnectionError 404 sessionNotFound。
+   */
+  getSessionModel(sessionId: string, opts?: { scopeId?: string }): Promise<{
+    model: { status: 'resolved'; ref: string; source: string } | { status: 'unavailable'; reasonCode: string } | null
+    session: Record<string, unknown> | null
+  }>
+  /**
    * W-SIDE-1 T1（工单 docs/2026-12-06-sidebar-pin-group-ticket.md §2）：侧栏
    * pin/group 状态投影 + 置顶。URL 携 scopeId 同形（v1.1 建议 1：
    * `ui/sidebar?scopeId=` / `sessions/<id>/pin?scopeId=`）。信封响应族；
@@ -421,6 +430,8 @@ export async function connect(config: AtlasConnectionConfig): Promise<AtlasConne
     renameSession: async (sessionId, title, opts) => {
       await request(`sessions/${encodeURIComponent(sessionId)}?scopeId=${encodeURIComponent(scope(opts))}`, { method: 'PATCH', body: { title } })
     },
+    getSessionModel: (sessionId, opts) =>
+      request(`sessions/${encodeURIComponent(sessionId)}/model?scopeId=${encodeURIComponent(scope(opts))}`),
     getSidebarState: opts => request(`ui/sidebar?scopeId=${encodeURIComponent(scope(opts))}`),
     setPinned: async (sessionId, pinned, opts) => {
       await request(`sessions/${encodeURIComponent(sessionId)}/pin?scopeId=${encodeURIComponent(scope(opts))}`, { method: 'PUT', body: { pinned } })

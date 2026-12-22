@@ -68,6 +68,14 @@ export interface TargetMessageState {
   offsetPx?: number
 }
 
+/**
+ * W-0139 卡 2：G2 会话持久态只读投影（session.model 契约 v1 Resolution 逐字
+ * 透传——引擎披露门同源；P-T01 判据 = 历史事实非 resume 期预测）。
+ */
+export type SessionModelRef =
+  | { status: 'resolved'; ref: string; source: string }
+  | { status: 'unavailable'; reasonCode: string }
+
 /** Structural session title state (web-layout session-face 契约形——duck-typed). */
 export interface SessionTitleEntry {
   id: string
@@ -136,6 +144,9 @@ export class WebCodeController {
   readonly targetMessage: ObservableSnapshot<TargetMessageState | null>
   /** W-SIDE-1 T1：侧栏 pin/group 状态（refreshSessions 并行拉；失败非阻断）。 */
   readonly sidebar: ObservableSnapshot<SidebarModel>
+  /** W-0139 卡 2：G2 会话持久态只读投影（session.model 历史事实——P-T01 非
+   *  resume 期预测；null = 无报/披露门拒/查询失败，禁猜测填充）。 */
+  readonly sessionModel: ObservableSnapshot<SessionModelRef | null>
 
   private readonly list: Source<SessionListModel>
   private readonly sidebarModel: Source<SidebarModel>
@@ -144,6 +155,7 @@ export class WebCodeController {
   private readonly titles: Source<SessionTitleState>
   private readonly sessionIdSource = new Source<string | null>(null)
   private readonly targetMessageSource = new Source<TargetMessageState | null>(null)
+  private readonly sessionModelSource = new Source<SessionModelRef | null>(null)
   private targetGeneration = 0
   private rows: SessionRowVM[] = []
   private currentSessionId: string | null = null
@@ -163,6 +175,7 @@ export class WebCodeController {
     this.searchState = this.searchModel
     this.conversation = this.model
     this.sessionId = this.sessionIdSource
+    this.sessionModel = this.sessionModelSource
     this.titleState = this.titles
     this.targetMessage = this.targetMessageSource
   }
@@ -336,6 +349,7 @@ export class WebCodeController {
     this.currentSessionId = null
     this.targetMessageSource.set(null)
     this.sessionIdSource.set(null)
+    this.sessionModelSource.set(null) // W-0139 卡 2：换会话即清（不跨会话泄露）
     this.republishTitles()
     this.model.set(emptyConversation())
   }
@@ -350,7 +364,26 @@ export class WebCodeController {
     this.startNewSession()
     this.currentSessionId = sessionId
     this.sessionIdSource.set(sessionId)
+    this.sessionModelSource.set(null)
+    void this.fetchSessionModel(sessionId)
     this.model.set({ ...emptyConversation(), sessionId, status: 'replay', loading: true })
+  }
+
+  /**
+   * W-0139 卡 2：G2 会话持久态只读投影拉取（fire-and-forget 非阻断面）。
+   * 代际守卫（pumpGeneration）——响应落地时会话已切 = 陈旧应答弃置（防串
+   * 会话，forkTurns 证据课同形）；任何失败静默置 null（禁猜测零炸面）。
+   */
+  private async fetchSessionModel(sessionId: string): Promise<void> {
+    const generation = this.pumpGeneration
+    try {
+      const { model } = await this.connection.getSessionModel(sessionId)
+      if (this.pumpGeneration !== generation) return // 陈旧应答弃置
+      this.sessionModelSource.set(model)
+    } catch {
+      if (this.pumpGeneration !== generation) return
+      this.sessionModelSource.set(null)
+    }
   }
 
   async openSession(sessionId: string): Promise<void> {
@@ -362,6 +395,8 @@ export class WebCodeController {
     this.currentSessionId = sessionId
     if (this.sessionIdSource.getSnapshot() !== sessionId) this.sessionIdSource.set(sessionId)
     this.targetMessageSource.set(null) // A2：换会话即清定位目标（不跨会话泄露）
+    this.sessionModelSource.set(null)
+    void this.fetchSessionModel(sessionId) // W-0139 卡 2：并行拉（非阻断面）
     this.republishTitles()
     // S5：过渡面带 loading 在途标记（replay 载荷落地/错误/分页行进即清——
     // 后续 model.set 全部以 emptyConversation()（loading:false）为基底构造，

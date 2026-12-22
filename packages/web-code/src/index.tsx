@@ -22,7 +22,7 @@ import { MarkdownDelegateProvider } from '@atlasweb/web-primitives'
 import { connect, type AtlasConnection, type AtlasConnectionConfig } from '@atlasweb/web-connection'
 import { WebCodeController,
   type OpenTarget, type SearchModel, type SessionListModel,
-  type SessionTitleState, type SidebarModel, type TargetMessageState } from './controller.ts'
+  type SessionTitleState, type SidebarModel, type TargetMessageState, type SessionModelRef } from './controller.ts'
 import type { ConversationModel } from './projection.ts'
 import { createSessionScopeAdapter } from './sessionScope.ts'
 import { readAnchor } from './readingAnchor.ts'
@@ -170,6 +170,8 @@ interface ConversationStandardProps {
   useSessionList: NavStandardProps['useSessionList']
   useConversation: <S>(sel: (snapshot: ConversationModel) => S) => S
   useTargetMessage: <S>(sel: (snapshot: TargetMessageState | null) => S) => S
+  /** W-0139 卡 2：G2 会话持久态只读投影（session.model 历史事实）。 */
+  useSessionModel: <S>(sel: (snapshot: SessionModelRef | null) => S) => S
   /** B2：执行面状态（config.execution 注入时才有）。 */
   useExecution?: <S>(sel: (snapshot: ExecutionStatusModel) => S) => S
   /** B3 增量①：workspace 列表选择（config.execution.workspaces 在场时才有）。 */
@@ -444,17 +446,20 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
     key: 'conversation',
     id: 'web-code.conversation',
     label: 'Conversation',
-    inject: (): { hooks: { sessionList: ObservableSnapshot<SessionListModel>; conversation: ObservableSnapshot<ConversationModel>; targetMessage: ObservableSnapshot<TargetMessageState | null>; execution?: ObservableSnapshot<ExecutionStatusModel>; workspaceSelection?: { getSnapshot(): string | null; subscribe(fn: () => void): () => void; select(workspaceId: string): void } } } => ({
+    inject: (): { hooks: { sessionList: ObservableSnapshot<SessionListModel>; conversation: ObservableSnapshot<ConversationModel>; targetMessage: ObservableSnapshot<TargetMessageState | null>; sessionModel: ObservableSnapshot<SessionModelRef | null>; execution?: ObservableSnapshot<ExecutionStatusModel>; workspaceSelection?: { getSnapshot(): string | null; subscribe(fn: () => void): () => void; select(workspaceId: string): void } } } => ({
       hooks: {
         sessionList: controller.sessionList,
         conversation: controller.conversation,
         targetMessage: controller.targetMessage,
+        // W-0139 卡 2：G2 会话持久态只读投影（session.model 历史事实）。
+        sessionModel: controller.sessionModel,
         ...(execution !== null ? { execution: execution.status } : {}),
         ...(workspaceSelection !== null ? { workspaceSelection } : {}),
       },
     }),
   }, function Conversation(standard: ConversationStandardProps) {
     const conversation = standard.useConversation(snapshot => snapshot)
+    const sessionModel = standard.useSessionModel(snapshot => snapshot)
     const title = standard.useSessionList(list => list.rows.find(row => row.id === conversation.sessionId)?.title)
     const [derive, setDerive] = useState<{ sessionId: string; title: string; workspaceId: string } | null>(null)
     // W3 会话级权限态（宿主持有——模型类失败零复位 = 正交判据本体；Bypass
@@ -745,6 +750,7 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
         <MarkdownDelegateProvider fileImages={fileImages} openFile={openFile}>
           <ConversationView
             conversation={conversation}
+            sessionModelRef={sessionModel?.status === 'resolved' ? sessionModel.ref : undefined}
             sentGeneration={sent?.key === draftKey ? sent.generation : 0}
             pendingTask={conversation.sessionId ? firstTurns.get(conversation.sessionId) : undefined}
             sessionTitle={title ?? undefined}
