@@ -76,6 +76,14 @@ export type SessionModelRef =
   | { status: 'resolved'; ref: string; source: string }
   | { status: 'unavailable'; reasonCode: string }
 
+/** W-0140 卡 1：AC-06 pending ask 行（wire ask_user_request 消费子集——载荷透传零改写）。 */
+export interface PendingAskEntry {
+  askId: string
+  toolName: string
+  questions: ReadonlyArray<Record<string, unknown>>
+  sessionId?: string
+}
+
 /** Structural session title state (web-layout session-face 契约形——duck-typed). */
 export interface SessionTitleEntry {
   id: string
@@ -147,6 +155,9 @@ export class WebCodeController {
   /** W-0139 卡 2：G2 会话持久态只读投影（session.model 历史事实——P-T01 非
    *  resume 期预测；null = 无报/披露门拒/查询失败，禁猜测填充）。 */
   readonly sessionModel: ObservableSnapshot<SessionModelRef | null>
+  /** W-0140 卡 1：AC-06 pending ask 投影（当前会话域——载荷透传零改写；
+   *  刷新恢复 = 引擎重发同 ask_id → 模型层同 id 覆盖不重建）。 */
+  readonly asks: ObservableSnapshot<PendingAskEntry[]>
 
   private readonly list: Source<SessionListModel>
   private readonly sidebarModel: Source<SidebarModel>
@@ -156,6 +167,8 @@ export class WebCodeController {
   private readonly sessionIdSource = new Source<string | null>(null)
   private readonly targetMessageSource = new Source<TargetMessageState | null>(null)
   private readonly sessionModelSource = new Source<SessionModelRef | null>(null)
+  private readonly asksSource = new Source<PendingAskEntry[]>([])
+  private askPollWorkspace: string | null = null
   private targetGeneration = 0
   private rows: SessionRowVM[] = []
   private currentSessionId: string | null = null
@@ -176,6 +189,7 @@ export class WebCodeController {
     this.conversation = this.model
     this.sessionId = this.sessionIdSource
     this.sessionModel = this.sessionModelSource
+    this.asks = this.asksSource
     this.titleState = this.titles
     this.targetMessage = this.targetMessageSource
   }
@@ -386,6 +400,37 @@ export class WebCodeController {
     }
   }
 
+  /**
+   * W-0140 卡 1：AC-06 pending ask 轮询拉取（单次——定时器壳由装配面驱动；
+   * 去重不重建 = 表同 ask_id 覆盖（快照长度恒 + 载荷更新，review 注记②）。
+   * 脱敏：载荷零入日志（本面零 console）。
+   */
+  async pollPendingAsks(workspaceId: string): Promise<void> {
+    const sessionId = this.currentSessionId
+    if (sessionId === null || this.askPollWorkspace === null) return
+    try {
+      const asks = await this.connection.listPendingAsks(workspaceId, sessionId)
+      if (this.currentSessionId !== sessionId) return // 陈旧应答弃置（代际同形）
+      // 服务器表即权威（直映）：同 ask_id 重发 = 载荷覆盖（刷新恢复幂等），
+      // 消失项（已答/进程亡）= 自然移除——去重不重建由 view 层 key=askId 调和。
+      this.asksSource.set(asks)
+    } catch {
+      // 投影失败静默保留现快照（fail-closed 非阻断——轮询面自愈）
+    }
+  }
+
+  /** W-0140 卡 1：轮询工作区绑定（执行面挂载域调；null = 停）。 */
+  setAskPollWorkspace(workspaceId: string | null): void {
+    this.askPollWorkspace = workspaceId
+  }
+
+  /** W-0140 卡 1：答案提交（成功即收敛拉取——表清投影即时消失）。 */
+  async answerAsk(askId: string, answers: Record<string, string>, annotations?: Record<string, Record<string, unknown>>): Promise<void> {
+    if (this.askPollWorkspace === null || this.currentSessionId === null) throw new Error('ask polling not attached')
+    await this.connection.answerAsk(this.askPollWorkspace, this.currentSessionId, askId, { answers, annotations })
+    await this.pollPendingAsks(this.askPollWorkspace)
+  }
+
   async openSession(sessionId: string): Promise<void> {
     this.currentHandle?.abort()
     this.currentHandle = undefined
@@ -396,6 +441,7 @@ export class WebCodeController {
     if (this.sessionIdSource.getSnapshot() !== sessionId) this.sessionIdSource.set(sessionId)
     this.targetMessageSource.set(null) // A2：换会话即清定位目标（不跨会话泄露）
     this.sessionModelSource.set(null)
+    this.asksSource.set([]) // W-0140 卡 1：换会话即清（跨会话不串）
     void this.fetchSessionModel(sessionId) // W-0139 卡 2：并行拉（非阻断面）
     this.republishTitles()
     // S5：过渡面带 loading 在途标记（replay 载荷落地/错误/分页行进即清——

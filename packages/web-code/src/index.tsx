@@ -22,7 +22,7 @@ import { MarkdownDelegateProvider } from '@atlasweb/web-primitives'
 import { connect, type AtlasConnection, type AtlasConnectionConfig } from '@atlasweb/web-connection'
 import { WebCodeController,
   type OpenTarget, type SearchModel, type SessionListModel,
-  type SessionTitleState, type SidebarModel, type TargetMessageState, type SessionModelRef } from './controller.ts'
+  type SessionTitleState, type SidebarModel, type TargetMessageState, type SessionModelRef, type PendingAskEntry } from './controller.ts'
 import type { ConversationModel } from './projection.ts'
 import { createSessionScopeAdapter } from './sessionScope.ts'
 import { readAnchor } from './readingAnchor.ts'
@@ -172,6 +172,8 @@ interface ConversationStandardProps {
   useTargetMessage: <S>(sel: (snapshot: TargetMessageState | null) => S) => S
   /** W-0139 卡 2：G2 会话持久态只读投影（session.model 历史事实）。 */
   useSessionModel: <S>(sel: (snapshot: SessionModelRef | null) => S) => S
+  /** W-0140 卡 1：AC-06 pending ask 投影（当前会话域）。 */
+  useAsks: <S>(sel: (snapshot: PendingAskEntry[]) => S) => S
   /** B2：执行面状态（config.execution 注入时才有）。 */
   useExecution?: <S>(sel: (snapshot: ExecutionStatusModel) => S) => S
   /** B3 增量①：workspace 列表选择（config.execution.workspaces 在场时才有）。 */
@@ -441,18 +443,35 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
     )
   })
 
+  // W-0140 卡 1：AC-06 ask 轮询壳（F4 裁①轮询投影——3s 间隔；workspace
+  // 绑定随 workspaceSelection；execution 未挂载 = 零轮询零请求。apply =
+  // 页面级装配（非组件上下文）——subscribe/setInterval 直挂零卸载面）。
+  if (workspaceSelection !== null && execution !== null) {
+    controller.setAskPollWorkspace(workspaceSelection.getSnapshot())
+    workspaceSelection.subscribe(() => {
+      controller.setAskPollWorkspace(workspaceSelection.getSnapshot())
+    })
+    const askTimer = setInterval(() => {
+      const ws = workspaceSelection.getSnapshot()
+      if (ws !== null) void controller.pollPendingAsks(ws)
+    }, 3000)
+    askTimer.unref?.() // 测试面：interval 不持事件循环（bun test 不悬挂；浏览器无此面零涉）
+  }
+
   const disposeMain = ctx.slots.register({
     name: 'main',
     key: 'conversation',
     id: 'web-code.conversation',
     label: 'Conversation',
-    inject: (): { hooks: { sessionList: ObservableSnapshot<SessionListModel>; conversation: ObservableSnapshot<ConversationModel>; targetMessage: ObservableSnapshot<TargetMessageState | null>; sessionModel: ObservableSnapshot<SessionModelRef | null>; execution?: ObservableSnapshot<ExecutionStatusModel>; workspaceSelection?: { getSnapshot(): string | null; subscribe(fn: () => void): () => void; select(workspaceId: string): void } } } => ({
+    inject: (): { hooks: { sessionList: ObservableSnapshot<SessionListModel>; conversation: ObservableSnapshot<ConversationModel>; targetMessage: ObservableSnapshot<TargetMessageState | null>; sessionModel: ObservableSnapshot<SessionModelRef | null>; asks: ObservableSnapshot<PendingAskEntry[]>; execution?: ObservableSnapshot<ExecutionStatusModel>; workspaceSelection?: { getSnapshot(): string | null; subscribe(fn: () => void): () => void; select(workspaceId: string): void } } } => ({
       hooks: {
         sessionList: controller.sessionList,
         conversation: controller.conversation,
         targetMessage: controller.targetMessage,
         // W-0139 卡 2：G2 会话持久态只读投影（session.model 历史事实）。
         sessionModel: controller.sessionModel,
+        // W-0140 卡 1：AC-06 pending ask 投影（轮询面 F4 裁①）。
+        asks: controller.asks,
         ...(execution !== null ? { execution: execution.status } : {}),
         ...(workspaceSelection !== null ? { workspaceSelection } : {}),
       },
@@ -460,6 +479,7 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
   }, function Conversation(standard: ConversationStandardProps) {
     const conversation = standard.useConversation(snapshot => snapshot)
     const sessionModel = standard.useSessionModel(snapshot => snapshot)
+    const asks = standard.useAsks(snapshot => snapshot)
     const title = standard.useSessionList(list => list.rows.find(row => row.id === conversation.sessionId)?.title)
     const [derive, setDerive] = useState<{ sessionId: string; title: string; workspaceId: string } | null>(null)
     // W3 会话级权限态（宿主持有——模型类失败零复位 = 正交判据本体；Bypass
@@ -751,6 +771,8 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
           <ConversationView
             conversation={conversation}
             sessionModelRef={sessionModel?.status === 'resolved' ? sessionModel.ref : undefined}
+            pendingAsks={asks}
+            onAskAnswer={(askId, answers, annotations) => { void controller.answerAsk(askId, answers, annotations) }}
             sentGeneration={sent?.key === draftKey ? sent.generation : 0}
             pendingTask={conversation.sessionId ? firstTurns.get(conversation.sessionId) : undefined}
             sessionTitle={title ?? undefined}

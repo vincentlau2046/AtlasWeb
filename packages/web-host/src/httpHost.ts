@@ -463,6 +463,40 @@ export function createHttpHost(options: HttpHostOptions): Server {
             sendJson(res, 200, executionRoutes.probe())
             return
           }
+          // W-0140 卡 1：AC-06 答案提交（POST /execution/asks/:askId/answers——
+          // body {workspaceId, sessionId, answers, annotations?}；分态映射
+          // settled 200 / alreadyAnswered 409 / unknown 404 同形（域外/miss
+          // 禁存在性泄漏）/ invalidRequest 400 禁写 wire——原子性校验链在
+          // routes 层；allowedKeys 白名单构造在 upstream answer 面）。
+          const askAnswerMatch = sub.match(/^asks\/([^/]+)\/answers$/)
+          if (askAnswerMatch !== null) {
+            const body = await readJsonBody(req)
+            if (body === null) {
+              sendJson(res, 400, { code: 'invalidRequest', message: 'body required', retryable: false })
+              return
+            }
+            const rec = body as Record<string, unknown>
+            const ws = typeof rec.workspaceId === 'string' ? rec.workspaceId : ''
+            const sessionId = typeof rec.sessionId === 'string' ? rec.sessionId : ''
+            if (ws.length === 0 || sessionId.length === 0) {
+              sendJson(res, 400, { code: 'invalidRequest', message: 'workspaceId/sessionId required', retryable: false })
+              return
+            }
+            try {
+              const result = await executionRoutes.answerSessionAsk(ws, sessionId, decodeURIComponent(askAnswerMatch[1]!), {
+                answers: rec.answers,
+                annotations: rec.annotations,
+              })
+              if (result.state === 'settled') sendJson(res, 200, { state: 'settled' })
+              else if (result.state === 'alreadyAnswered') sendJson(res, 409, { code: 'alreadyAnswered', error: 'already answered' })
+              else sendJson(res, 404, { code: 'sessionNotFound', error: 'session not found' })
+            } catch (error) {
+              const code = (error as { code?: string }).code
+              if (code === 'invalidRequest') sendJson(res, 400, { code: 'invalidRequest', message: 'invalid ask answers payload', retryable: false })
+              else sendJson(res, 500, { error: 'internal', detail: String((error as Error)?.stack ?? error).slice(0, 300) })
+            }
+            return
+          }
           // 格 5（④ 新建会话）：POST /execution/sessions——body 裸形
           // {workspaceId, text}（非 kernel 命令 envelope；bind.sessionId
           // 必填不适用——创建时尚无会话）。预校验/错误映射在 routes 层
@@ -682,6 +716,17 @@ export function createHttpHost(options: HttpHostOptions): Server {
           }
           if (!workspaceAuth.isGranted(ws)) {
             sendJson(res, 403, { error: 'workspace not granted', code: 'workspaceNotGranted' })
+            return
+          }
+          // W-0140 卡 1：AC-06 pending ask 投影（轮询面——F4 裁①；载荷透传
+          // 零改写；刷新恢复 = 引擎重发同 ask_id → 表覆盖去重）。
+          if (sub === 'asks') {
+            const sessionId = url.searchParams.get('sessionId') ?? ''
+            if (!isLoopbackRequest({ host: req.headers.host, origin })) {
+              sendJson(res, 403, { error: 'localConfirmationRequired' })
+              return
+            }
+            sendEnvelope(res, 'pendingAsks', 'main', productId, { asks: executionRoutes.pendingAsks(ws, sessionId) })
             return
           }
           if (sub === 'approval-preview') {

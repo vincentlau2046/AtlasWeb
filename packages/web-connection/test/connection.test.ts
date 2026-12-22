@@ -63,7 +63,19 @@ async function startFixture(): Promise<Fixture> {
   ].join('\n') + '\n')
   const sessionHost = createSessionHost({ productId: 'atlascode', scopes: [{ scopeId: 'main', storageDir: dir }], sessionModel: { cliPath: writeModelFixtureCli(dir), configDir: join(dir, 'cfg') } })
   const auth = createLaunchAuth({ secret: 'connection-test-secret-32-bytes!' })
-  const server = createHttpHost({ sessionHost, auth })
+  const askResults: Array<'settled' | 'alreadyAnswered' | 'unknown'> = ['settled', 'alreadyAnswered', 'unknown']
+  const { createWorkspaceAuthorizer: mkAuth2 } = await import('../../web-host/src/execution/workspaceAuth')
+  const wsAuth = mkAuth2()
+  wsAuth.grantWorkspace('ws1', dir)
+  const server = createHttpHost({ sessionHost, auth, execution: {
+    upstream: {
+      onEvent: () => () => {},
+      handleCommand: async () => ({ type: 'turn.failed', v: 0, id: 'x', ts: 0, cursor: 'x', bind: {}, payload: {} }),
+      onAskRequests: () => () => {},
+      answerAsk: () => askResults.shift() ?? 'unknown',
+    },
+    workspaceAuth: wsAuth,
+  } })
   await new Promise<void>(resolve => server.listen(0, HOST, resolve))
   PORT = (server.address() as { port: number }).port
   await sessionHost.start()
@@ -616,5 +628,30 @@ describe('connection sessionModel face (W-0139 卡 2)', () => {
     } finally {
       await fixture.stop()
     }
+  })
+})
+
+// —— W-0140 卡 1：AC-06 答案通道客户端（GET /execution/asks 轮询投影 +
+// POST /execution/asks/:askId/answers 提交——裸 JSON 族；分态错误面）。
+describe('connection ask face (W-0140 卡 1)', () => {
+  test('listPendingAsks 投影 + answerAsk 提交（settled）+ 一次性 409 错误面', async () => {
+    const fixture = await startFixture()
+    try {
+      const { connect } = await loadAdapter()
+      const conn = (await connect({ baseUrl: fixture.base, credential: fixture.credential })) as AtlasConnectionStub & {
+        listPendingAsks(workspaceId: string, sessionId: string): Promise<Array<{ askId: string; toolName: string; questions: ReadonlyArray<Record<string, unknown>> }>>
+        answerAsk(workspaceId: string, sessionId: string, askId: string, payload: { answers: Record<string, string>; annotations?: Record<string, Record<string, unknown>> }): Promise<void>
+      }
+      expect(await conn.listPendingAsks('ws1', MODEL_UUID_OK)).toEqual([])
+      await conn.answerAsk('ws1', MODEL_UUID_OK, MODEL_UUID_OK, { answers: { q: 'a' } })
+      let status = 0
+      let code = ''
+      try { await conn.answerAsk('ws1', MODEL_UUID_OK, MODEL_UUID_OK, { answers: { q: 'b' } }) } catch (e) {
+        status = (e as { status?: number }).status ?? 0
+        code = (e as { code?: string }).code ?? ''
+      }
+      expect(status).toBe(409)
+      expect(code).toBe('alreadyAnswered')
+    } finally { await fixture.stop() }
   })
 })

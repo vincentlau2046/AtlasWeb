@@ -73,6 +73,10 @@ export interface ExecutionDispatchResult {
 
 export interface ExecutionRoutes {
   probe: () => { enabled: boolean; supportedV: number }
+  /** W-0140 卡 1：AC-06 pending ask 投影（per [ws, session]；载荷透传零改写）。 */
+  pendingAsks(workspaceId: string, sessionId: string): Array<{ askId: string; toolName: string; questions: ReadonlyArray<Record<string, unknown>>; sessionId?: string }>
+  /** W-0140 卡 1：答案提交（原子性校验链 + fail-closed 分态——throw code invalidRequest）。 */
+  answerSessionAsk(workspaceId: string, sessionId: string, askId: string, payload: unknown): Promise<{ state: 'settled' | 'alreadyAnswered' | 'unknown' }>
   dispatch: (command: WebExecutionCommand, local?: boolean, requestActor?: string) => Promise<ExecutionDispatchResult>
   /** 格 5（④ 新建会话）：POST /execution/sessions——host 侧预校验同族
    * （workspace 授权对表 + text 非空）后直调 upstream.createSession（route
@@ -141,6 +145,21 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
   const evidence = options.evidence ?? createApprovalEvidenceStore()
   const terminals = new Map<string, WebExecutionEvent>()
   const pending = new Map<string, WebExecutionEvent>()
+  // W-0140 卡 1：AC-06 pending ask 投影表（per [ws, session] → askId → entry；
+  // 刷新恢复 = 引擎重发同 ask_id → Map.set 覆盖更新（去重不重建）；已答出表
+  // （一次性）；宿主/引擎进程亡 = 表随 routes 生命周期亡 → 投影 miss 失效显文）。
+  const pendingAskView = new Map<string, Map<string, { askId: string; toolName: string; questions: ReadonlyArray<Record<string, unknown>>; sessionId?: string }>>()
+  options.upstream.onAskRequests?.((ws, sid, entry) => {
+    const key = `${ws}\u0000${sid}`
+    let m = pendingAskView.get(key)
+    if (m === undefined) { m = new Map(); pendingAskView.set(key, m) }
+    m.set(entry.askId, entry)
+  })
+  const askInvalid = (): Error => {
+    const e = new Error('invalid ask answers payload')
+    ;(e as { code?: string }).code = 'invalidRequest'
+    return e
+  }
   const listeners = new Set<(event: WebExecutionEvent) => void>()
   // 事件单 tap：投影/证据/订阅者全部经此扇出（kernel 订阅恰一个）。
   const offKernel = options.upstream.onEvent((event) => {
@@ -207,6 +226,45 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
   const rejectPermission = (message: string) => ({ status: 400,
     body: { code: 'permissionModeUnavailable', message, retryable: false } })
   return {
+    /** W-0140 卡 1：AC-06 pending ask 投影（per [ws, session]；载荷透传零改写）。 */
+    pendingAsks(workspaceId: string, sessionId: string): Array<{ askId: string; toolName: string; questions: ReadonlyArray<Record<string, unknown>>; sessionId?: string }> {
+      return [...(pendingAskView.get(`${workspaceId}\u0000${sessionId}`)?.values() ?? [])]
+    },
+    /** W-0140 卡 1：答案提交（review 焦点④镜像链——域外/miss → unknown 404
+     *  同形禁存在性泄漏；已答 → alreadyAnswered 409；原子性违例 → invalidRequest
+     *  400 禁写 wire；allowedKeys 白名单构造在 upstream answer 面）。 */
+    async answerSessionAsk(workspaceId: string, sessionId: string, askId: string, payload: unknown): Promise<{ state: 'settled' | 'alreadyAnswered' | 'unknown' }> {
+      if (!options.workspaceAuth.isGranted(workspaceId)) return { state: 'unknown' }
+      const view = pendingAskView.get(`${workspaceId}\u0000${sessionId}`)
+      const entry = view?.get(askId)
+      const rec = (typeof payload === 'object' && payload !== null ? payload : {}) as Record<string, unknown>
+      if (typeof rec.answers !== 'object' || rec.answers === null || Array.isArray(rec.answers)) throw askInvalid()
+      const answers = rec.answers as Record<string, unknown>
+      if (Object.values(answers).some(v => typeof v !== 'string')) throw askInvalid() // 非串值（最低 wire 卫生）
+      if (entry !== undefined) {
+        // 原子性全验（P40 §8.2 镜像——pending 在场有 questions 参照）：
+        // 全覆盖 + 零未知键；miss 形（已答出表/跨进程亡）无参照 → 分态由
+        // upstream settledAsks 权威落（alreadyAnswered 409 / unknown 404）。
+        const texts = entry.questions.map(q => (typeof (q as { question?: unknown }).question === 'string' ? (q as { question: string }).question : null))
+        if (texts.some(t => t === null)) throw askInvalid()
+        const keys = Object.keys(answers)
+        if (!texts.every(t => keys.includes(t!))) throw askInvalid() // 缺题（全覆盖）
+        if (keys.some(k => !texts.includes(k))) throw askInvalid() // 未知键
+      }
+      if (rec.annotations !== undefined) {
+        if (typeof rec.annotations !== 'object' || rec.annotations === null || Array.isArray(rec.annotations)) throw askInvalid()
+        if (Object.values(rec.annotations).some(v => typeof v !== 'object' || v === null || Array.isArray(v))) throw askInvalid()
+      }
+      const result = options.upstream.answerAsk?.(askId, {
+        answers: answers as Record<string, string>,
+        ...(rec.annotations !== undefined ? { annotations: rec.annotations as Record<string, Record<string, unknown>> } : {}),
+      }) ?? 'unknown'
+      if (result === 'settled') {
+        view?.delete(askId) // 已答出表（一次性——pending 投影消失）
+        return { state: 'settled' }
+      }
+      return { state: result }
+    },
     async saveApprovalRule(ws, session, id, scope) {
       if (!options.workspaceAuth.isGranted(ws)) return { state: 'failed', error: 'scope_denied' }
       const event = pending.get(JSON.stringify([ws, session, id]))

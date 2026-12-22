@@ -78,13 +78,17 @@ import { refreshPersonalConfig } from '../personalMode'
 import { checkCli, startupIssue } from './cliHealth'
 import { readPermissionReceipt, queryPermissionCapabilities, permissionCommand, supportsPermissionRules, type PermissionCapabilities, type PermissionMode } from './permissionMode'
 import { readApprovalPreview, readRuleOffer, type ApprovalPreview, type RuleScope, type RuleResult } from './approvalPreview'
-import { readTaskSnapshot, supportsTaskAndApprovalWire, taskSessionId } from './taskSnapshot'
+import { readTaskSnapshot, supportsAskChannel, supportsTaskAndApprovalWire, taskSessionId } from './taskSnapshot'
 import { observedModels, queryModels, supportsModelContract } from './modelChoices'
 
 export interface ExecutionUpstream {
   startSession?(workspaceId: string, text: string, model?: string, mode?: PermissionMode, forkFromSessionId?: string): Promise<{ sessionId: string }>
   taskSnapshot?: (workspace: string, session: string) => ReturnType<typeof readTaskSnapshot>
   queryModels?: (workspaceId: string, ref?: string) => ReturnType<typeof queryModels>
+  /** W-0140 卡 1：AC-06 ask 事件订阅（onAskRequest 扇出；退订函数返回）。 */
+  onAskRequests?: (cb: (workspace: string, session: string, entry: { askId: string; toolName: string; questions: ReadonlyArray<Record<string, unknown>>; sessionId?: string }) => void) => () => void
+  /** W-0140 卡 1：答案回写委派（askId 全局唯一——ws/sid 域校验在 routes）。 */
+  answerAsk?: (askId: string, payload: { answers: Record<string, string>; annotations?: Record<string, Record<string, unknown>> }) => 'settled' | 'alreadyAnswered' | 'unknown'
   permissionCapabilities?: (workspace: string) => Promise<PermissionCapabilities | undefined>
   bypassAvailable?: (workspace: string) => Promise<boolean>
   handleSubmit?: (command: WebExecutionCommand, mode: PermissionMode) => Promise<ExecutionResult>
@@ -141,6 +145,8 @@ export interface ExecutionUpstreamOptions {
   /** W-MAINT-1 T5：PDEATHSIG rider 开关（缺省 'auto'——linux ∧ setpriv 可达
    *  时引擎 spawn setpriv 包装；透传 runTurn/creator 双面）。 */
   pdeathsig?: 'auto' | 'off'
+  /** W-0140 卡 1：AC-06 ask 请求转发（runner onAskRequest 透传——组合根扇出订阅面）。 */
+  onAskRequest?: (workspace: string, session: string, entry: { askId: string; toolName: string; questions: ReadonlyArray<Record<string, unknown>>; sessionId?: string }) => void
 }
 
 /** 组合根恰一次守卫：同 authorizer/composition 二次注入 = 硬错。 */
@@ -156,6 +162,10 @@ export function createSpawnCliTurnRunner(options: {
   savePermission?: (workspace: string, session: string, mode?: string, turn?: string) => void
   /** W4-S1：引擎硬拒绝注册面（宿主独立读面源——B 卡 approval_denied 分列）。 */
   saveApprovalDenied?: (workspace: string, session: string, entry: { toolName: string; reason?: string; source?: string }) => void
+  /** W-0140 卡 1：AC-06 ask 请求转发面（载荷透传零改写——routes pending 表投影）。 */
+  onAskRequest?: (workspace: string, session: string, entry: { askId: string; toolName: string; questions: ReadonlyArray<Record<string, unknown>>; sessionId?: string }) => void
+  /** W-0140 卡 1：答案回写入口注册（组合根持 settle 函数——routes answer API 委派）。 */
+  askAnswerer?: (answer: (askId: string, payload: { answers: Record<string, string>; annotations?: Record<string, Record<string, unknown>> }) => 'settled' | 'alreadyAnswered' | 'unknown') => void
   /** 单测 seam（组合根缺省真体——同 F2 形）。 */
   checkCli?: typeof checkCli
   livePreviews?: Map<string, ApprovalPreview>
@@ -182,6 +192,32 @@ export function createSpawnCliTurnRunner(options: {
   const rider = options.reapRider ?? createReapRider()
   // W-MAINT-1 T5：单点解析（spawnTarget.ts——fail-open 判形，缺包/异平台直 spawn）。
   const spawnTarget = resolveSpawnTarget(cliPath, { mode: options.pdeathsig ?? 'auto' })
+  // W-0140 卡 1：AC-06 答案通道 pending 表（工厂级——ask_id 全局 uuid 唯一）。
+  // pending = 未决窗；settled = resolved 集合一次性镜像（迟到答案 fail-closed
+  // alreadyAnswered）；close 清 pending（EOF/引擎亡 → ask 失败随回合亡，
+  // 无默认代选——表项删 = answer 落 unknown）。
+  const pendingAsks = new Map<string, { child: ReturnType<SpawnSeam>; sessionId?: string }>()
+  const settledAsks = new Set<string>()
+  if (options.askAnswerer) {
+    options.askAnswerer((askId, payload) => {
+      if (settledAsks.has(askId)) return 'alreadyAnswered'
+      const pending = pendingAsks.get(askId)
+      if (pending === undefined) return 'unknown'
+      // allowedKeys 白名单构造（红线 1 反向分集宿主侧镜像——零审批语义字段/
+      // 零多余键上 wire；原子性校验在 routes 层，本面只管白名单形）。
+      const response: Record<string, unknown> = {
+        type: 'ask_user_response',
+        ask_id: askId,
+        answers: payload.answers,
+        ...(pending.sessionId !== undefined ? { session_id: pending.sessionId } : {}),
+        ...(payload.annotations !== undefined ? { annotations: payload.annotations } : {}),
+      }
+      pending.child.stdin?.write(`${JSON.stringify(response)}\n`)
+      pendingAsks.delete(askId)
+      settledAsks.add(askId)
+      return 'settled'
+    })
+  }
   return async (deps): Promise<ExecutionTurnOutcome> => {
     const dir = options.workspaceDir(deps.bind.workspaceId)
     if (dir === undefined) {
@@ -227,6 +263,9 @@ export function createSpawnCliTurnRunner(options: {
         '--verbose',
         '--approval-channel',
         'stream-json',
+        // W-0140 卡 1：AC-06 答案通道（版本门降级兼容——0.1.162 起有此 flag，
+        // 旧引擎 unknown arg 语法错；supportsAskChannel 同族形 cliHealth）。
+        ...(supportsAskChannel(version) ? ['--ask-channel', 'stream-json'] : []),
       ],
       // W1-a：stdio 改三 pipe——stdin 'pipe' 供审批决策行回写。r-20261122
       // 悬挂定谳的兼容面（防悬挂）：引擎侧 stdin 启动 probe 有 3s peek 超时
@@ -332,6 +371,16 @@ export function createSpawnCliTurnRunner(options: {
           void handleApprovalRequest(approvalReq)
           continue
         }
+        // W-0140 卡 1：AC-06 分派（approval 分派后置——双向反集读序）：
+        // ask_user_request → pending 表 + onAskRequest 转发（载荷透传零改写）；
+        // 答案回写 = askAnswerer 入口（allowedKeys 白名单构造）。
+        const askReq = streamJsonAskRequest(line)
+        if (askReq !== null) {
+          pendingAsks.set(askReq.askId, { child, sessionId: askReq.sessionId })
+          options.onAskRequest?.(deps.bind.workspaceId, deps.bind.sessionId,
+            { askId: askReq.askId, toolName: askReq.toolName, questions: askReq.questions, sessionId: askReq.sessionId })
+          continue
+        }
         // W4-S1：引擎硬拒绝事件 → 注册面（宿主独立读面源；卡/执行结果分列）。
         const denied = streamJsonApprovalDenied(line)
         if (denied !== null) {
@@ -387,6 +436,12 @@ export function createSpawnCliTurnRunner(options: {
     // → 回合悬挂（stdin 事故同形）。消费丢弃（协议面在 stdout；诊断转发
     // 候后续日志面切片）。
     child.stderr?.on('data', chunk => { diagnostics = (diagnostics + String(chunk)).slice(-8192) })
+    // W-0140 卡 1：child 亡清 pending ask 表项（EOF/引擎亡 → answer 落
+    // unknown——ask 失败随回合亡，无默认代选禁伪装默认答案）。runner 主体
+    // 共通域（非 approval 域——ask 无 approval 行时清理仍须生效）。
+    child.on('close', () => {
+      for (const [askId, p] of pendingAsks) if (p.child === child) pendingAsks.delete(askId)
+    })
     // signal → kill（引擎真中止）；runner 返回 'cancelled'（终态以 kernel
     // settleTurn 为准，恰一个）。W-DLV-1 T3：组杀单点并列（TERM→宽限→KILL
     // 达工具孙树；child.kill 直子面保留——fake 子无 pid 形零破坏）。
@@ -448,6 +503,42 @@ const readWireReason = (value: unknown): StreamJsonApprovalRequest['reason'] =>
  * input_digest, session_id}。防御解析：approval_id 缺失/空 → null（无法回写
  * 决策的请求行不触发 kernel 审批——kernel 权威，fail-closed）。
  */
+/** W-0140 卡 1：AC-06 答案通道 wire 请求形（P40 §8.2——runner 消费子集：
+ *  questions 全量结构化载荷透传零改写；ask_id 缺失/空 fail-closed null——
+ *  无法回写答案的请求行不进 pending 表）。 */
+export interface StreamJsonAskRequest {
+  askId: string
+  toolName: string
+  questions: ReadonlyArray<Record<string, unknown>>
+  sessionId?: string
+}
+
+/**
+ * stream-json 单行 → ask_user_request（非 ask 行则 null——type 精确分派，
+ * 双向反集读面：approval_request/approval_response 行零触碰逐字不变）。
+ */
+export function streamJsonAskRequest(line: string): StreamJsonAskRequest | null {
+  const trimmed = line.trim()
+  if (trimmed.length === 0) return null
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(trimmed)
+  } catch {
+    return null
+  }
+  if (typeof parsed !== 'object' || parsed === null) return null
+  const rec = parsed as Record<string, unknown>
+  if (rec.type !== 'ask_user_request') return null
+  if (typeof rec.ask_id !== 'string' || rec.ask_id.length === 0) return null
+  if (!Array.isArray(rec.questions)) return null
+  return {
+    askId: rec.ask_id,
+    toolName: typeof rec.tool_name === 'string' ? rec.tool_name : 'unknown',
+    questions: rec.questions.filter((q): q is Record<string, unknown> => typeof q === 'object' && q !== null),
+    ...(typeof rec.session_id === 'string' ? { sessionId: rec.session_id } : {}),
+  }
+}
+
 export function streamJsonApprovalRequest(line: string): StreamJsonApprovalRequest | null {
   const trimmed = line.trim()
   if (trimmed.length === 0) return null
@@ -755,12 +846,16 @@ export function createExecutionUpstream(options: ExecutionUpstreamOptions): Exec
     const cli = options.cliPath ?? 'atlas'
     return cwd && supportsPermissionRules((await checkCli(cli)).version) ? queryPermissionCapabilities(cli, cwd) : undefined
   }
+  // W-0140 卡 1：runner settle 函数落点（askAnswerer 注册桥——answerAsk 委派源）。
+  let askAnswerFn: ((askId: string, payload: { answers: Record<string, string>; annotations?: Record<string, Record<string, unknown>> }) => 'settled' | 'alreadyAnswered' | 'unknown') | undefined
   const makeRunner = (first: boolean) => createSpawnCliTurnRunner({
     takeNewSession: () => first,
     ...(!options.spawn ? { capabilities: permissionCapabilities } : {}),
     permissionMode: bind => queuedModes.get(modeKey(bind, bind.turnId)) ?? 'default',
     ...(!options.spawn ? { enableModelMetadata: true, saveModels, livePreviews, ruleSavers, savePermission } : {}),
     saveApprovalDenied: recordApprovalDenied,
+    ...(options.onAskRequest !== undefined ? { onAskRequest: options.onAskRequest } : {}),
+    askAnswerer: settle => { askAnswerFn = settle },
     ...(first ? { modelForSession: id => firstTurnModels.get(id) } : {}),
     forkForSession: id => forkTurns.get(id),
     workspaceDir: options.workspaceDir,
@@ -896,6 +991,17 @@ export function createExecutionUpstream(options: ExecutionUpstreamOptions): Exec
       return queryModels(options.cliPath ?? 'atlas', dir, ref)
     }),
     checkCli: () => checkCli(options.cliPath),
+    // W-0140 卡 1：AC-06 ask 事件订阅面（onAskRequest 扇出）+ 答案回写委派
+    // （askId 全局 uuid 唯一——ws/sid 域校验在 routes pending 表；runner
+    // askAnswerer 注册的 settle 函数由组合根闭包持有）。
+    onAskRequests: cb => {
+      const prev = options.onAskRequest
+      options.onAskRequest = prev === undefined
+        ? cb
+        : (ws, sid, entry) => { prev(ws, sid, entry); cb(ws, sid, entry) }
+      return () => { options.onAskRequest = prev }
+    },
+    answerAsk: (askId, payload) => askAnswerFn?.(askId, payload) ?? 'unknown',
     handleCommand: (command) => composition.kernel.handleCommand(command),
     onEvent: (cb) => composition.kernel.onEvent(cb),
     replaySince: (ws, sess, cursor) => composition.kernel.replaySince(ws, sess, cursor),

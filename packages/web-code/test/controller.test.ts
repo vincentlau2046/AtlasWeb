@@ -783,3 +783,67 @@ describe('WebCodeController — sessionModel (W-0139 卡 2)', () => {
     expect(controller.sessionModel.getSnapshot()).toEqual({ status: 'resolved', ref: 's2', source: 'user' })
   })
 })
+
+// —— W-0140 卡 1：ask 轮询消费 + 去重模型 + 提交收敛（F4 裁①轮询投影；
+// 刷新恢复 = 引擎重发同 ask_id → model 层同 id 覆盖不重建（review 注记②：
+// 断言证「更新不重建」——快照长度恒 + 载荷更新））。
+describe('WebCodeController — pending asks (W-0140 卡 1)', () => {
+  const askEntry = {
+    askId: 'ask-1', toolName: 'AskUserQuestion',
+    questions: [{ question: '用哪个库?', header: '选型', options: [{ label: 'A', description: 'd' }, { label: 'B', description: 'd2' }], multiSelect: false }],
+  }
+
+  async function askHarness() {
+    const { connection } = stubConnection()
+    const pollCalls: string[] = []
+    const answerCalls: Array<{ askId: string; payload: { answers: Record<string, string>; annotations?: Record<string, Record<string, unknown>> } }> = []
+    let serverAsks: Array<Record<string, unknown>> = []
+    const controller = new WebCodeController({
+      ...connection,
+      listPendingAsks: async (ws: string, sid: string) => { pollCalls.push(`${ws}/${sid}`); return serverAsks as never },
+      answerAsk: async (ws: string, sid: string, askId: string, payload: { answers: Record<string, string>; annotations?: Record<string, Record<string, unknown>> }) => {
+        answerCalls.push({ askId, payload })
+        serverAsks = serverAsks.filter(a => a.askId !== askId) // 引擎侧一次性（settled 出表）
+      },
+    } as AtlasConnection)
+    return { controller, pollCalls, answerCalls, setAsks: (v: Array<Record<string, unknown>>) => { serverAsks = v } }
+  }
+
+  test('轮询拉取 → asks 快照（载荷透传）；会话切换清位（跨会话不串）', async () => {
+    const { controller, pollCalls, setAsks } = await askHarness()
+    await controller.openSession('s1')
+    controller.setAskPollWorkspace('ws1')
+    setAsks([askEntry])
+    await controller.pollPendingAsks('ws1')
+    expect(pollCalls).toEqual(['ws1/s1'])
+    expect(controller.asks.getSnapshot()).toEqual([askEntry])
+    await controller.openSession('s2')
+    expect(controller.asks.getSnapshot()).toEqual([]) // 换会话即清
+  })
+
+  test('去重不重建：同 ask_id 重发（刷新恢复）→ 快照长度恒 + 载荷覆盖更新', async () => {
+    const { controller, setAsks } = await askHarness()
+    await controller.openSession('s1')
+    controller.setAskPollWorkspace('ws1')
+    setAsks([askEntry])
+    await controller.pollPendingAsks('ws1')
+    expect(controller.asks.getSnapshot()).toHaveLength(1)
+    setAsks([{ ...askEntry, questions: [{ question: '用哪个库?', header: '选型', options: [{ label: 'C', description: 'd3' }], multiSelect: false }] }])
+    await controller.pollPendingAsks('ws1')
+    const snap = controller.asks.getSnapshot()
+    expect(snap).toHaveLength(1) // 更新不重建（同 id 覆盖）
+    expect((snap[0]!.questions as Array<{ options: Array<{ label: string }> }>)[0]!.options[0]!.label).toBe('C')
+  })
+
+  test('answerAsk 提交 → 即时收敛（表清零快照）+ 载荷透传（annotations.notes 自由补充）', async () => {
+    const { controller, answerCalls, setAsks } = await askHarness()
+    await controller.openSession('s1')
+    controller.setAskPollWorkspace('ws1')
+    setAsks([askEntry])
+    await controller.pollPendingAsks('ws1')
+    await controller.answerAsk('ask-1', { '用哪个库?': 'A' }, { '用哪个库?': { notes: '自由补充' } })
+    expect(answerCalls).toEqual([{ askId: 'ask-1', payload: { answers: { '用哪个库?': 'A' }, annotations: { '用哪个库?': { notes: '自由补充' } } } }])
+    await controller.pollPendingAsks('ws1')
+    expect(controller.asks.getSnapshot()).toEqual([]) // 已答出表（一次性）
+  })
+})

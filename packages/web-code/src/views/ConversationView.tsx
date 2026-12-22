@@ -9,6 +9,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { DisclosureRow, IconThinkOutlineRegular, MarkdownText, Pill, TextShimmer, Tooltip, writeClipboard } from '@atlasweb/web-primitives'
 import type { MarkdownLabels } from '@atlasweb/web-primitives'
+import type { PendingAskEntry } from '../controller.ts'
+import { AskCard } from './AskCard.tsx'
 import type { BlockVM, ConversationModel, MessageVM } from '../projection.ts'
 import { writeAnchor, type ReadingAnchor } from '../readingAnchor.ts'
 import { computeVisibleRange, REPLAY_OVERSCAN, REPLAY_WINDOW_SIZE, type WindowRange } from '../windowing.ts'
@@ -473,6 +475,13 @@ export function ConversationView(props: ConversationViewProps) {
   )
   return (
     <div className='web-code-conversation' data-conversation>
+      {(props.pendingAsks?.length ?? 0) > 0 && (
+        <div data-ask-cards>
+          {props.pendingAsks!.map(entry => (
+            <AskCard key={entry.askId} entry={entry} onAnswer={props.onAskAnswer} />
+          ))}
+        </div>
+      )}
       <div className='web-code-conversation-header' data-conversation-header>
         <strong className="web-code-session-title">{props.sessionTitle || props.pendingTask?.text || (conversation.status === 'idle' ? '会话记录' : '未命名会话')}</strong>
         {props.sessionModelRef !== undefined && <span className='web-code-session-model' data-session-model={props.sessionModelRef}>{props.sessionModelRef}</span>}

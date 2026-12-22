@@ -109,6 +109,11 @@ export interface AtlasConnection {
     model: { status: 'resolved'; ref: string; source: string } | { status: 'unavailable'; reasonCode: string } | null
     session: Record<string, unknown> | null
   }>
+  /** W-0140 卡 1：AC-06 pending ask 轮询投影（GET /execution/asks 裸 JSON 族）。 */
+  listPendingAsks(workspaceId: string, sessionId: string): Promise<Array<{ askId: string; toolName: string; questions: ReadonlyArray<Record<string, unknown>>; sessionId?: string }>>
+  /** W-0140 卡 1：答案提交（POST /execution/asks/:askId/answers；409 = 一次性
+   *  alreadyAnswered / 404 = miss 同形 / 400 = 原子性——AtlasConnectionError 面）。 */
+  answerAsk(workspaceId: string, sessionId: string, askId: string, payload: { answers: Record<string, string>; annotations?: Record<string, Record<string, unknown>> }): Promise<void>
   /**
    * W-SIDE-1 T1（工单 docs/2026-12-06-sidebar-pin-group-ticket.md §2）：侧栏
    * pin/group 状态投影 + 置顶。URL 携 scopeId 同形（v1.1 建议 1：
@@ -432,6 +437,26 @@ export async function connect(config: AtlasConnectionConfig): Promise<AtlasConne
     },
     getSessionModel: (sessionId, opts) =>
       request(`sessions/${encodeURIComponent(sessionId)}/model?scopeId=${encodeURIComponent(scope(opts))}`),
+    listPendingAsks: async (workspaceId, sessionId) => {
+      const res = await doFetch(`${base}/execution/asks?workspaceId=${encodeURIComponent(workspaceId)}&sessionId=${encodeURIComponent(sessionId)}`, { headers: headers() })
+      let body: unknown
+      try { body = await res.json() } catch { throw new AtlasConnectionError(`non-JSON response: HTTP ${res.status}`, 'httpError', res.status) }
+      if (!res.ok) throw new AtlasConnectionError(`listPendingAsks failed: HTTP ${res.status}`, 'httpError', res.status)
+      const shape = body as { asks?: unknown }
+      if (!Array.isArray(shape.asks)) throw new AtlasConnectionError('invalid pendingAsks shape', 'httpError', res.status)
+      return shape.asks as Array<{ askId: string; toolName: string; questions: ReadonlyArray<Record<string, unknown>>; sessionId?: string }>
+    },
+    answerAsk: async (workspaceId, sessionId, askId, payload) => {
+      const res = await doFetch(`${base}/execution/asks/${encodeURIComponent(askId)}/answers`, {
+        method: 'POST',
+        headers: { ...headers(), 'content-type': 'application/json' },
+        body: JSON.stringify({ workspaceId, sessionId, answers: payload.answers, ...(payload.annotations !== undefined ? { annotations: payload.annotations } : {}) }),
+      })
+      if (res.ok) return
+      let errBody: { code?: string } | null = null
+      try { errBody = await res.json() as { code?: string } } catch { /* 形缺省 */ }
+      throw new AtlasConnectionError(errBody?.code ?? `answerAsk failed: HTTP ${res.status}`, errBody?.code ?? 'httpError', res.status)
+    },
     getSidebarState: opts => request(`ui/sidebar?scopeId=${encodeURIComponent(scope(opts))}`),
     setPinned: async (sessionId, pinned, opts) => {
       await request(`sessions/${encodeURIComponent(sessionId)}/pin?scopeId=${encodeURIComponent(scope(opts))}`, { method: 'PUT', body: { pinned } })

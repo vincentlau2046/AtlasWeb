@@ -764,3 +764,51 @@ describe('ConversationView sessionModelRef (W-0139 卡 2)', () => {
     expect(without).not.toContain('data-session-model')
   })
 })
+
+// —— W-0140 卡 1：AskCard 问题卡片（AC-06 消费面——annotations 面 review
+// 注记①点名：option.preview 选中回填 annotations[q].preview + 自由补充 notes；
+// 独立通道分立零触碰审批卡面）。
+describe('AskCard (W-0140 卡 1)', () => {
+  const entry = {
+    askId: 'ask-1', toolName: 'AskUserQuestion',
+    questions: [
+      { question: '用哪个库?', header: '选型', options: [{ label: 'A', description: '库 A', preview: '```cfg\nA-config\n```' }, { label: 'B', description: '库 B' }], multiSelect: false },
+      { question: '补充说明?', header: '备注', options: [], multiSelect: false },
+    ],
+  }
+
+  test('buildAskAnswer：单选 answers + 选中项 preview 回填 annotations + 自由补充 notes + 空选项题补充即答案', async () => {
+    const { buildAskAnswer } = await import('../src/views/AskCard.tsx')
+    const r = buildAskAnswer(
+      entry,
+      new Map([['用哪个库?', ['A']]]),
+      new Map([['补充说明?', '自由文本']]),
+    )
+    expect(r.answers).toEqual({ '用哪个库?': 'A', '补充说明?': '自由文本' })
+    expect(r.annotations['用哪个库?']).toEqual({ preview: '```cfg\nA-config\n```' })
+    expect(r.annotations['补充说明?']).toEqual({ notes: '自由文本' })
+    // 多选 join ', '；未选无 preview 题零 annotations 键。
+    const multi = buildAskAnswer(
+      { ...entry, questions: [{ ...entry.questions[0]!, multiSelect: true }] } as never,
+      new Map([['用哪个库?', ['A', 'B']]]),
+      new Map(),
+    )
+    expect(multi.answers['用哪个库?']).toBe('A, B')
+    expect(multi.annotations['用哪个库?']).toEqual({ preview: '```cfg\nA-config\n```' }) // preview 回填不分单/多选（选中项预览）
+  })
+
+  test('SSR：data-ask 锚渲染（id/header/question/option label+description+preview）+ 零审批卡面字段', async () => {
+    const { AskCard } = await import('../src/views/AskCard.tsx')
+    const { modelFromProjection } = await import('../src/projection.ts')
+    const html = renderToString(<AskCard entry={entry} />)
+    expect(html).toContain('data-ask-card')
+    expect(html).toContain('data-ask-id="ask-1"')
+    expect(html).toContain('data-ask-header="选型"')
+    expect(html).toContain('data-ask-question="用哪个库?"')
+    expect(html).toContain('data-ask-option-label="A"')
+    expect(html).toContain('data-ask-option-description="库 A"')
+    expect(html).toContain('data-ask-option-preview="A"') // annotations.preview 渲染面（review 注记①）
+    expect(html).toContain('data-ask-once-hint') // 一次性显文（红线 3）
+    expect(html).not.toContain('data-exec-approval') // 独立通道分立（零触碰审批卡面）
+  })
+})

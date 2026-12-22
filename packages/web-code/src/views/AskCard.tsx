@@ -1,0 +1,96 @@
+// W-0140 卡 1：AC-06 结构化答案通道问题卡片（纯展示层 SSR 可渲染——
+// ConversationView 同族）。载荷透传零改写渲染；独立通道分立（零触碰
+// ApprovalCard 审批卡面——type 分派读序 + 反向分集宿主同构判据）。
+//
+// **答案构造（P40 §8.2 wire 契约——annotations 面 review 注记①点名）**：
+// - answers：全覆盖（单选 = label；多选 = labels join ', '；options 空题 =
+//   自由补充文本即答案）
+// - annotations[q]：选中项 option.preview → preview（选项预览回填——引擎
+//   mapToolResult selected preview 消费契约）；自由补充文本 → notes
+// - 脱敏（红线转述）：questions/answers/annotations 禁入日志/导出/诊断。
+import type { PendingAskEntry } from '../controller.ts'
+/** 选项 duck 型（引擎 AskUserQuestionOption 转写——preview 选项预览可选）。 */
+export interface AskOption {
+  label: string
+  description?: string
+  preview?: string
+}
+
+/** 提交构造（纯函数——TDD 直接承载 annotations.preview/notes 断言）。 */
+export function buildAskAnswer(
+  entry: PendingAskEntry,
+  selections: ReadonlyMap<string, string[]>,
+  notes: ReadonlyMap<string, string>,
+): { answers: Record<string, string>; annotations: Record<string, { preview?: string; notes?: string }> } {
+  const answers: Record<string, string> = {}
+  const annotations: Record<string, { preview?: string; notes?: string }> = {}
+  for (const q of entry.questions) {
+    const text = typeof q.question === 'string' ? q.question : ''
+    if (text.length === 0) continue
+    const options = Array.isArray(q.options) ? q.options as AskOption[] : []
+    const picked = selections.get(text) ?? []
+    const note = notes.get(text) ?? ''
+    const valid = picked.filter(p => options.some(o => o.label === p))
+    if (options.length > 0) {
+      if (q.multiSelect === true) answers[text] = valid.join(', ')
+      else answers[text] = valid[0] ?? ''
+    } else {
+      answers[text] = note // options 空题 = 自由补充即答案
+    }
+    const annotation: { preview?: string; notes?: string } = {}
+    const previewSource = options.find(o => o.label === (q.multiSelect === true ? valid[0] : answers[text]))
+    if (previewSource?.preview !== undefined) annotation.preview = previewSource.preview
+    if (note.length > 0) annotation.notes = note
+    if (annotation.preview !== undefined || annotation.notes !== undefined) annotations[text] = annotation
+  }
+  return { answers, annotations }
+}
+
+export interface AskCardProps {
+  entry: PendingAskEntry
+  onAnswer?: (answers: Record<string, string>, annotations?: Record<string, { preview?: string; notes?: string }>) => void
+  disabled?: boolean
+}
+
+/** 单题受控态（装配面 useState 驱动；SSR 静态初值零交互）。 */
+export function AskCard(props: AskCardProps) {
+  const selections = new Map<string, string[]>()
+  const notes = new Map<string, string>()
+  const { answers, annotations } = buildAskAnswer(props.entry, selections, notes)
+  return (
+    <div className='web-code-ask-card' data-ask-card data-ask-id={props.entry.askId}>
+      {props.entry.questions.map(q => {
+        const text = typeof q.question === 'string' ? q.question : ''
+        const header = typeof (q as { header?: unknown }).header === 'string' ? (q as { header: string }).header : ''
+        const options = Array.isArray(q.options) ? q.options as AskOption[] : []
+        const multiSelect = (q as { multiSelect?: unknown }).multiSelect === true
+        return (
+          <div key={text} className='web-code-ask-question' data-ask-question={text}>
+            {header !== '' && <strong data-ask-header={header}>{header}</strong>}
+            <p data-ask-text={text}>{text}</p>
+            {options.map(o => (
+              <div key={o.label} className='web-code-ask-option' data-ask-option={o.label}>
+                <label>
+                  <input type={multiSelect ? 'checkbox' : 'radio'} name={`ask-${props.entry.askId}-${text}`} disabled={props.disabled} />
+                  <span data-ask-option-label={o.label}>{o.label}</span>
+                  {o.description !== undefined && <small data-ask-option-description={o.description}>{o.description}</small>}
+                  {o.preview !== undefined && <code data-ask-option-preview={o.label}>{o.preview}</code>}
+                </label>
+              </div>
+            ))}
+            <input type='text' data-ask-notes={text} placeholder='自由补充（可空）' disabled={props.disabled} aria-label={`补充说明：${text}`} />
+          </div>
+        )
+      })}
+      <button
+        type='button'
+        data-ask-submit={props.entry.askId}
+        disabled={props.disabled || Object.values(answers).some(v => v.length === 0)}
+        onClick={() => props.onAnswer?.(answers, Object.keys(annotations).length > 0 ? annotations : undefined)}
+      >
+        提交答案
+      </button>
+      <small data-ask-once-hint>本提问一次性作答；提交后不可更改（刷新后未决提问将原样重现）。</small>
+    </div>
+  )
+}
