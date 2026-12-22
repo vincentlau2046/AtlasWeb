@@ -14,7 +14,7 @@
   "suites": {
     "hostPass": 1132,
     "hostFail": 0,
-    "e2ePass": 130,
+    "e2ePass": 129,
     "e2eFail": 0
   }
 }
