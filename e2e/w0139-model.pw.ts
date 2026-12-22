@@ -80,9 +80,11 @@ test('session.model 详情投影活体：真引擎转录历史事实回显 → w
   expect(typeof modelRef).toBe('string')
   expect(modelRef!.length).toBeGreaterThan(0)
 
-  // 详情头投影：reload 重拉（controller openSession 时点消费）——
-  // data-session-model 文本 = wire 同源 ref（同一历史事实，非预测）。
+  // 详情头投影：reload 后自侧栏重开会话（真实用户路径——刷新后深链恢复
+  // 有工作区选择前置条件；点行 = openSession 同一机制）→ controller 重拉
+  // → data-session-model 文本 = wire 同源 ref（同一历史事实，非预测）。
   await page.reload()
+  await page.locator(`[data-session-id="${sessionId}"]`).first().click()
   await expect(page.locator('[data-session-model]'), '详情头投影 = wire 同源 ref').toHaveText(modelRef, { timeout: 30_000 })
 
   // 跨域并入 rc0：不存在 uuid → 404 + sessionNotFound（零 scope_denied 泄漏）。
