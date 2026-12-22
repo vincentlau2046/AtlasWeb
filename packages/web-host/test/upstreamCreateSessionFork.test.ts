@@ -80,6 +80,7 @@ describe('W-DLV-1 T1: routes.createSession forkFromSessionId host 预验', () =>
       actorId: () => 'conn-1',
       workspaceDir: (id) => auth0.workspaceDir(id),
       runTurn: async () => 'completed',
+      queryModels: async () => ({ state: 'legacy' as const }), // 单测自持：不依赖宿主全局 atlas 版本窗（0.1.158 起 legacy 判变 → 503）
       sessionCreator: async (input) => {
         creatorTouches += 1
         return input.forkFromSessionId === undefined ? 'made-plain' : `made-fork-${input.forkFromSessionId}`

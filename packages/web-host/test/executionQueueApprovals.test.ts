@@ -128,6 +128,10 @@ function makeKernelEnv(hook?: (deps: ExecutionTurnRunnerDeps) => void) {
     actorId: () => 'conn-1',
     workspaceDir: (id) => auth.workspaceDir(id),
     now: () => 1_700_000_000_000,
+    // 单测自持：模型查询注入 legacy 形（model undefined → 不拒）——不依赖宿主
+    // 全局 atlas 版本窗（0.1.158 起 checkCli ready+非 legacy → 真 spawn
+    // models resolve 于 /tmp/ws1 ENOENT → 503；环境态漂移防）。
+    queryModels: async () => ({ state: 'legacy' as const }),
     runTurn: async (deps) => {
       hook?.(deps)
       // 0.1.155 审批 preview 加固门（executionRoutes approved 分支）：decide
@@ -270,6 +274,7 @@ function makeHttpHost(withExecution = true): Promise<HostHandle> {
       actorId: () => 'conn-1',
       workspaceDir: (id) => ws.workspaceDir(id),
       now: () => 1_700_000_000_000,
+      queryModels: async () => ({ state: 'legacy' as const }), // 单测自持（同 makeKernelEnv 注）
       runTurn: async (deps) => (await deps.requestApproval({ toolName: 'Read', actionDigest: { path: '/tmp/ws1/f.txt' } })) === 'approved' ? 'completed' : 'cancelled', // T0：0.1.155 preview 门须带 digest（Read 白名单形）
     })
     executionOpt = { upstream, workspaceAuth: ws }

@@ -131,6 +131,9 @@ export interface ExecutionUpstreamOptions {
   now?: () => number
   /** runTurn 覆盖注入（单测；缺省 = spawnCliTurnRunner 真体）。 */
   runTurn?: ExecutionTurnRunner
+  /** queryModels 覆盖注入（单测；缺省 = checkCli + 引擎 models resolve 真体——
+   *  单测不依赖宿主全局 atlas 版本窗，ambient CLI 升级不翻单测）。 */
+  queryModels?: (workspaceId: string, ref?: string) => ReturnType<typeof queryModels>
   /** W-DLV-1 T3 收尸 rider 注入（组合根持有宿主退出钩子面；缺省内部自建）。 */
   reapRider?: ReapRider
   /** 格 5：会话创建器覆盖注入（单测；缺省 = createSpawnCliSessionCreator 真体）。 */
@@ -886,12 +889,12 @@ export function createExecutionUpstream(options: ExecutionUpstreamOptions): Exec
       return dir ? readTaskSnapshot(options.cliPath ?? 'atlas', dir, session) : { state: 'unavailable' }
     },
     observedModels: (ws, session) => recentModels.get(JSON.stringify([ws, session])) ?? [],
-    queryModels: async (ws, ref) => {
+    queryModels: options.queryModels ?? (async (ws, ref) => {
       const dir = options.workspaceDir(ws)
       if (!dir) return { state: 'failed' }
       try { refreshPersonalConfig(dir) } catch { return { state: 'failed' } }
       return queryModels(options.cliPath ?? 'atlas', dir, ref)
-    },
+    }),
     checkCli: () => checkCli(options.cliPath),
     handleCommand: (command) => composition.kernel.handleCommand(command),
     onEvent: (cb) => composition.kernel.onEvent(cb),
