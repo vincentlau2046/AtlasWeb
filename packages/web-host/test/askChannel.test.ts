@@ -283,8 +283,9 @@ describe('creator ask 通道接线（创建轮 AC-06）', () => {
       })
       const p = creator(creatorInput)
       await tick()
+      const legPreid = f.args()[f.args().indexOf('--session-id') + 1]
       f.emit(line({ type: 'assistant', message: { content: [{ type: 'text', text: 'done' }] } }))
-      f.emit(line({ type: 'result', subtype: 'success', is_error: false, session_id: 'engine-s1', duration_ms: 1 }))
+      f.emit(line({ type: 'result', subtype: 'success', is_error: false, session_id: version === '0.1.163' ? legPreid : 'engine-s1', duration_ms: 1 }))
       f.close(0)
       await p
       const has = f.args().includes('--ask-channel')
@@ -308,37 +309,126 @@ describe('creator ask 通道接线（创建轮 AC-06）', () => {
     })
     const p = creator(creatorInput)
     await tick()
+    const preid = f.args()[f.args().indexOf('--session-id') + 1]!
     f.emit(line({
       type: 'ask_user_request', v: 1, ask_id: 'ask-c1', tool_name: 'AskUserQuestion',
       questions: [{ question: '选哪个方案?', header: '方案', options: [{ label: '甲方案' }, { label: '乙方案' }], multiSelect: false }],
-      session_id: 'engine-s1',
+      session_id: preid,
     }))
     await tick()
-    // 转发：ws = input.workspaceId；sid = 引擎行 session_id（创建轮回执前唯一可用域锚）。
+    // 转发：ws = input.workspaceId；sid = 预派域锚（宿主权威）。
     expect(seen).toHaveLength(1)
-    expect(seen[0]).toMatchObject({ ws: 'ws1', sid: 'engine-s1', askId: 'ask-c1', toolName: 'AskUserQuestion' })
-    // 答案回写：allowedKeys 白名单（session_id 回显引擎行）。
-    expect(answer?.('ws1', 'engine-s1', 'ask-c1', { answers: { '选哪个方案?': '甲方案' } })).toBe('settled')
+    expect(seen[0]).toMatchObject({ ws: 'ws1', sid: preid, askId: 'ask-c1', toolName: 'AskUserQuestion' })
+    // 答案回写：allowedKeys 白名单（session_id 回显域锚）。
+    expect(answer?.('ws1', preid, 'ask-c1', { answers: { '选哪个方案?': '甲方案' } })).toBe('settled')
     const written = JSON.parse(f.stdinWrites[f.stdinWrites.length - 1]!) as Record<string, unknown>
     expect(Object.keys(written).sort()).toEqual(['answers', 'ask_id', 'session_id', 'type'])
-    expect(written).toMatchObject({ type: 'ask_user_response', ask_id: 'ask-c1', answers: { '选哪个方案?': '甲方案' }, session_id: 'engine-s1' })
+    expect(written).toMatchObject({ type: 'ask_user_response', ask_id: 'ask-c1', answers: { '选哪个方案?': '甲方案' }, session_id: preid })
     // 一次性 + 域绑定复核（异 sid 零写面）。
     const writesBefore = f.stdinWrites.length
-    expect(answer?.('ws1', 'engine-s1', 'ask-c1', { answers: { '选哪个方案?': '乙方案' } })).toBe('alreadyAnswered')
+    expect(answer?.('ws1', preid, 'ask-c1', { answers: { '选哪个方案?': '乙方案' } })).toBe('alreadyAnswered')
     expect(answer?.('ws1', 'engine-s9', 'ask-c1', { answers: { '选哪个方案?': '乙方案' } })).toBe('unknown')
     expect(f.stdinWrites.length).toBe(writesBefore)
-    // result → close：回合终局（creator resolve sessionId）。
-    f.emit(line({ type: 'result', subtype: 'success', is_error: false, session_id: 'engine-s1', duration_ms: 1 }))
+    // result → close：回合终局（creator resolve sessionId = 预派）。
+    f.emit(line({ type: 'result', subtype: 'success', is_error: false, session_id: preid, duration_ms: 1 }))
     f.close(0)
     const sid = await p
-    expect(sid).toBe('engine-s1')
+    expect(sid).toBe(preid)
     // EOF 清理：close 后 pending 出表 → answer = unknown（ask 失败随回合亡）。
     f.emit(line({
       type: 'ask_user_request', v: 1, ask_id: 'ask-c2', tool_name: 'AskUserQuestion',
       questions: [{ question: 'q', header: 'h', options: [], multiSelect: false }],
+      session_id: preid,
     }))
     await tick()
-    expect(answer?.('ws1', 'engine-s1', 'ask-c2', { answers: { q: 'a' } })).toBe('unknown')
+    expect(answer?.('ws1', preid, 'ask-c2', { answers: { q: 'a' } })).toBe('unknown')
+  })
+
+  test('宿主预派 sid（安全审查 HIGH 修形）：--session-id 预派 + ask 行域校验 fail-closed', async () => {
+    const f = fakeSpawn()
+    const seen: Array<Record<string, unknown>> = []
+    let answer: ((ws: string, sid: string, askId: string, payload: { answers: Record<string, string> }) => 'settled' | 'alreadyAnswered' | 'unknown') | undefined
+    const creator = createSpawnCliSessionCreator({
+      workspaceDir: () => '/tmp/ws1',
+      spawn: f.seam,
+      saveModels: () => {},
+      checkCli: (async () => ({ state: 'ready', version: '0.1.163' })) as never,
+      capabilitiesQuery: (async () => undefined) as never,
+      onAskRequest: (ws, sid, entry) => { seen.push({ ws, sid, ...entry }) },
+      askAnswerer: (fn) => { answer = fn },
+    })
+    const p = creator(creatorInput)
+    await tick()
+    // 预派：args 含 --session-id <uuid>（宿主权威域锚——引擎自报 sid 归零）。
+    const preid = (() => {
+      const i = f.args().indexOf('--session-id')
+      return i >= 0 ? f.args()[i + 1]! : undefined
+    })()
+    expect(preid, '预派 session id 在场').toMatch(/^[0-9a-f-]{36}$/)
+    // ask 行 session_id = 预派 → 域 = 预派（宿主权威）。
+    f.emit(line({
+      type: 'ask_user_request', v: 1, ask_id: 'ask-p1', tool_name: 'AskUserQuestion',
+      questions: [{ question: 'q', header: 'h', options: [], multiSelect: false }],
+      session_id: preid,
+    }))
+    await tick()
+    expect(seen).toHaveLength(1)
+    expect(seen[0]).toMatchObject({ ws: 'ws1', sid: preid, askId: 'ask-p1' })
+    // 引擎行 session_id 缺席/异值 → fail-closed 零转发零入表（伪冒域锚归零）。
+    f.emit(line({
+      type: 'ask_user_request', v: 1, ask_id: 'ask-p2', tool_name: 'AskUserQuestion',
+      questions: [{ question: 'q', header: 'h', options: [], multiSelect: false }],
+      session_id: 'spoofed-sid',
+    }))
+    f.emit(line({
+      type: 'ask_user_request', v: 1, ask_id: 'ask-p3', tool_name: 'AskUserQuestion',
+      questions: [{ question: 'q', header: 'h', options: [], multiSelect: false }],
+    }))
+    await tick()
+    expect(seen).toHaveLength(1) // 异值/缺席 ask 行零转发
+    expect(answer?.('ws1', preid!, 'ask-p2', { answers: { q: 'a' } })).toBe('unknown') // 零入表
+    // 正主域 settle + result 回执 = 预派（honoring 校验）。
+    expect(answer?.('ws1', preid!, 'ask-p1', { answers: { q: 'a' } })).toBe('settled')
+    f.emit(line({ type: 'result', subtype: 'success', is_error: false, session_id: preid, duration_ms: 1 }))
+    f.close(0)
+    const sid = await p
+    expect(sid).toBe(preid)
+  })
+
+  test('settled 权威（安全审查 MEDIUM 修形）：settled 后引擎重发同 ask_id → 忽略重发 + 同域二次 alreadyAnswered 零二次写', async () => {
+    const f = fakeSpawn()
+    let answer: ((ws: string, sid: string, askId: string, payload: { answers: Record<string, string> }) => 'settled' | 'alreadyAnswered' | 'unknown') | undefined
+    const creator = createSpawnCliSessionCreator({
+      workspaceDir: () => '/tmp/ws1',
+      spawn: f.seam,
+      saveModels: () => {},
+      checkCli: (async () => ({ state: 'ready', version: '0.1.163' })) as never,
+      capabilitiesQuery: (async () => undefined) as never,
+      askAnswerer: (fn) => { answer = fn },
+    })
+    const p = creator(creatorInput)
+    await tick()
+    const preid = f.args()[f.args().indexOf('--session-id') + 1]!
+    f.emit(line({
+      type: 'ask_user_request', v: 1, ask_id: 'ask-r1', tool_name: 'AskUserQuestion',
+      questions: [{ question: 'q', header: 'h', options: [], multiSelect: false }],
+      session_id: preid,
+    }))
+    await tick()
+    expect(answer?.('ws1', preid, 'ask-r1', { answers: { q: 'a' } })).toBe('settled')
+    const writesBefore = f.stdinWrites.length
+    // 引擎重发同 ask_id（刷新恢复幂等形）→ bridge 忽略（settled 权威——不回表）。
+    f.emit(line({
+      type: 'ask_user_request', v: 1, ask_id: 'ask-r1', tool_name: 'AskUserQuestion',
+      questions: [{ question: 'q', header: 'h', options: [], multiSelect: false }],
+      session_id: preid,
+    }))
+    await tick()
+    expect(answer?.('ws1', preid, 'ask-r1', { answers: { q: 'b' } })).toBe('alreadyAnswered') // tomb 权威
+    expect(f.stdinWrites.length).toBe(writesBefore) // 零二次写
+    f.emit(line({ type: 'result', subtype: 'success', is_error: false, session_id: preid, duration_ms: 1 }))
+    f.close(0)
+    await p
   })
 })
 

@@ -360,10 +360,13 @@ export function createSpawnCliTurnRunner(options: {
         // 答案回写 = askAnswerer 入口（allowedKeys 白名单构造）。
         const askReq = streamJsonAskRequest(line)
         if (askReq !== null) {
-          // 域绑定 tuple 存宿主权威 bind（非引擎行回显 session_id——伪造面归零）。
-          bridge.onEngineAsk({ child, workspaceId: deps.bind.workspaceId, sessionId: deps.bind.sessionId, askReq })
-          options.onAskRequest?.(deps.bind.workspaceId, deps.bind.sessionId,
-            { askId: askReq.askId, toolName: askReq.toolName, questions: askReq.questions, sessionId: askReq.sessionId })
+          // 域绑定 tuple 存宿主权威 bind（非引擎行回显 session_id——伪造面归零）；
+          // close 后零入表（亡进程 stdin 写假 settled 面收口）。
+          if (!childClosed) {
+            bridge.onEngineAsk({ child, workspaceId: deps.bind.workspaceId, sessionId: deps.bind.sessionId, askReq })
+            options.onAskRequest?.(deps.bind.workspaceId, deps.bind.sessionId,
+              { askId: askReq.askId, toolName: askReq.toolName, questions: askReq.questions, sessionId: askReq.sessionId })
+          }
           continue
         }
         // W4-S1：引擎硬拒绝事件 → 注册面（宿主独立读面源；卡/执行结果分列）。
@@ -424,7 +427,11 @@ export function createSpawnCliTurnRunner(options: {
     // W-0140 卡 1：child 亡清 pending ask 表项（EOF/引擎亡 → answer 落
     // unknown——ask 失败随回合亡，无默认代选禁伪装默认答案）。runner 主体
     // 共通域（非 approval 域——ask 无 approval 行时清理仍须生效）。
+    // W-0140 安全审查 MEDIUM 修形伴生守卫：close 后 ask 行零入表（亡进程
+    // stdin 写假 settled 面收口）。
+    let childClosed = false
     child.on('close', () => {
+      childClosed = true
       bridge.clearChild(child)
     })
     // signal → kill（引擎真中止）；runner 返回 'cancelled'（终态以 kernel
@@ -514,22 +521,24 @@ export interface AskChannelBridge {
 
 export function createAskChannelBridge(): AskChannelBridge {
   const pendingAsks = new Map<string, { child: ReturnType<SpawnSeam>; workspaceId: string; sessionId: string }>()
-  // settled 墓碑带域 tuple（迟到二次按域判——同域 409 一次性镜像/异域 unknown
-  // 零存在性泄漏，routes 层 tombstone 镜像同形）。
+  // settled 墓碑带域 tuple——**权威先于 pending**（安全审查 MEDIUM 修形）：
+  // settled 后引擎重发同 ask_id（刷新恢复幂等形）→ onEngineAsk 忽略（不回
+  // 表）→ settle 恒走 tomb（同域 409 一次性镜像/异域 unknown 零存在性泄漏，
+  // routes 层 tombstone 镜像同形）——resolved 集合一次性无回归窗。
   const settledAsks = new Map<string, { workspaceId: string; sessionId: string }>()
   return {
     onEngineAsk({ child, workspaceId, sessionId, askReq }) {
+      if (settledAsks.has(askReq.askId)) return // settled 权威——重发零入表
       pendingAsks.set(askReq.askId, { child, workspaceId, sessionId })
     },
     settle(workspaceId, sessionId, askId, payload) {
-      // sink 域绑定复核前置（安全 HIGH 纵深第二层）：tuple 不配 = unknown 零
-      // stdin 写（含 settled 态——异域零存在性泄漏）。
-      const pending = pendingAsks.get(askId)
-      if (pending === undefined) {
-        const tomb = settledAsks.get(askId)
-        if (tomb === undefined) return 'unknown'
+      const tomb = settledAsks.get(askId)
+      if (tomb !== undefined) {
         return tomb.workspaceId === workspaceId && tomb.sessionId === sessionId ? 'alreadyAnswered' : 'unknown'
       }
+      const pending = pendingAsks.get(askId)
+      if (pending === undefined) return 'unknown'
+      // sink 域绑定复核（安全 HIGH 纵深第二层）：tuple 不配 = unknown 零 stdin 写。
       if (pending.workspaceId !== workspaceId || pending.sessionId !== sessionId) return 'unknown'
       // allowedKeys 白名单构造（零审批语义字段/零多余键上 wire）。
       const response: Record<string, unknown> = {
@@ -749,6 +758,13 @@ export function createSpawnCliSessionCreator(options: {
     if (input.permissionMode === 'bypassPermissions' && (!supportsTaskAndApprovalWire(version) || (supportsPermissionRules(version) && !caps?.bypass))) {
       throw new Error('permissionModeUnavailable')
     }
+    // W-0140 安全审查 HIGH 修形：宿主预派 session id（ask 门真时）——创建轮
+    // ask 域锚 = 宿主权威值（引擎自报 sid 归零；'pending-session' 共享 fallback
+    // = 并发创建轮 confused deputy 收口）。0.1.162+ 引擎 --session-id 预派
+    // consum（0.1.158+ W-DLV-1 实证同族）→ result 回执 = 预派（mismatch =
+    // fail-closed issue）。ask 行域校验：session_id ≠ 预派 = 伪冒/异派 →
+    // 零入表零转发。
+    const preassignedSid = supportsAskChannel(version) ? randomUUID() : undefined
     const child = doSpawn(
       spawnTarget.command,
       // 无 --resume：新会话语义（格 5）。--output-format/--verbose/
@@ -769,7 +785,9 @@ export function createSpawnCliSessionCreator(options: {
         '--output-format', 'stream-json', '--verbose', '--approval-channel', 'stream-json',
         // W-0140 卡 1 修形：创建轮 ask 通道（版本门降级兼容同 runTurn 面——
         // 漏 flag = 创建轮 AskUserQuestion 结构性死，pw 活体 argv 实锤）。
+        // 安全审查 HIGH 修形：ask 门真时预派 --session-id（域锚宿主权威）。
         ...(supportsAskChannel(version) ? ['--ask-channel', 'stream-json'] : []),
+        ...(preassignedSid !== undefined ? ['--session-id', preassignedSid] : []),
       ],
       // W-DLV-1 T3：detached 同 runTurn 形（创建回合同属收尸面——宿主退出
       // 钩子经注册表组杀，创建中引擎不漏）。POSIX-only 既设。
@@ -777,6 +795,9 @@ export function createSpawnCliSessionCreator(options: {
     )
     rider.register(child.pid)
     child.stdin?.on('error', () => {})
+    // W-0140 安全审查 MEDIUM 修形伴生守卫：close 后 ask 行零入表（同 runner 形）。
+    let childClosed = false
+    child.on('close', () => { childClosed = true })
     let sessionId: string | null = null
     let models: string[] = []
     let receipt: ReturnType<typeof readPermissionReceipt>
@@ -807,14 +828,16 @@ export function createSpawnCliSessionCreator(options: {
           continue
         }
         // W-0140 卡 1 修形：创建轮 ask 分派（approval 分派后置同 runTurn 形）。
-        // sid 锚 = 引擎行回显 session_id（创建轮回执前唯一可用域锚；引擎
-        // --session-id 未预派时自派 id = result 回执同值——宿主 POST 域即此）。
+        // 安全审查 HIGH 修形：域锚 = 宿主预派 sid；引擎行 session_id ≠ 预派
+        //（伪冒/异派/旧引擎自派）→ fail-closed 零入表零转发。
         const askReq = streamJsonAskRequest(line)
         if (askReq !== null) {
-          const anchorSid = askReq.sessionId ?? 'pending-session'
-          bridge.onEngineAsk({ child, workspaceId: input.workspaceId, sessionId: anchorSid, askReq })
-          options.onAskRequest?.(input.workspaceId, anchorSid,
-            { askId: askReq.askId, toolName: askReq.toolName, questions: askReq.questions, sessionId: askReq.sessionId })
+          if (childClosed) continue // close 后零入表（亡进程 stdin 写假 settled 面收口）
+          if (preassignedSid !== undefined && askReq.sessionId === preassignedSid) {
+            bridge.onEngineAsk({ child, workspaceId: input.workspaceId, sessionId: preassignedSid, askReq })
+            options.onAskRequest?.(input.workspaceId, preassignedSid,
+              { askId: askReq.askId, toolName: askReq.toolName, questions: askReq.questions, sessionId: askReq.sessionId })
+          }
           continue
         }
         // W4-S1：fork 首轮硬拒绝同源注册（auto-deny 语义不动的旁记面——
@@ -857,6 +880,11 @@ export function createSpawnCliSessionCreator(options: {
     }
     if (sessionId === null) {
       throw new Error('engine session creation failed: no session_id in result (exit 0)')
+    }
+    // W-0140 安全审查 HIGH 修形：预派 honoring 校验（ask 表域 = 预派——回执
+    // 异值 = 域锚分裂 → fail-closed 拒面，零跨域错配窗）。
+    if (preassignedSid !== undefined && sessionId !== preassignedSid) {
+      throw new Error('engine session creation failed: result session_id != preassigned (ask domain anchor split)')
     }
     options.saveModels?.(input.workspaceId, sessionId, models)
     if (receipt?.sessionId === sessionId && !receipt.failed && (receipt.version === 1 ? receipt.workspaceId === caps?.workspaceId && receipt.requested === (input.permissionMode ?? 'default') : !caps)) options.savePermission?.(input.workspaceId, sessionId, receipt.mode)
