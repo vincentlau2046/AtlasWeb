@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { readFileSync, lstatSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 
 export function directory(input: string) {
@@ -14,7 +14,14 @@ export function projectKey(path: string) {
 }
 
 export function available(path: string) {
-  try { return directory(path) === path } catch { return false }
+  try {
+    const p = resolve(path)
+    // realpath 归一判定（对齐引擎同键判定语义）：别名前缀拼写（macOS /var → /private/var）
+    // 经 realpath 落到同一真形目录 = 可用，不做字面等值比较（/var 形假阴修）。
+    if (lstatSync(p).isSymbolicLink()) return false
+    directory(p)
+    return true
+  } catch { return false }
 }
 
 type Entry = { path: string; alias?: string }

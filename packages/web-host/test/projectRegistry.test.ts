@@ -1,8 +1,8 @@
 import { test, expect } from 'bun:test'
-import { mkdtempSync, mkdirSync, rmSync, symlinkSync, realpathSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, rmSync, symlinkSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { ProjectRegistry, directory } from '../src/projectRegistry'
+import { ProjectRegistry, directory, available } from '../src/projectRegistry'
 import { personalPaths } from '../src/personalMode'
 import { desktop } from '../src/desktop'
 
@@ -45,6 +45,25 @@ test('recent 行保留当前工作区（isCurrent 标注）——已打开项目
     expect(view.current.path).toBe(a)
     // re-open 语义不变：switch 面照旧以 registry.read() 判存在（read 不受标注影响）。
     expect(db.read().some(row => row.path === a)).toBe(true)
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+test('available() 判定走 realpath 归一形——别名前缀拼写不假阴（macOS /var 形，对齐引擎同键判定语义）；末组件换置为链接仍拒绝', () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'available-')))
+  try {
+    const real = join(root, 'proj')
+    mkdirSync(real)
+    const aliasRoot = join(root, 'alias')
+    symlinkSync(root, aliasRoot, 'junction')
+    const aliased = join(aliasRoot, 'proj')
+    expect(available(real), '真形可用').toBe(true)
+    expect(available(aliased), '别名前缀拼写同样可用（realpath 归一判定，/var 形假阴修）').toBe(true)
+    expect(available(join(root, 'gone'))).toBe(false)
+    symlinkSync(real, join(root, 'gone'), 'junction')
+    expect(available(join(root, 'gone')), '失效链接行不可用（F4 UX 裁在案）').toBe(false)
+    const file = join(root, 'file.txt')
+    writeFileSync(file, '')
+    expect(available(file)).toBe(false)
   } finally { rmSync(root, { recursive: true, force: true }) }
 })
 
