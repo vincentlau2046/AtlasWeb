@@ -22,12 +22,12 @@ import type { SpawnSeam } from '../src/execution/upstream'
 
 const UUID_OK = '11111111-1111-4111-8111-111111111111'
 
-function seamFrom(stdout: string, code = 0): { calls: Array<{ command: string; args: readonly string[] }>; seam: SpawnSeam } {
-  const calls: Array<{ command: string; args: readonly string[] }> = []
+function seamFrom(stdout: string, code = 0): { calls: Array<{ command: string; args: readonly string[]; options: { cwd: string } }>; seam: SpawnSeam } {
+  const calls: Array<{ command: string; args: readonly string[]; options: { cwd: string } }> = []
   return {
     calls,
-    seam: (command, args) => {
-      calls.push({ command, args })
+    seam: (command, args, options) => {
+      calls.push({ command, args, options: { cwd: options.cwd } })
       const { EventEmitter } = require('node:events') as typeof import('node:events')
       const child = new EventEmitter() as never as ReturnType<SpawnSeam>
       const stdoutChunks = typeof stdout === 'string' ? [Buffer.from(stdout)] : []
@@ -46,7 +46,7 @@ describe('sessionModelQuery（G2 会话持久态只读投影消费臂）', () =>
   test('成功形：session.model resolved 透传（零改写）+ args 序实读形', async () => {
     const body = JSON.stringify({ v: 1, rules: [], revision: 'r', session: { model: { status: 'resolved', ref: 'glm-5.3-flash', source: 'user' }, permission_mode: null } })
     const { calls, seam } = seamFrom(body)
-    const r = await querySessionModel({ cwd: '/tmp/x', sessionId: UUID_OK, spawn: seam })
+    const r = await querySessionModel({ locate: async () => '/tmp/fixture-ws', sessionId: UUID_OK, spawn: seam })
     expect(r.state).toBe('ready')
     if (r.state === 'ready') {
       expect(r.model).toEqual({ status: 'resolved', ref: 'glm-5.3-flash', source: 'user' })
@@ -59,42 +59,42 @@ describe('sessionModelQuery（G2 会话持久态只读投影消费臂）', () =>
   test('成功形：session.model unavailable（披露门拒）与 model null（无记录）均如实透传', async () => {
     const gated = JSON.stringify({ v: 1, session: { model: { status: 'unavailable', reasonCode: 'policy_denied' }, permission_mode: null } })
     const { seam: seam1 } = seamFrom(gated)
-    const r1 = await querySessionModel({ cwd: '/tmp/x', sessionId: UUID_OK, spawn: seam1 })
+    const r1 = await querySessionModel({ locate: async () => '/tmp/fixture-ws', sessionId: UUID_OK, spawn: seam1 })
     expect(r1).toMatchObject({ state: 'ready', model: { status: 'unavailable', reasonCode: 'policy_denied' } })
 
     const noRecord = JSON.stringify({ v: 1, session: { model: null, permission_mode: null } })
     const { seam: seam2 } = seamFrom(noRecord)
-    const r2 = await querySessionModel({ cwd: '/tmp/x', sessionId: UUID_OK, spawn: seam2 })
+    const r2 = await querySessionModel({ locate: async () => '/tmp/fixture-ws', sessionId: UUID_OK, spawn: seam2 })
     expect(r2).toMatchObject({ state: 'ready', model: null })
   })
 
   test('成功形：session 块缺席（旧引擎 additive 前）= model null 零猜测', async () => {
     const legacy = JSON.stringify({ v: 1, rules: [], revision: 'r' })
     const { seam } = seamFrom(legacy)
-    const r = await querySessionModel({ cwd: '/tmp/x', sessionId: UUID_OK, spawn: seam })
+    const r = await querySessionModel({ locate: async () => '/tmp/fixture-ws', sessionId: UUID_OK, spawn: seam })
     expect(r).toMatchObject({ state: 'ready', model: null })
   })
 
   test('rc0 实读形：session_not_found / invalid_request（exit 0 + JSON error 字段）分态映射', async () => {
     const { seam: seam1 } = seamFrom('{"v":1,"error":"session_not_found"}')
-    expect(await querySessionModel({ cwd: '/tmp/x', sessionId: UUID_OK, spawn: seam1 })).toMatchObject({ state: 'session_not_found' })
+    expect(await querySessionModel({ locate: async () => '/tmp/fixture-ws', sessionId: UUID_OK, spawn: seam1 })).toMatchObject({ state: 'session_not_found' })
     const { seam: seam2 } = seamFrom('{"v":1,"error":"invalid_request"}')
-    expect(await querySessionModel({ cwd: '/tmp/x', sessionId: UUID_OK, spawn: seam2 })).toMatchObject({ state: 'invalidRequest' })
+    expect(await querySessionModel({ locate: async () => '/tmp/fixture-ws', sessionId: UUID_OK, spawn: seam2 })).toMatchObject({ state: 'invalidRequest' })
     const { seam: seam3 } = seamFrom('{"v":1,"error":"read_failed"}')
-    expect(await querySessionModel({ cwd: '/tmp/x', sessionId: UUID_OK, spawn: seam3 })).toMatchObject({ state: 'readFailed' })
+    expect(await querySessionModel({ locate: async () => '/tmp/fixture-ws', sessionId: UUID_OK, spawn: seam3 })).toMatchObject({ state: 'readFailed' })
   })
 
   test('fail-closed：非零退 / 非 JSON / spawn error → unavailable；坏 uuid 预验零 spawn', async () => {
     const { seam: seam1 } = seamFrom('{"v":1,"error":"session_not_found"}', 2)
-    expect(await querySessionModel({ cwd: '/tmp/x', sessionId: UUID_OK, spawn: seam1 })).toMatchObject({ state: 'unavailable' })
+    expect(await querySessionModel({ locate: async () => '/tmp/fixture-ws', sessionId: UUID_OK, spawn: seam1 })).toMatchObject({ state: 'unavailable' })
     const { seam: seam2 } = seamFrom('not json at all')
-    expect(await querySessionModel({ cwd: '/tmp/x', sessionId: UUID_OK, spawn: seam2 })).toMatchObject({ state: 'unavailable' })
+    expect(await querySessionModel({ locate: async () => '/tmp/fixture-ws', sessionId: UUID_OK, spawn: seam2 })).toMatchObject({ state: 'unavailable' })
     const { calls: c3, seam: seam3 } = seamFrom('{"v":1}')
     seam3('atlas', [], { cwd: '/tmp/x' }) && void 0
     const boom = (() => { throw new Error('spawn boom') }) as unknown as SpawnSeam
-    expect(await querySessionModel({ cwd: '/tmp/x', sessionId: UUID_OK, spawn: boom })).toMatchObject({ state: 'unavailable' })
+    expect(await querySessionModel({ locate: async () => '/tmp/fixture-ws', sessionId: UUID_OK, spawn: boom })).toMatchObject({ state: 'unavailable' })
     const { calls: c5, seam: seam5 } = seamFrom('{"v":1}')
-    expect(await querySessionModel({ cwd: '/tmp/x', sessionId: 'not-a-uuid', spawn: seam5 })).toMatchObject({ state: 'invalidRequest' })
+    expect(await querySessionModel({ sessionId: 'not-a-uuid', spawn: seam5 })).toMatchObject({ state: 'invalidRequest' })
     expect(c5).toHaveLength(0)
   })
 
@@ -115,10 +115,48 @@ if (process.argv.includes('--session-id')) {
 process.exit(3);
 `, { mode: 0o700 })
       chmodSync(fake, 0o700)
-      const ok = await querySessionModel({ cliPath: fake, cwd: dir, sessionId: UUID_OK })
+      const ok = await querySessionModel({ cliPath: fake, sessionId: UUID_OK, locate: async () => dir })
       expect(ok).toMatchObject({ state: 'ready', model: { status: 'resolved', ref: 'fixture-model', source: 'builtin' } })
-      const miss = await querySessionModel({ cliPath: fake, cwd: dir, sessionId: '22222222-2222-4222-8222-222222222222' })
+      const miss = await querySessionModel({ cliPath: fake, sessionId: '22222222-2222-4222-8222-222222222222', locate: async () => dir })
       expect(miss).toMatchObject({ state: 'session_not_found' })
     } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
+})
+
+// —— W-0139 卡 2 修形（F4 裁 A 五条件）：cwd 作用域定位——引擎按其 cwd 派生
+// projects 作用域（工作区隔离防探针安全特性，0.1.161 实读定谳），臂先定位
+// 会话本属工作区（转录首行 cwd 字段 = 编码目录可逆锚）再 spawn。条件①只读
+// 有界（顶层文件名匹配 + uuid 先验防注入）②fail-closed（miss/异常命中 ≠1 =
+// session_not_found 同形 + warn）③env 贯通同域（ATLAS_CONFIG_DIR 缺省 ~/.atlas）。
+describe('locateSessionProjectDir（cwd 作用域修形）', () => {
+  test('命中：projects/<enc>/<uuid>.jsonl 首行 cwd = 工作区真路径；双命中异常 = null；miss = null；坏 uuid 先验零 fs', async () => {
+    const { mkdtempSync, mkdirSync, writeFileSync } = await import('node:fs')
+    const { realpathSync } = await import('node:fs')
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'aw39-locate-')))
+    const projects = join(root, 'projects')
+    const encA = join(projects, '-tmp-wsA')
+    const encB = join(projects, '-tmp-wsB')
+    mkdirSync(encA, { recursive: true })
+    mkdirSync(encB, { recursive: true })
+    const line = JSON.stringify({ type: 'user', cwd: '/tmp/wsA' })
+    writeFileSync(join(encA, `${UUID_OK}.jsonl`), line + '\n')
+    const { locateSessionProjectDir } = await import('../src/sessionModelQuery')
+    expect(await locateSessionProjectDir({ sessionId: UUID_OK, configDir: root })).toBe('/tmp/wsA')
+    expect(await locateSessionProjectDir({ sessionId: '22222222-2222-4222-8222-222222222222', configDir: root })).toBeNull()
+    expect(await locateSessionProjectDir({ sessionId: 'not-a-uuid', configDir: root })).toBeNull()
+    // 异常命中 ≠1：双目录同 uuid → null（fail-closed + warn 面由 stderr 承载）。
+    writeFileSync(join(encB, `${UUID_OK}.jsonl`), line + '\n')
+    expect(await locateSessionProjectDir({ sessionId: UUID_OK, configDir: root })).toBeNull()
+  })
+
+  test('querySessionModel：locate 命中 → spawn cwd = 定位工作区；miss → session_not_found 零 spawn', async () => {
+    const { calls, seam } = seamFrom(JSON.stringify({ v: 1, session: { model: { status: 'resolved', ref: 'm', source: 'user' }, permission_mode: null } }))
+    const r = await querySessionModel({ sessionId: UUID_OK, cwd: '/tmp/ignored-scope-dir', spawn: seam, locate: async () => '/tmp/wsA' })
+    expect(r).toMatchObject({ state: 'ready', model: { ref: 'm' } })
+    expect(calls[0]!.options.cwd).toBe('/tmp/wsA')
+    const { calls: c2, seam: seam2 } = seamFrom('{}')
+    const r2 = await querySessionModel({ sessionId: UUID_OK, cwd: '/tmp/x', spawn: seam2, locate: async () => null })
+    expect(r2).toMatchObject({ state: 'session_not_found' })
+    expect(c2).toHaveLength(0)
   })
 })

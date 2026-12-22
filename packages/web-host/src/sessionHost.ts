@@ -260,14 +260,15 @@ export function createSessionHost(options: SessionHostOptions): SessionHost {
       if (!started) throw new Error('not started')
       const dir = scopeDirs.get(request.scopeId)
       if (dir === undefined) throw sidecarError('scopeDenied', 'scope denied')
-      // G2 消费臂委派（W-0139 卡 2）：uuid 预验/spawn/rc0 分态全在
-      // querySessionModel（独立模块——单测 seam 注入 + 真体双覆盖）。
+      // G2 消费臂委派（W-0139 卡 2 + 修形 F4 裁 A）：uuid 预验/工作区定位
+      // （cwd 作用域语义）/spawn/rc0 分态全在 querySessionModel。env 域 =
+      // 宿主进程 env（HOME/ATLAS_CONFIG_DIR 贯通——定位与引擎同 cfg 域）。
       return querySessionModel({
-        cwd: dir,
         sessionId: request.sessionId,
         cliPath: options.sessionModel?.cliPath,
         spawn: options.sessionModel?.spawn,
         timeoutMs: options.sessionModel?.timeoutMs,
+        configDir: options.sessionModel?.configDir,
       })
     },
     async sidebarState(request) {

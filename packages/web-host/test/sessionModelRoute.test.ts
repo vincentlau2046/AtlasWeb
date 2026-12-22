@@ -3,12 +3,27 @@ import { mkdtempSync, writeFileSync, rmSync, chmodSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-// W-0139 卡 2：sessionHost.sessionModel 委派 + httpHost GET /sessions/:id/model
-// 路由面。G2 会话持久态只读投影消费（0.1.159 起）；跨域并入 session_not_found
-// → 404（防存在性探针，零 scope_denied 泄漏面——跨域 id 与无记录 id 同形应答）。
+// W-0139 卡 2 + 修形（F4 裁 A）：sessionHost.sessionModel 委派 + httpHost
+// GET /sessions/:id/model 路由面。G2 会话持久态只读投影消费（0.1.159 起）；
+// 跨域并入 session_not_found → 404（防存在性探针，零 scope_denied 泄漏面——
+// 跨域 id 与无记录 id 同形应答）。修形：臂 cwd = 会话本属工作区（定位真体
+// 扫 configDir/projects 转录首行 cwd）——fixture cfg 同构（条件③env 域贯通）。
 
 const UUID_OK = '11111111-1111-4111-8111-111111111111'
 const UUID_GONE = '22222222-2222-4222-8222-222222222222'
+
+function makeFixtureCfg(dir: string): string {
+  const cfg = join(dir, 'cfg')
+  const enc = join(cfg, 'projects', '-tmp-fixture-ws')
+  const { mkdirSync } = require('node:fs') as typeof import('node:fs')
+  mkdirSync(enc, { recursive: true })
+  // 转录 cwd = dir（真存在目录——spawn cwd 落点须可达，ENOENT → unavailable）。
+  writeFileSync(join(enc, `${UUID_OK}.jsonl`), JSON.stringify({ type: 'user', cwd: dir }) + '\n')
+  // read_failed 形须定位命中（有转录）→ spawn → 引擎 read_failed → 503；
+  // 定位 miss（UUID_GONE 无转录）→ 404——两因同形不并存（存在性语义分形）。
+  writeFileSync(join(enc, '33333333-3333-4333-8333-333333333333.jsonl'), JSON.stringify({ type: 'user', cwd: dir }) + '\n')
+  return cfg
+}
 
 function makeFixtureCli(dir: string): string {
   const fake = join(dir, 'atlas-fixture')
@@ -34,7 +49,7 @@ process.exit(2);
 }
 
 describe('sessionHost.sessionModel（G2 消费委派）', () => {
-  test('委派 querySessionModel（cwd = scope storageDir；ready / session_not_found 分态透传）', async () => {
+  test('委派 querySessionModel（定位工作区 cwd；ready / session_not_found 分态透传）', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'aw39-host-'))
     try {
       const { createSessionHost } = await import('../src/sessionHost')
@@ -42,7 +57,7 @@ describe('sessionHost.sessionModel（G2 消费委派）', () => {
         productId: 'atlascode',
         scopes: [{ scopeId: 'main', storageDir: dir }],
         engine: { loadTranscriptFull: async () => ({ messages: new Map(), leafUuids: new Set() }), buildConversationChain: () => [] } as never,
-        sessionModel: { cliPath: makeFixtureCli(dir) },
+        sessionModel: { cliPath: makeFixtureCli(dir), configDir: makeFixtureCfg(dir) },
       })
       await host.start()
       const ready = await host.sessionModel({ scopeId: 'main', sessionId: UUID_OK })
@@ -82,7 +97,7 @@ describe('httpHost GET /sessions/:id/model（信封族 + 错误映射）', () =>
         productId: 'atlascode',
         scopes: [{ scopeId: 'main', storageDir: dir }],
         engine: { loadTranscriptFull: async () => ({ messages: new Map(), leafUuids: new Set() }), buildConversationChain: () => [] } as never,
-        sessionModel: { cliPath: makeFixtureCli(dir) },
+        sessionModel: { cliPath: makeFixtureCli(dir), configDir: makeFixtureCfg(dir) },
       })
       await sessionHost.start()
       const auth = createLaunchAuth({ secret: 'test-secret-0123456789abcdef' })

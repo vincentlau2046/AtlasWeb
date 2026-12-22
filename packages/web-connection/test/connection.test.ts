@@ -29,6 +29,12 @@ interface Fixture {
 const MODEL_UUID_OK = '11111111-1111-4111-8111-111111111111'
 const MODEL_UUID_GONE = '22222222-2222-4222-8222-222222222222'
 function writeModelFixtureCli(dir: string): string {
+  const { mkdirSync } = require('node:fs') as typeof import('node:fs')
+  const cfg = join(dir, 'cfg')
+  mkdirSync(join(cfg, 'projects', '-tmp-conn-ws'), { recursive: true })
+  // 修形（F4 裁 A）：臂 cwd = 定位工作区——fixture cfg 转录命中 MODEL_UUID_OK
+  // （cwd = dir 真存在），MODEL_UUID_GONE 无转录 = 定位 miss 404 同形。
+  writeFileSync(join(cfg, 'projects', '-tmp-conn-ws', `${MODEL_UUID_OK}.jsonl`), JSON.stringify({ type: 'user', cwd: dir }) + '\n')
   const fake = join(dir, 'atlas-fixture')
   writeFileSync(fake, `#!/usr/bin/env node
 const i = process.argv.indexOf('--session-id');
@@ -55,7 +61,7 @@ async function startFixture(): Promise<Fixture> {
   writeFileSync(transcript, [
     JSON.stringify({ type: 'user', uuid: 'u1', parentUuid: null, timestamp: '2026-11-16T08:00:00.000Z', message: { role: 'user', content: 'hi' } }),
   ].join('\n') + '\n')
-  const sessionHost = createSessionHost({ productId: 'atlascode', scopes: [{ scopeId: 'main', storageDir: dir }], sessionModel: { cliPath: writeModelFixtureCli(dir) } })
+  const sessionHost = createSessionHost({ productId: 'atlascode', scopes: [{ scopeId: 'main', storageDir: dir }], sessionModel: { cliPath: writeModelFixtureCli(dir), configDir: join(dir, 'cfg') } })
   const auth = createLaunchAuth({ secret: 'connection-test-secret-32-bytes!' })
   const server = createHttpHost({ sessionHost, auth })
   await new Promise<void>(resolve => server.listen(0, HOST, resolve))
