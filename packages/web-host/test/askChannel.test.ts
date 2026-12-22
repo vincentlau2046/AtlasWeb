@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { createSpawnCliTurnRunner, streamJsonAskRequest } from '../src/execution/upstream'
+import { createSpawnCliSessionCreator, createSpawnCliTurnRunner, streamJsonAskRequest } from '../src/execution/upstream'
 import { supportsAskChannel } from '../src/execution/taskSnapshot'
 
 // W-0140 卡 1：AC-06 答案通道消费面（P40 §8.2 契约钉形，Atlasweb-review 双签在案）。
@@ -231,6 +231,114 @@ describe('runner ask 通道接线（分派后置 + onAskRequest 转发 + 答案�
     f.close(null) // 引擎亡（EOF 镜像）
     await p.catch(() => {})
     expect(answer?.('ws1', 'sess1', 'ask-eof', { answers: { q: 'a' } })).toBe('unknown')
+  })
+})
+
+// —— creator 面 ask 通道（活体 RED 根因修形：首个 turn 走 creator spawn——
+// argv 取证实锤 0.1.39 件 creator 面零 --ask-channel → 引擎走审批链 →
+// handleApprovalRequest fail-closed deny → 创建轮 AskUserQuestion 结构性死）。
+describe('creator ask 通道接线（创建轮 AC-06）', () => {
+  function fakeSpawn(): {
+    seam: import('../src/execution/upstream').SpawnSeam
+    emit: (l: string) => void
+    close: (code: number | null) => void
+    stdinWrites: string[]
+    args: () => readonly string[]
+    stdinEnd: () => void
+  } {
+    const stdoutListeners: Array<(c: Buffer) => void> = []
+    const closeListeners: Array<(code: number | null) => void> = []
+    const stdinWrites: string[] = []
+    let capturedArgs: readonly string[] = []
+    let stdinEnded = false
+    const child = {
+      stdout: { on: (_: string, l: (c: Buffer) => void) => { stdoutListeners.push(l) } },
+      stderr: { on: () => {} },
+      stdin: {
+        write: (s: string) => { if (!stdinEnded) stdinWrites.push(s); return true },
+        end: () => { stdinEnded = true },
+        on: () => {},
+      },
+      on: (ev: string, l: (code: number | null) => void) => { if (ev === 'close') closeListeners.push(l) },
+      kill: () => {},
+    }
+    const seam: import('../src/execution/upstream').SpawnSeam = (_cmd, args) => {
+      capturedArgs = args
+      return child as never
+    }
+    return { seam, emit: l => stdoutListeners.forEach(x => x(Buffer.from(l))), close: c => closeListeners.forEach(x => x(c)), stdinWrites, args: () => capturedArgs, stdinEnd: () => { stdinEnded = true } }
+  }
+
+  const creatorInput = { workspaceId: 'ws1', text: 'ask-proof 请通过提问确认方案' } as never
+
+  test('版本门：0.1.163 → args 含 --ask-channel stream-json；0.1.161 → 零 flag', async () => {
+    for (const [version, expectFlag] of [['0.1.163', true], ['0.1.161', false]] as const) {
+      const f = fakeSpawn()
+      const creator = createSpawnCliSessionCreator({
+        workspaceDir: () => '/tmp/ws1',
+        spawn: f.seam,
+        saveModels: () => {},
+        checkCli: (async () => ({ state: 'ready', version })) as never,
+        capabilitiesQuery: (async () => undefined) as never,
+      })
+      const p = creator(creatorInput)
+      await tick()
+      f.emit(line({ type: 'assistant', message: { content: [{ type: 'text', text: 'done' }] } }))
+      f.emit(line({ type: 'result', subtype: 'success', is_error: false, session_id: 'engine-s1', duration_ms: 1 }))
+      f.close(0)
+      await p
+      const has = f.args().includes('--ask-channel')
+      expect(has, `version ${version}`).toBe(expectFlag)
+      if (expectFlag) expect(f.args()[f.args().indexOf('--ask-channel') + 1]).toBe('stream-json')
+    }
+  })
+
+  test('ask 分派转发（载荷透传）+ 答案回写白名单 + 一次性 + EOF 清理', async () => {
+    const f = fakeSpawn()
+    const seen: Array<Record<string, unknown>> = []
+    let answer: ((ws: string, sid: string, askId: string, payload: { answers: Record<string, string> }) => 'settled' | 'alreadyAnswered' | 'unknown') | undefined
+    const creator = createSpawnCliSessionCreator({
+      workspaceDir: () => '/tmp/ws1',
+      spawn: f.seam,
+      saveModels: () => {},
+      checkCli: (async () => ({ state: 'ready', version: '0.1.163' })) as never,
+      capabilitiesQuery: (async () => undefined) as never,
+      onAskRequest: (ws, sid, entry) => { seen.push({ ws, sid, ...entry }) },
+      askAnswerer: (fn) => { answer = fn },
+    })
+    const p = creator(creatorInput)
+    await tick()
+    f.emit(line({
+      type: 'ask_user_request', v: 1, ask_id: 'ask-c1', tool_name: 'AskUserQuestion',
+      questions: [{ question: '选哪个方案?', header: '方案', options: [{ label: '甲方案' }, { label: '乙方案' }], multiSelect: false }],
+      session_id: 'engine-s1',
+    }))
+    await tick()
+    // 转发：ws = input.workspaceId；sid = 引擎行 session_id（创建轮回执前唯一可用域锚）。
+    expect(seen).toHaveLength(1)
+    expect(seen[0]).toMatchObject({ ws: 'ws1', sid: 'engine-s1', askId: 'ask-c1', toolName: 'AskUserQuestion' })
+    // 答案回写：allowedKeys 白名单（session_id 回显引擎行）。
+    expect(answer?.('ws1', 'engine-s1', 'ask-c1', { answers: { '选哪个方案?': '甲方案' } })).toBe('settled')
+    const written = JSON.parse(f.stdinWrites[f.stdinWrites.length - 1]!) as Record<string, unknown>
+    expect(Object.keys(written).sort()).toEqual(['answers', 'ask_id', 'session_id', 'type'])
+    expect(written).toMatchObject({ type: 'ask_user_response', ask_id: 'ask-c1', answers: { '选哪个方案?': '甲方案' }, session_id: 'engine-s1' })
+    // 一次性 + 域绑定复核（异 sid 零写面）。
+    const writesBefore = f.stdinWrites.length
+    expect(answer?.('ws1', 'engine-s1', 'ask-c1', { answers: { '选哪个方案?': '乙方案' } })).toBe('alreadyAnswered')
+    expect(answer?.('ws1', 'engine-s9', 'ask-c1', { answers: { '选哪个方案?': '乙方案' } })).toBe('unknown')
+    expect(f.stdinWrites.length).toBe(writesBefore)
+    // result → close：回合终局（creator resolve sessionId）。
+    f.emit(line({ type: 'result', subtype: 'success', is_error: false, session_id: 'engine-s1', duration_ms: 1 }))
+    f.close(0)
+    const sid = await p
+    expect(sid).toBe('engine-s1')
+    // EOF 清理：close 后 pending 出表 → answer = unknown（ask 失败随回合亡）。
+    f.emit(line({
+      type: 'ask_user_request', v: 1, ask_id: 'ask-c2', tool_name: 'AskUserQuestion',
+      questions: [{ question: 'q', header: 'h', options: [], multiSelect: false }],
+    }))
+    await tick()
+    expect(answer?.('ws1', 'engine-s1', 'ask-c2', { answers: { q: 'a' } })).toBe('unknown')
   })
 })
 

@@ -37,7 +37,7 @@ const PORT = Number(process.env.MOCK_PORT || 0)
 const COUNT_FILE = process.env.MOCK_COUNT_FILE ?? ''
 const MARKER = process.env.MOCK_MARKER ?? '/tmp/w0138-default-marker'
 const MODEL = 'MockModel-1'
-const TEXT_DELAY_MS = 2500
+const TEXT_DELAY_MS = Number(process.env.MOCK_TEXT_DELAY_MS ?? 2500)
 let n = 0
 function record(kind) {
   if (!COUNT_FILE) return
@@ -120,6 +120,29 @@ function respond(res, body) {
     kind = 'write_proof'
     message = { role: 'assistant', content: null, tool_calls: [toolCall('call_mk2', 'Bash', { command: PROOF_COMMAND }, 'create approval proof file')] }
     finish = 'tool_calls'
+  } else if (userText.includes('ask-proof')) {
+    // W-0140 卡 1：AskUserQuestion 结构化 ask 臂（宿主答案通道活体——wire
+    // ask_user_request questions 全量结构化载荷经宿主臂透传 → 卡片 → 答案
+    // 回写 → 引擎续跑 rule 3 终局）。input = 引擎 AskUserQuestionToolInput
+    // questions 全量（option.preview 面 review 注记①同形在场）。
+    // 注意：内联构造 tool_calls 不走 toolCall helper——引擎 inputSchema
+    // additionalProperties:false strict（顶层仅 questions），helper 注入的
+    // description/command 键 = 校验拒 → tool error 终局（活体腿 RED 根因）。
+    kind = 'ask_proof'
+    message = {
+      role: 'assistant', content: null,
+      tool_calls: [{
+        id: 'call_ask1', type: 'function',
+        function: {
+          name: 'AskUserQuestion',
+          arguments: JSON.stringify({ questions: [{ question: '选哪个方案?', header: '方案', options: [{ label: '甲方案', description: '方案一', preview: 'cfg-A' }, { label: '乙方案', description: '方案二' }], multiSelect: false }] }),
+        },
+      }],
+    }
+    finish = 'tool_calls'
+    // 取证窗（env 门——缺省零时延，pw 腿语义零变）：ask 臂响应悬挂 = 引擎
+    // spawn 存活窗拉长，ps 采样宿主真实 argv。
+    if (Number(process.env.MOCK_ASK_DELAY_MS ?? 0) > 0) delay = true
   } else if (userText.includes('请用 Bash 工具') || userText.includes('Use the Bash tool')) {
     // 规则 5：标记文件形（02 卡原形 + T06 逐轮编号扩展）——prompt 显式
     // 「创建标记文件 marker-<名>」→ touch 同名文件于 MOCK_MARKER 同目录；

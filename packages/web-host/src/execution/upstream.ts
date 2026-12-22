@@ -167,6 +167,8 @@ export function createSpawnCliTurnRunner(options: {
   /** W-0140 卡 1：答案回写入口注册（组合根持 settle 函数——routes answer API 委派）。
    *  settle 带 (workspaceId, sessionId) 域绑定 tuple——sink 复核（安全 HIGH 纵深第二层）。 */
   askAnswerer?: (answer: (workspaceId: string, sessionId: string, askId: string, payload: { answers: Record<string, string>; annotations?: Record<string, Record<string, unknown>> }) => 'settled' | 'alreadyAnswered' | 'unknown') => void
+  /** W-0140 卡 1 修形：共享 ask 桥（组合根注入——runner/creator 双面同表）。 */
+  askBridge?: AskChannelBridge
   /** 单测 seam（组合根缺省真体——同 F2 形）。 */
   checkCli?: typeof checkCli
   livePreviews?: Map<string, ApprovalPreview>
@@ -193,35 +195,12 @@ export function createSpawnCliTurnRunner(options: {
   const rider = options.reapRider ?? createReapRider()
   // W-MAINT-1 T5：单点解析（spawnTarget.ts——fail-open 判形，缺包/异平台直 spawn）。
   const spawnTarget = resolveSpawnTarget(cliPath, { mode: options.pdeathsig ?? 'auto' })
-  // W-0140 卡 1：AC-06 答案通道 pending 表（工厂级——ask_id 全局 uuid 唯一）。
-  // pending = 未决窗（带域绑定 tuple：spawn 宿主权威 bind.ws/sid，非引擎行
-  // 回显——sink 复核源）；settled = resolved 集合一次性镜像（迟到答案
-  // fail-closed alreadyAnswered）；close 清 pending（EOF/引擎亡 → ask 失败
-  // 随回合亡，无默认代选——表项删 = answer 落 unknown）。
-  const pendingAsks = new Map<string, { child: ReturnType<SpawnSeam>; workspaceId: string; sessionId: string }>()
-  const settledAsks = new Set<string>()
+  // W-0140 卡 1 修形：ask 通道桥（runner/creator 共享——组合根注入同一实例；
+  // 缺省自建 = 单面兼容）。askAnswerer 保留为旧 seam（单测注入观测面）——
+  // settle 委派 bridge（域绑定三防/白名单/一次性全在 bridge 单点）。
+  const bridge = options.askBridge ?? createAskChannelBridge()
   if (options.askAnswerer) {
-    options.askAnswerer((workspaceId, sessionId, askId, payload) => {
-      if (settledAsks.has(askId)) return 'alreadyAnswered'
-      const pending = pendingAsks.get(askId)
-      if (pending === undefined) return 'unknown'
-      // sink 域绑定复核（安全 HIGH 纵深第二层）：tuple 不配 = 零 stdin 写。
-      // routes 层 miss 零委派是主防；本复核挡绕过 routes 的直呼（未来消费面）。
-      if (pending.workspaceId !== workspaceId || pending.sessionId !== sessionId) return 'unknown'
-      // allowedKeys 白名单构造（红线 1 反向分集宿主侧镜像——零审批语义字段/
-      // 零多余键上 wire；原子性校验在 routes 层，本面只管白名单形）。
-      const response: Record<string, unknown> = {
-        type: 'ask_user_response',
-        ask_id: askId,
-        answers: payload.answers,
-        ...(pending.sessionId !== undefined ? { session_id: pending.sessionId } : {}),
-        ...(payload.annotations !== undefined ? { annotations: payload.annotations } : {}),
-      }
-      pending.child.stdin?.write(`${JSON.stringify(response)}\n`)
-      pendingAsks.delete(askId)
-      settledAsks.add(askId)
-      return 'settled'
-    })
+    options.askAnswerer((workspaceId, sessionId, askId, payload) => bridge.settle(workspaceId, sessionId, askId, payload))
   }
   return async (deps): Promise<ExecutionTurnOutcome> => {
     const dir = options.workspaceDir(deps.bind.workspaceId)
@@ -382,7 +361,7 @@ export function createSpawnCliTurnRunner(options: {
         const askReq = streamJsonAskRequest(line)
         if (askReq !== null) {
           // 域绑定 tuple 存宿主权威 bind（非引擎行回显 session_id——伪造面归零）。
-          pendingAsks.set(askReq.askId, { child, workspaceId: deps.bind.workspaceId, sessionId: deps.bind.sessionId })
+          bridge.onEngineAsk({ child, workspaceId: deps.bind.workspaceId, sessionId: deps.bind.sessionId, askReq })
           options.onAskRequest?.(deps.bind.workspaceId, deps.bind.sessionId,
             { askId: askReq.askId, toolName: askReq.toolName, questions: askReq.questions, sessionId: askReq.sessionId })
           continue
@@ -446,7 +425,7 @@ export function createSpawnCliTurnRunner(options: {
     // unknown——ask 失败随回合亡，无默认代选禁伪装默认答案）。runner 主体
     // 共通域（非 approval 域——ask 无 approval 行时清理仍须生效）。
     child.on('close', () => {
-      for (const [askId, p] of pendingAsks) if (p.child === child) pendingAsks.delete(askId)
+      bridge.clearChild(child)
     })
     // signal → kill（引擎真中止）；runner 返回 'cancelled'（终态以 kernel
     // settleTurn 为准，恰一个）。W-DLV-1 T3：组杀单点并列（TERM→宽限→KILL
@@ -517,6 +496,58 @@ export interface StreamJsonAskRequest {
   toolName: string
   questions: ReadonlyArray<Record<string, unknown>>
   sessionId?: string
+}
+
+/** W-0140 卡 1 修形：ask 通道桥（runner/creator 双 spawn 面共享——活体 argv
+ *  取证实锤首个 turn 走 creator spawn，单 runner 表 = 创建轮 ask 结构性死）。
+ *  pending/settled 表 + 白名单回写 + close 清理；域绑定 tuple 存宿主权威
+ *  bind（非引擎行回显——sink 复核伪造面归零）。 */
+export interface AskChannelBridge {
+  /** 引擎 ask 行入表 + 转发（sessionId = 宿主权威 bind sid；creator 轮回执
+   *  前唯一域锚 = 引擎行回显 session_id——与回执 sessionId 同值）。 */
+  onEngineAsk(input: { child: ReturnType<SpawnSeam>; workspaceId: string; sessionId: string; askReq: StreamJsonAskRequest }): void
+  /** 答案回写（域绑定三防镜像——settled 一次性/tuple 复核/白名单构造）。 */
+  settle(workspaceId: string, sessionId: string, askId: string, payload: { answers: Record<string, string>; annotations?: Record<string, Record<string, unknown>> }): 'settled' | 'alreadyAnswered' | 'unknown'
+  /** child close 清 pending（EOF/引擎亡 → ask 失败随回合亡，无默认代选）。 */
+  clearChild(child: ReturnType<SpawnSeam>): void
+}
+
+export function createAskChannelBridge(): AskChannelBridge {
+  const pendingAsks = new Map<string, { child: ReturnType<SpawnSeam>; workspaceId: string; sessionId: string }>()
+  // settled 墓碑带域 tuple（迟到二次按域判——同域 409 一次性镜像/异域 unknown
+  // 零存在性泄漏，routes 层 tombstone 镜像同形）。
+  const settledAsks = new Map<string, { workspaceId: string; sessionId: string }>()
+  return {
+    onEngineAsk({ child, workspaceId, sessionId, askReq }) {
+      pendingAsks.set(askReq.askId, { child, workspaceId, sessionId })
+    },
+    settle(workspaceId, sessionId, askId, payload) {
+      // sink 域绑定复核前置（安全 HIGH 纵深第二层）：tuple 不配 = unknown 零
+      // stdin 写（含 settled 态——异域零存在性泄漏）。
+      const pending = pendingAsks.get(askId)
+      if (pending === undefined) {
+        const tomb = settledAsks.get(askId)
+        if (tomb === undefined) return 'unknown'
+        return tomb.workspaceId === workspaceId && tomb.sessionId === sessionId ? 'alreadyAnswered' : 'unknown'
+      }
+      if (pending.workspaceId !== workspaceId || pending.sessionId !== sessionId) return 'unknown'
+      // allowedKeys 白名单构造（零审批语义字段/零多余键上 wire）。
+      const response: Record<string, unknown> = {
+        type: 'ask_user_response',
+        ask_id: askId,
+        answers: payload.answers,
+        ...(pending.sessionId !== undefined ? { session_id: pending.sessionId } : {}),
+        ...(payload.annotations !== undefined ? { annotations: payload.annotations } : {}),
+      }
+      pending.child.stdin?.write(`${JSON.stringify(response)}\n`)
+      pendingAsks.delete(askId)
+      settledAsks.set(askId, { workspaceId, sessionId })
+      return 'settled'
+    },
+    clearChild(child) {
+      for (const [askId, p] of pendingAsks) if (p.child === child) pendingAsks.delete(askId)
+    },
+  }
 }
 
 /**
@@ -676,12 +707,31 @@ export function createSpawnCliSessionCreator(options: {
   savePermission?: (workspace: string, session: string, mode: string) => void
   /** W4-S1：引擎硬拒绝注册面（fork 首轮同源）。 */
   saveApprovalDenied?: (workspace: string, session: string, entry: { toolName: string; reason?: string; source?: string }) => void
+  /** W-0140 卡 1 修形：创建轮 ask 通道（活体 argv 取证实锤——首个 turn 走
+   *  creator spawn，零 flag = 创建轮 AskUserQuestion 走审批链 → fail-closed
+   *  deny 结构性死）。onAskRequest 转发 + askBridge 共享表（组合根同实例）+
+   *  askAnswerer 旧 seam（单测观测）。sid 锚：创建轮回执前唯一可用域锚 =
+   *  引擎行回显 session_id（与 result 回执 sessionId 同值——宿主 POST 域
+   *  即此 id）。 */
+  onAskRequest?: (workspace: string, session: string, entry: { askId: string; toolName: string; questions: ReadonlyArray<Record<string, unknown>>; sessionId?: string }) => void
+  askBridge?: AskChannelBridge
+  askAnswerer?: (answer: (workspace: string, session: string, askId: string, payload: { answers: Record<string, string>; annotations?: Record<string, Record<string, unknown>> }) => 'settled' | 'alreadyAnswered' | 'unknown') => void
+  /** capabilities 查询 seam（缺省真体——单测注入零外呼，同 runner capabilities 形）。 */
+  capabilitiesQuery?: typeof queryPermissionCapabilities
+  /** checkCli seam（缺省真体——单测注入；creator version 行原为模块真体硬调——
+   *  seam 缺席 = 单测 5s execFile 外呼挂/误探全局件，同 runner checkCli 形）。 */
+  checkCli?: typeof checkCli
 }): SessionCreator {
   const doSpawn = options.spawn ?? nodeSpawn
   const cliPath = options.cliPath ?? 'atlas'
   const rider = options.reapRider ?? createReapRider()
   // W-MAINT-1 T5：单点解析（同 runTurn 面）。
   const spawnTarget = resolveSpawnTarget(cliPath, { mode: options.pdeathsig ?? 'auto' })
+  // W-0140 卡 1 修形：创建轮 ask 桥（共享表——组合根注入同 runner 实例）。
+  const bridge = options.askBridge ?? createAskChannelBridge()
+  if (options.askAnswerer) {
+    options.askAnswerer((workspaceId, sessionId, askId, payload) => bridge.settle(workspaceId, sessionId, askId, payload))
+  }
   let refreshOnRetry = false
   return async (input): Promise<string> => {
     const dir = options.workspaceDir(input.workspaceId)
@@ -692,9 +742,9 @@ export function createSpawnCliSessionCreator(options: {
       try { refreshPersonalConfig(dir) } catch { throw new Error('atlasConfigRefreshFailed') }
       refreshOnRetry = false
     }
-    const version = options.saveModels ? (await checkCli(cliPath)).version : undefined
+    const version = options.saveModels ? (await (options.checkCli ?? checkCli)(cliPath)).version : undefined
     const metadata = supportsModelContract(version)
-    const caps = supportsPermissionRules(version) ? await queryPermissionCapabilities(cliPath, dir) : undefined
+    const caps = supportsPermissionRules(version) ? await (options.capabilitiesQuery ?? queryPermissionCapabilities)(cliPath, dir) : undefined
     if (input.permissionMode === 'auto' && !caps?.auto) throw new Error('permissionModeUnavailable')
     if (input.permissionMode === 'bypassPermissions' && (!supportsTaskAndApprovalWire(version) || (supportsPermissionRules(version) && !caps?.bypass))) {
       throw new Error('permissionModeUnavailable')
@@ -717,6 +767,9 @@ export function createSpawnCliSessionCreator(options: {
         ...(supportsTaskAndApprovalWire(version) ? ['--task-snapshot-version', '1'] : []),
         ...(input.forkFromSessionId !== undefined ? ['--resume', input.forkFromSessionId, '--fork-session'] : []),
         '--output-format', 'stream-json', '--verbose', '--approval-channel', 'stream-json',
+        // W-0140 卡 1 修形：创建轮 ask 通道（版本门降级兼容同 runTurn 面——
+        // 漏 flag = 创建轮 AskUserQuestion 结构性死，pw 活体 argv 实锤）。
+        ...(supportsAskChannel(version) ? ['--ask-channel', 'stream-json'] : []),
       ],
       // W-DLV-1 T3：detached 同 runTurn 形（创建回合同属收尸面——宿主退出
       // 钩子经注册表组杀，创建中引擎不漏）。POSIX-only 既设。
@@ -732,6 +785,8 @@ export function createSpawnCliSessionCreator(options: {
     const handleApprovalRequest = (req: StreamJsonApprovalRequest): void => {
       // 创建回合无 kernel 审批链（会话尚不存在，kernel bind.sessionId 无从
       // 绑）→ 一律 fail-closed deny（引擎侧零工具放行；EOF 同向兜底）。
+      // W-0140 卡 1 修形注记：AskUserQuestion 已改走 ask 通道（--ask-channel
+      // 在场 + ask 分派前置）——本 deny 面只余审批语义工具（Write 族等）。
       const decisionLine = JSON.stringify({
         type: 'approval_response',
         approval_id: req.approvalId,
@@ -749,6 +804,17 @@ export function createSpawnCliSessionCreator(options: {
         const approvalReq = streamJsonApprovalRequest(line)
         if (approvalReq !== null) {
           handleApprovalRequest(approvalReq)
+          continue
+        }
+        // W-0140 卡 1 修形：创建轮 ask 分派（approval 分派后置同 runTurn 形）。
+        // sid 锚 = 引擎行回显 session_id（创建轮回执前唯一可用域锚；引擎
+        // --session-id 未预派时自派 id = result 回执同值——宿主 POST 域即此）。
+        const askReq = streamJsonAskRequest(line)
+        if (askReq !== null) {
+          const anchorSid = askReq.sessionId ?? 'pending-session'
+          bridge.onEngineAsk({ child, workspaceId: input.workspaceId, sessionId: anchorSid, askReq })
+          options.onAskRequest?.(input.workspaceId, anchorSid,
+            { askId: askReq.askId, toolName: askReq.toolName, questions: askReq.questions, sessionId: askReq.sessionId })
           continue
         }
         // W4-S1：fork 首轮硬拒绝同源注册（auto-deny 语义不动的旁记面——
@@ -780,6 +846,7 @@ export function createSpawnCliSessionCreator(options: {
       child.on('error', () => resolve(-1))
     })
     rider.unregister(child.pid)
+    bridge.clearChild(child) // W-0140 修形：EOF/引擎亡 → 创建轮 pending ask 清（随回合亡）
     if (exitCode !== 0) issue ??= startupIssue(diagnostics)
     if (issue) {
       refreshOnRetry = true
@@ -852,8 +919,10 @@ export function createExecutionUpstream(options: ExecutionUpstreamOptions): Exec
     const cli = options.cliPath ?? 'atlas'
     return cwd && supportsPermissionRules((await checkCli(cli)).version) ? queryPermissionCapabilities(cli, cwd) : undefined
   }
-  // W-0140 卡 1：runner settle 函数落点（askAnswerer 注册桥——answerAsk 委派源）。
-  let askAnswerFn: ((askId: string, payload: { answers: Record<string, string>; annotations?: Record<string, Record<string, unknown>> }) => 'settled' | 'alreadyAnswered' | 'unknown') | undefined
+  // W-0140 卡 1 修形：ask 通道桥单例（runner/creator 双 spawn 面共享——
+  // 活体 argv 实锤首个 turn 走 creator 面，单 runner 表 = 创建轮 ask 结构性
+  // 死）。answerAsk 委派 bridge.settle 单点（域绑定三防/白名单/一次性）。
+  const askBridge = createAskChannelBridge()
   const makeRunner = (first: boolean) => createSpawnCliTurnRunner({
     takeNewSession: () => first,
     ...(!options.spawn ? { capabilities: permissionCapabilities } : {}),
@@ -861,7 +930,7 @@ export function createExecutionUpstream(options: ExecutionUpstreamOptions): Exec
     ...(!options.spawn ? { enableModelMetadata: true, saveModels, livePreviews, ruleSavers, savePermission } : {}),
     saveApprovalDenied: recordApprovalDenied,
     ...(options.onAskRequest !== undefined ? { onAskRequest: options.onAskRequest } : {}),
-    askAnswerer: settle => { askAnswerFn = settle },
+    askBridge,
     ...(first ? { modelForSession: id => firstTurnModels.get(id) } : {}),
     forkForSession: id => forkTurns.get(id),
     workspaceDir: options.workspaceDir,
@@ -887,6 +956,8 @@ export function createExecutionUpstream(options: ExecutionUpstreamOptions): Exec
   const sessionCreator = options.sessionCreator ?? createSpawnCliSessionCreator({
     ...(!options.spawn ? { saveModels, savePermission } : {}),
     saveApprovalDenied: recordApprovalDenied,
+    ...(options.onAskRequest !== undefined ? { onAskRequest: options.onAskRequest } : {}),
+    askBridge,
     workspaceDir: options.workspaceDir,
     ...(options.spawn !== undefined ? { spawn: options.spawn } : {}),
     ...(options.cliPath !== undefined ? { cliPath: options.cliPath } : {}),
@@ -1007,7 +1078,7 @@ export function createExecutionUpstream(options: ExecutionUpstreamOptions): Exec
         : (ws, sid, entry) => { prev(ws, sid, entry); cb(ws, sid, entry) }
       return () => { options.onAskRequest = prev }
     },
-    answerAsk: (workspaceId, sessionId, askId, payload) => askAnswerFn?.(workspaceId, sessionId, askId, payload) ?? 'unknown',
+    answerAsk: (workspaceId, sessionId, askId, payload) => askBridge.settle(workspaceId, sessionId, askId, payload),
     handleCommand: (command) => composition.kernel.handleCommand(command),
     onEvent: (cb) => composition.kernel.onEvent(cb),
     replaySince: (ws, sess, cursor) => composition.kernel.replaySince(ws, sess, cursor),
