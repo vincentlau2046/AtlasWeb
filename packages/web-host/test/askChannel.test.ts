@@ -122,7 +122,7 @@ describe('runner ask 通道接线（分派后置 + onAskRequest 转发 + 答案�
   test('onAskRequest 转发（载荷透传）+ 答案回写 allowedKeys 白名单构造 + 一次性（已答 = alreadyAnswered 零二次写）', async () => {
     const f = fakeSpawn()
     const seen: Array<Record<string, unknown>> = []
-    let answer: ((askId: string, payload: { answers: Record<string, string>; annotations?: Record<string, Record<string, unknown>> }) => 'settled' | 'alreadyAnswered' | 'unknown') | undefined
+    let answer: ((ws: string, sid: string, askId: string, payload: { answers: Record<string, string>; annotations?: Record<string, Record<string, unknown>> }) => 'settled' | 'alreadyAnswered' | 'unknown') | undefined
     const runner = createSpawnCliTurnRunner({
       workspaceDir: () => '/tmp/ws1',
       spawn: f.seam,
@@ -143,16 +143,46 @@ describe('runner ask 通道接线（分派后置 + onAskRequest 转发 + 答案�
     expect(seen).toHaveLength(1)
     expect(seen[0]).toMatchObject({ ws: 'ws1', sid: 'sess1', askId: 'ask-1', toolName: 'AskUserQuestion' })
     // 答案回写：allowedKeys 白名单构造（零审批语义字段/零多余键）。
-    expect(answer?.('ask-1', { answers: { '用哪个库?': 'A' } })).toBe('settled')
+    expect(answer?.('ws1', 'sess1', 'ask-1', { answers: { '用哪个库?': 'A' } })).toBe('settled')
     const written = JSON.parse(f.stdinWrites[f.stdinWrites.length - 1]!) as Record<string, unknown>
     expect(Object.keys(written).sort()).toEqual(['answers', 'ask_id', 'session_id', 'type'])
     expect(written).toMatchObject({ type: 'ask_user_response', ask_id: 'ask-1', answers: { '用哪个库?': 'A' }, session_id: 'sess1' })
     // 一次性：同 ask_id 二次 = alreadyAnswered（resolved 镜像，零二次 stdin 写）。
     const writesBefore = f.stdinWrites.length
-    expect(answer?.('ask-1', { answers: { '用哪个库?': 'B' } })).toBe('alreadyAnswered')
+    expect(answer?.('ws1', 'sess1', 'ask-1', { answers: { '用哪个库?': 'B' } })).toBe('alreadyAnswered')
     expect(f.stdinWrites.length).toBe(writesBefore)
     // 未知 ask_id = unknown（404 镜像）。
-    expect(answer?.('ask-nope', { answers: { q: 'a' } })).toBe('unknown')
+    expect(answer?.('ws1', 'sess1', 'ask-nope', { answers: { q: 'a' } })).toBe('unknown')
+    f.emit(line({ type: 'assistant', message: { content: [{ type: 'text', text: 'done' }] } }))
+    f.close(0)
+    await p
+  })
+
+  test('sink 域绑定复核（安全 HIGH 纵深第二层）：异 ws/异 sid 身份答活 ask → unknown 零 stdin 写', async () => {
+    const f = fakeSpawn()
+    let answer: ((ws: string, sid: string, askId: string, payload: { answers: Record<string, string> }) => 'settled' | 'alreadyAnswered' | 'unknown') | undefined
+    const runner = createSpawnCliTurnRunner({
+      workspaceDir: () => '/tmp/ws1',
+      spawn: f.seam,
+      enableModelMetadata: true,
+      checkCli: (async () => ({ state: 'ready', version: '0.1.162' })) as never,
+      askAnswerer: (fn) => { answer = fn },
+    })
+    const p = runner({ ...runArgs, requestApproval: async () => 'denied' })
+    await tick()
+    f.emit(line({
+      type: 'ask_user_request', v: 1, ask_id: 'ask-x', tool_name: 'AskUserQuestion',
+      questions: [{ question: 'q', header: 'h', options: [], multiSelect: false }],
+    }))
+    await tick()
+    const writesBefore = f.stdinWrites.length
+    // 跨工作区身份 + 跨会话身份 → sink 复核拒（'unknown'——域绑定 tuple 不配零写面）。
+    expect(answer?.('ws2', 'sess1', 'ask-x', { answers: { q: 'a' } })).toBe('unknown')
+    expect(answer?.('ws1', 'sess9', 'ask-x', { answers: { q: 'a' } })).toBe('unknown')
+    expect(f.stdinWrites.length).toBe(writesBefore)
+    // 正主身份放行（域绑定 tuple 配 = settled）。
+    expect(answer?.('ws1', 'sess1', 'ask-x', { answers: { q: 'a' } })).toBe('settled')
+    expect(f.stdinWrites.length).toBe(writesBefore + 1)
     f.emit(line({ type: 'assistant', message: { content: [{ type: 'text', text: 'done' }] } }))
     f.close(0)
     await p
@@ -183,7 +213,7 @@ describe('runner ask 通道接线（分派后置 + onAskRequest 转发 + 答案�
 
   test('EOF/child close：pending 清理 + 后续 answer = unknown（ask 失败随回合亡，无默认代选）', async () => {
     const f = fakeSpawn()
-    let answer: ((askId: string, payload: { answers: Record<string, string> }) => 'settled' | 'alreadyAnswered' | 'unknown') | undefined
+    let answer: ((ws: string, sid: string, askId: string, payload: { answers: Record<string, string> }) => 'settled' | 'alreadyAnswered' | 'unknown') | undefined
     const runner = createSpawnCliTurnRunner({
       workspaceDir: () => '/tmp/ws1',
       spawn: f.seam,
@@ -200,7 +230,7 @@ describe('runner ask 通道接线（分派后置 + onAskRequest 转发 + 答案�
     await tick()
     f.close(null) // 引擎亡（EOF 镜像）
     await p.catch(() => {})
-    expect(answer?.('ask-eof', { answers: { q: 'a' } })).toBe('unknown')
+    expect(answer?.('ws1', 'sess1', 'ask-eof', { answers: { q: 'a' } })).toBe('unknown')
   })
 })
 
@@ -217,19 +247,20 @@ describe('routes answer API + pending 投影（W-0140 卡 1）', () => {
     const { createWorkspaceAuthorizer } = require('../src/execution/workspaceAuth') as typeof import('../src/execution/workspaceAuth')
     const auth = createWorkspaceAuthorizer()
     auth.grantWorkspace('ws1', '/tmp/ws1')
-    const answerCalls: Array<{ askId: string; payload: { answers: Record<string, string>; annotations?: Record<string, Record<string, unknown>> } }> = []
+    auth.grantWorkspace('ws2', '/tmp/ws2')
+    const answerCalls: Array<{ ws: string; sid: string; askId: string; payload: { answers: Record<string, string>; annotations?: Record<string, Record<string, unknown>> } }> = []
     let cb: ((ws: string, sid: string, entry: typeof askEntry) => void) | undefined
     const upstream = {
       onEvent: () => () => {},
       handleCommand: async () => ({ type: 'turn.failed', v: 0, id: 'x', ts: 0, cursor: 'x', bind: {}, payload: {} }),
       onAskRequests: (fn: typeof cb) => { cb = fn!; return () => {} },
-      answerAsk: (askId: string, payload: { answers: Record<string, string> }) => {
-        answerCalls.push({ askId, payload })
+      answerAsk: (ws: string, sid: string, askId: string, payload: { answers: Record<string, string> }) => {
+        answerCalls.push({ ws, sid, askId, payload })
         return answerResults.shift() ?? 'unknown'
       },
     } as never
     const routes = createExecutionRoutes({ upstream, workspaceAuth: auth })
-    return { routes, fire: (entry: typeof askEntry = askEntry) => cb?.('ws1', 'sess1', entry), answerCalls, auth }
+    return { routes, fire: (ws = 'ws1', sid = 'sess1', entry: typeof askEntry = askEntry) => cb?.(ws, sid, entry), answerCalls, auth }
   }
 
   test('pending 投影：fire → pendingAsks 表（载荷透传）；未 fire = 空表', () => {
@@ -257,13 +288,38 @@ describe('routes answer API + pending 投影（W-0140 卡 1）', () => {
     expect(answerCalls).toHaveLength(0) // 禁写 wire（校验先行）
   })
 
-  test('fail-closed 分态：settled → ok；alreadyAnswered → 409 形；unknown → 404 形；payload 只在 settled 到 wire', async () => {
-    const { routes, fire, answerCalls } = askRoutes(['settled', 'alreadyAnswered', 'unknown'])
+  test('fail-closed 分态 + 域绑定一次性（安全修形）：settled → ok；同域二次 → 409 零委派；miss/跨域 → 404 零委派；payload 只在首次 settled 到 wire', async () => {
+    const { routes, fire, answerCalls } = askRoutes(['settled'])
     fire()
     expect(await routes.answerSessionAsk('ws1', 'sess1', 'ask-1', { answers: { '用哪个库?': 'A' } })).toEqual({ state: 'settled' })
+    expect(answerCalls).toEqual([{ ws: 'ws1', sid: 'sess1', askId: 'ask-1', payload: { answers: { '用哪个库?': 'A' } } }])
+    // 同域二次：tombstone 就地判 alreadyAnswered（upstream 零触达——payload 零二次上 wire）
     expect(await routes.answerSessionAsk('ws1', 'sess1', 'ask-1', { answers: { '用哪个库?': 'B' } })).toEqual({ state: 'alreadyAnswered' })
+    // miss（本域未见过）：零委派 unknown（settledAsks 全局面不再可达）
     expect(await routes.answerSessionAsk('ws1', 'sess1', 'ask-miss', { answers: { q: 'a' } })).toEqual({ state: 'unknown' })
-    expect(answerCalls).toHaveLength(3)
+    // 投影：tombstone 不出表（pending 视图零残留）
+    expect(routes.pendingAsks('ws1', 'sess1')).toEqual([])
+    expect(answerCalls).toHaveLength(1)
+  })
+
+  test('跨工作区 confused deputy 负腿（安全 HIGH）：ws2 活 ask 用 ws1/sess1 身份答 → unknown 零委派零 stdin 写，ws2 表仍 pending', async () => {
+    const { routes, fire, answerCalls } = askRoutes(['settled', 'settled'])
+    fire('ws2', 'sess2') // ws2/sess2 活 ask（askId 'ask-1'）
+    // 攻击形：ws1/sess1 身份 + ws2 的 askId → routes 层 [ws1,sess1] 表 miss → 零委派
+    expect(await routes.answerSessionAsk('ws1', 'sess1', 'ask-1', { answers: { '用哪个库?': 'A' } })).toEqual({ state: 'unknown' })
+    expect(answerCalls).toHaveLength(0) // upstream answerAsk 零触达（零 stdin 写面）
+    expect(routes.pendingAsks('ws2', 'sess2')).toHaveLength(1) // ws2 活 ask 未被消费
+    // 正主仍可答（域内链路无恙）
+    expect(await routes.answerSessionAsk('ws2', 'sess2', 'ask-1', { answers: { '用哪个库?': 'A' } })).toEqual({ state: 'settled' })
+    expect(answerCalls).toEqual([{ ws: 'ws2', sid: 'sess2', askId: 'ask-1', payload: { answers: { '用哪个库?': 'A' } } }])
+  })
+
+  test('同工作区跨会话负腿：ws1/sess1 活 ask 用 ws1/other 身份答 → unknown 零委派', async () => {
+    const { routes, fire, answerCalls } = askRoutes(['settled'])
+    fire('ws1', 'sess1')
+    expect(await routes.answerSessionAsk('ws1', 'other', 'ask-1', { answers: { '用哪个库?': 'A' } })).toEqual({ state: 'unknown' })
+    expect(answerCalls).toHaveLength(0)
+    expect(routes.pendingAsks('ws1', 'sess1')).toHaveLength(1)
   })
 })
 
@@ -282,7 +338,7 @@ describe('httpHost ask 路由 + 脱敏（W-0140 卡 1）', () => {
     const auth = createWorkspaceAuthorizer()
     auth.grantWorkspace('ws1', '/tmp/ws1')
     let cb: ((ws: string, sid: string, entry: { askId: string; toolName: string; questions: ReadonlyArray<Record<string, unknown>>; sessionId?: string }) => void) | undefined
-    const answerResults: Array<'settled' | 'alreadyAnswered' | 'unknown'> = ['settled', 'alreadyAnswered', 'unknown', 'unknown']
+    const answerResults: Array<'settled' | 'alreadyAnswered' | 'unknown'> = ['settled']
     const upstream = {
       onEvent: () => () => {},
       handleCommand: async () => ({ type: 'turn.failed', v: 0, id: 'x', ts: 0, cursor: 'x', bind: {}, payload: {} }),
@@ -324,19 +380,21 @@ describe('httpHost ask 路由 + 脱敏（W-0140 卡 1）', () => {
         body: JSON.stringify({ workspaceId: ws, sessionId: 'sess1', ...body as object }),
       })
 
-      expect((await get()).status).toBe(200)
+      const first = await get()
+      expect(first.status).toBe(200)
+      expect(first.headers.get('cache-control')).toBe('no-store') // 投影面禁缓存（安全 MEDIUM 修形）
       expect(((await (await get()).json()) as { asks?: unknown[] }).asks).toEqual([]) // 未 fire 空表
       h.fire()
       const listed = (await (await get()).json()) as { asks: Array<{ askId: string; questions: unknown }> }
       expect(listed.asks).toHaveLength(1)
       expect(listed.asks[0]!.askId).toBe(UUID_ASK)
 
+      expect((await post(UUID_ASK, { answers: { junk: 1 } })).status).toBe(400) // invalidRequest（pending 在场原子性校验先行）
       expect((await post(UUID_ASK, { answers: { '用哪个库?': 'A' } })).status).toBe(200) // settled
-      expect((await post(UUID_ASK, { answers: { '用哪个库?': 'B' } })).status).toBe(409) // alreadyAnswered
-      expect((await post(UUID_ASK, { answers: { q: 'x' } })).status).toBe(404) // unknown 同形
-      expect((await post(UUID_ASK, { answers: { junk: 1 } })).status).toBe(400) // invalidRequest
+      expect((await post(UUID_ASK, { answers: { '用哪个库?': 'B' } })).status).toBe(409) // alreadyAnswered（routes tombstone 零委派）
+      expect((await post('00000000-0000-4000-8000-000000000000', { answers: { q: 'x' } })).status).toBe(404) // 未见过 askId 零委派 unknown 同形
       expect((await post(UUID_ASK, { answers: { '用哪个库?': 'A' } }, 'ws-other')).status).toBe(404) // 域外同形
-      // 已答出表：pending 投影消失（一次性）。
+      // 已答 tombstone：pending 投影消失（一次性）。
       expect(((await (await get()).json()) as { asks: unknown[] }).asks).toEqual([])
 
       h.restore()

@@ -88,7 +88,7 @@ export interface ExecutionUpstream {
   /** W-0140 卡 1：AC-06 ask 事件订阅（onAskRequest 扇出；退订函数返回）。 */
   onAskRequests?: (cb: (workspace: string, session: string, entry: { askId: string; toolName: string; questions: ReadonlyArray<Record<string, unknown>>; sessionId?: string }) => void) => () => void
   /** W-0140 卡 1：答案回写委派（askId 全局唯一——ws/sid 域校验在 routes）。 */
-  answerAsk?: (askId: string, payload: { answers: Record<string, string>; annotations?: Record<string, Record<string, unknown>> }) => 'settled' | 'alreadyAnswered' | 'unknown'
+  answerAsk?: (workspaceId: string, sessionId: string, askId: string, payload: { answers: Record<string, string>; annotations?: Record<string, Record<string, unknown>> }) => 'settled' | 'alreadyAnswered' | 'unknown'
   permissionCapabilities?: (workspace: string) => Promise<PermissionCapabilities | undefined>
   bypassAvailable?: (workspace: string) => Promise<boolean>
   handleSubmit?: (command: WebExecutionCommand, mode: PermissionMode) => Promise<ExecutionResult>
@@ -164,8 +164,9 @@ export function createSpawnCliTurnRunner(options: {
   saveApprovalDenied?: (workspace: string, session: string, entry: { toolName: string; reason?: string; source?: string }) => void
   /** W-0140 卡 1：AC-06 ask 请求转发面（载荷透传零改写——routes pending 表投影）。 */
   onAskRequest?: (workspace: string, session: string, entry: { askId: string; toolName: string; questions: ReadonlyArray<Record<string, unknown>>; sessionId?: string }) => void
-  /** W-0140 卡 1：答案回写入口注册（组合根持 settle 函数——routes answer API 委派）。 */
-  askAnswerer?: (answer: (askId: string, payload: { answers: Record<string, string>; annotations?: Record<string, Record<string, unknown>> }) => 'settled' | 'alreadyAnswered' | 'unknown') => void
+  /** W-0140 卡 1：答案回写入口注册（组合根持 settle 函数——routes answer API 委派）。
+   *  settle 带 (workspaceId, sessionId) 域绑定 tuple——sink 复核（安全 HIGH 纵深第二层）。 */
+  askAnswerer?: (answer: (workspaceId: string, sessionId: string, askId: string, payload: { answers: Record<string, string>; annotations?: Record<string, Record<string, unknown>> }) => 'settled' | 'alreadyAnswered' | 'unknown') => void
   /** 单测 seam（组合根缺省真体——同 F2 形）。 */
   checkCli?: typeof checkCli
   livePreviews?: Map<string, ApprovalPreview>
@@ -193,16 +194,20 @@ export function createSpawnCliTurnRunner(options: {
   // W-MAINT-1 T5：单点解析（spawnTarget.ts——fail-open 判形，缺包/异平台直 spawn）。
   const spawnTarget = resolveSpawnTarget(cliPath, { mode: options.pdeathsig ?? 'auto' })
   // W-0140 卡 1：AC-06 答案通道 pending 表（工厂级——ask_id 全局 uuid 唯一）。
-  // pending = 未决窗；settled = resolved 集合一次性镜像（迟到答案 fail-closed
-  // alreadyAnswered）；close 清 pending（EOF/引擎亡 → ask 失败随回合亡，
-  // 无默认代选——表项删 = answer 落 unknown）。
-  const pendingAsks = new Map<string, { child: ReturnType<SpawnSeam>; sessionId?: string }>()
+  // pending = 未决窗（带域绑定 tuple：spawn 宿主权威 bind.ws/sid，非引擎行
+  // 回显——sink 复核源）；settled = resolved 集合一次性镜像（迟到答案
+  // fail-closed alreadyAnswered）；close 清 pending（EOF/引擎亡 → ask 失败
+  // 随回合亡，无默认代选——表项删 = answer 落 unknown）。
+  const pendingAsks = new Map<string, { child: ReturnType<SpawnSeam>; workspaceId: string; sessionId: string }>()
   const settledAsks = new Set<string>()
   if (options.askAnswerer) {
-    options.askAnswerer((askId, payload) => {
+    options.askAnswerer((workspaceId, sessionId, askId, payload) => {
       if (settledAsks.has(askId)) return 'alreadyAnswered'
       const pending = pendingAsks.get(askId)
       if (pending === undefined) return 'unknown'
+      // sink 域绑定复核（安全 HIGH 纵深第二层）：tuple 不配 = 零 stdin 写。
+      // routes 层 miss 零委派是主防；本复核挡绕过 routes 的直呼（未来消费面）。
+      if (pending.workspaceId !== workspaceId || pending.sessionId !== sessionId) return 'unknown'
       // allowedKeys 白名单构造（红线 1 反向分集宿主侧镜像——零审批语义字段/
       // 零多余键上 wire；原子性校验在 routes 层，本面只管白名单形）。
       const response: Record<string, unknown> = {
@@ -376,7 +381,8 @@ export function createSpawnCliTurnRunner(options: {
         // 答案回写 = askAnswerer 入口（allowedKeys 白名单构造）。
         const askReq = streamJsonAskRequest(line)
         if (askReq !== null) {
-          pendingAsks.set(askReq.askId, { child, sessionId: askReq.sessionId })
+          // 域绑定 tuple 存宿主权威 bind（非引擎行回显 session_id——伪造面归零）。
+          pendingAsks.set(askReq.askId, { child, workspaceId: deps.bind.workspaceId, sessionId: deps.bind.sessionId })
           options.onAskRequest?.(deps.bind.workspaceId, deps.bind.sessionId,
             { askId: askReq.askId, toolName: askReq.toolName, questions: askReq.questions, sessionId: askReq.sessionId })
           continue
@@ -1001,7 +1007,7 @@ export function createExecutionUpstream(options: ExecutionUpstreamOptions): Exec
         : (ws, sid, entry) => { prev(ws, sid, entry); cb(ws, sid, entry) }
       return () => { options.onAskRequest = prev }
     },
-    answerAsk: (askId, payload) => askAnswerFn?.(askId, payload) ?? 'unknown',
+    answerAsk: (workspaceId, sessionId, askId, payload) => askAnswerFn?.(workspaceId, sessionId, askId, payload) ?? 'unknown',
     handleCommand: (command) => composition.kernel.handleCommand(command),
     onEvent: (cb) => composition.kernel.onEvent(cb),
     replaySince: (ws, sess, cursor) => composition.kernel.replaySince(ws, sess, cursor),

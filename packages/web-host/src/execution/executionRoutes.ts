@@ -146,9 +146,11 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
   const terminals = new Map<string, WebExecutionEvent>()
   const pending = new Map<string, WebExecutionEvent>()
   // W-0140 卡 1：AC-06 pending ask 投影表（per [ws, session] → askId → entry；
-  // 刷新恢复 = 引擎重发同 ask_id → Map.set 覆盖更新（去重不重建）；已答出表
-  // （一次性）；宿主/引擎进程亡 = 表随 routes 生命周期亡 → 投影 miss 失效显文）。
-  const pendingAskView = new Map<string, Map<string, { askId: string; toolName: string; questions: ReadonlyArray<Record<string, unknown>>; sessionId?: string }>>()
+  // 刷新恢复 = 引擎重发同 ask_id → Map.set 覆盖更新（去重不重建）；已答不删表
+  // 改标 answered tombstone（域绑定一次性——同域二次 409 就地判，跨域/miss
+  // 零委派 unknown；投影面过滤 tombstone 零残留）；宿主/引擎进程亡 = 表随
+  // routes 生命周期亡 → 投影 miss 失效显文）。
+  const pendingAskView = new Map<string, Map<string, { askId: string; toolName: string; questions: ReadonlyArray<Record<string, unknown>>; sessionId?: string; answered?: boolean }>>()
   options.upstream.onAskRequests?.((ws, sid, entry) => {
     const key = `${ws}\u0000${sid}`
     let m = pendingAskView.get(key)
@@ -226,41 +228,43 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
   const rejectPermission = (message: string) => ({ status: 400,
     body: { code: 'permissionModeUnavailable', message, retryable: false } })
   return {
-    /** W-0140 卡 1：AC-06 pending ask 投影（per [ws, session]；载荷透传零改写）。 */
+    /** W-0140 卡 1：AC-06 pending ask 投影（per [ws, session]；载荷透传零改写；
+     *  answered tombstone 过滤——已答不出表）。 */
     pendingAsks(workspaceId: string, sessionId: string): Array<{ askId: string; toolName: string; questions: ReadonlyArray<Record<string, unknown>>; sessionId?: string }> {
-      return [...(pendingAskView.get(`${workspaceId}\u0000${sessionId}`)?.values() ?? [])]
+      return [...(pendingAskView.get(`${workspaceId}\u0000${sessionId}`)?.values() ?? [])].filter(e => e.answered !== true)
     },
-    /** W-0140 卡 1：答案提交（review 焦点④镜像链——域外/miss → unknown 404
-     *  同形禁存在性泄漏；已答 → alreadyAnswered 409；原子性违例 → invalidRequest
-     *  400 禁写 wire；allowedKeys 白名单构造在 upstream answer 面）。 */
+    /** W-0140 卡 1：答案提交（安全 HIGH 修形——域绑定三防：①本域表 miss =
+     *  零委派 unknown（settledAsks 全局面/异域 askId 不可达——confused deputy
+     *  收口）；②answered tombstone 就地 409（upstream 零触达，payload 零二次
+     *  上 wire）；③upstream answerAsk 带 (ws, sid) tuple——sink 复核纵深。
+     *  原子性违例 → invalidRequest 400 禁写 wire；allowedKeys 白名单构造在
+     *  upstream answer 面）。 */
     async answerSessionAsk(workspaceId: string, sessionId: string, askId: string, payload: unknown): Promise<{ state: 'settled' | 'alreadyAnswered' | 'unknown' }> {
       if (!options.workspaceAuth.isGranted(workspaceId)) return { state: 'unknown' }
       const view = pendingAskView.get(`${workspaceId}\u0000${sessionId}`)
       const entry = view?.get(askId)
+      if (entry?.answered === true) return { state: 'alreadyAnswered' } // tombstone 先判（一次性）
       const rec = (typeof payload === 'object' && payload !== null ? payload : {}) as Record<string, unknown>
       if (typeof rec.answers !== 'object' || rec.answers === null || Array.isArray(rec.answers)) throw askInvalid()
       const answers = rec.answers as Record<string, unknown>
       if (Object.values(answers).some(v => typeof v !== 'string')) throw askInvalid() // 非串值（最低 wire 卫生）
-      if (entry !== undefined) {
-        // 原子性全验（P40 §8.2 镜像——pending 在场有 questions 参照）：
-        // 全覆盖 + 零未知键；miss 形（已答出表/跨进程亡）无参照 → 分态由
-        // upstream settledAsks 权威落（alreadyAnswered 409 / unknown 404）。
-        const texts = entry.questions.map(q => (typeof (q as { question?: unknown }).question === 'string' ? (q as { question: string }).question : null))
-        if (texts.some(t => t === null)) throw askInvalid()
-        const keys = Object.keys(answers)
-        if (!texts.every(t => keys.includes(t!))) throw askInvalid() // 缺题（全覆盖）
-        if (keys.some(k => !texts.includes(k))) throw askInvalid() // 未知键
-      }
+      if (entry === undefined) return { state: 'unknown' } // 本域未见过 = 零委派（存在性同形 404）
+      // 原子性全验（P40 §8.2 镜像——pending 在场有 questions 参照）：全覆盖 + 零未知键。
+      const texts = entry.questions.map(q => (typeof (q as { question?: unknown }).question === 'string' ? (q as { question: string }).question : null))
+      if (texts.some(t => t === null)) throw askInvalid()
+      const keys = Object.keys(answers)
+      if (!texts.every(t => keys.includes(t!))) throw askInvalid() // 缺题（全覆盖）
+      if (keys.some(k => !texts.includes(k))) throw askInvalid() // 未知键
       if (rec.annotations !== undefined) {
         if (typeof rec.annotations !== 'object' || rec.annotations === null || Array.isArray(rec.annotations)) throw askInvalid()
         if (Object.values(rec.annotations).some(v => typeof v !== 'object' || v === null || Array.isArray(v))) throw askInvalid()
       }
-      const result = options.upstream.answerAsk?.(askId, {
+      const result = options.upstream.answerAsk?.(workspaceId, sessionId, askId, {
         answers: answers as Record<string, string>,
         ...(rec.annotations !== undefined ? { annotations: rec.annotations as Record<string, Record<string, unknown>> } : {}),
       }) ?? 'unknown'
       if (result === 'settled') {
-        view?.delete(askId) // 已答出表（一次性——pending 投影消失）
+        view!.set(askId, { ...entry, answered: true }) // tombstone 不删表（域绑定一次性镜像）
         return { state: 'settled' }
       }
       return { state: result }

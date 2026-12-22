@@ -721,6 +721,7 @@ export function createHttpHost(options: HttpHostOptions): Server {
           // W-0140 卡 1：AC-06 pending ask 投影（轮询面——F4 裁①；载荷透传
           // 零改写；刷新恢复 = 引擎重发同 ask_id → 表覆盖去重）。
           if (sub === 'asks') {
+            res.setHeader('Cache-Control', 'no-store') // 投影面禁缓存（pending ask 载荷即时性——安全 MEDIUM 修形）
             const sessionId = url.searchParams.get('sessionId') ?? ''
             if (!isLoopbackRequest({ host: req.headers.host, origin })) {
               sendJson(res, 403, { error: 'localConfirmationRequired' })

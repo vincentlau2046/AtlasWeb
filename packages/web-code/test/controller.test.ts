@@ -846,4 +846,41 @@ describe('WebCodeController — pending asks (W-0140 卡 1)', () => {
     await controller.pollPendingAsks('ws1')
     expect(controller.asks.getSnapshot()).toEqual([]) // 已答出表（一次性）
   })
+
+  test('startNewSession 清位（安全 MEDIUM 修形）：新会话入口旧域卡面零残留', async () => {
+    const { controller, setAsks } = await askHarness()
+    await controller.openSession('s1')
+    controller.setAskPollWorkspace('ws1')
+    setAsks([askEntry])
+    await controller.pollPendingAsks('ws1')
+    expect(controller.asks.getSnapshot()).toHaveLength(1)
+    controller.startNewSession()
+    expect(controller.asks.getSnapshot()).toEqual([]) // 清位（openPending 链同享）
+  })
+
+  test('setAskPollWorkspace 域变更清位 + poll 代际（安全 MEDIUM 修形）：陈旧域响应落地零写', async () => {
+    const { controller, setAsks } = await askHarness()
+    await controller.openSession('s1')
+    controller.setAskPollWorkspace('ws1')
+    setAsks([askEntry])
+    const stale = controller.pollPendingAsks('ws1') // 在途（未 await——模拟慢响应）
+    controller.setAskPollWorkspace('ws2') // 域切：清位 + 代际推进
+    expect(controller.asks.getSnapshot()).toEqual([]) // 旧域卡面零残留
+    await stale
+    expect(controller.asks.getSnapshot()).toEqual([]) // 陈旧 ws1 响应落地零写（代际弃置）
+    // 同值重挂幂等（零副作用）。
+    controller.setAskPollWorkspace('ws2')
+    expect(controller.asks.getSnapshot()).toEqual([])
+  })
+
+  test('answerAsk 快照 scope 收敛（安全 MEDIUM 修形）：中途域切 → 收敛 poll 用提交时域', async () => {
+    const { controller, pollCalls, setAsks } = await askHarness()
+    await controller.openSession('s1')
+    controller.setAskPollWorkspace('ws1')
+    setAsks([askEntry])
+    await controller.pollPendingAsks('ws1')
+    setAsks([])
+    await controller.answerAsk('ask-1', { '用哪个库?': 'A' })
+    expect(pollCalls.at(-1)).toBe('ws1/s1') // 收敛 poll = 提交时域（非中途切换域）
+  })
 })

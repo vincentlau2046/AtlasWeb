@@ -169,6 +169,7 @@ export class WebCodeController {
   private readonly sessionModelSource = new Source<SessionModelRef | null>(null)
   private readonly asksSource = new Source<PendingAskEntry[]>([])
   private askPollWorkspace: string | null = null
+  private askPollGeneration = 0 // W-0140 安全 MEDIUM 修形：ask 域代际（域变更推进——陈旧响应弃置）
   private targetGeneration = 0
   private rows: SessionRowVM[] = []
   private currentSessionId: string | null = null
@@ -364,6 +365,7 @@ export class WebCodeController {
     this.targetMessageSource.set(null)
     this.sessionIdSource.set(null)
     this.sessionModelSource.set(null) // W-0139 卡 2：换会话即清（不跨会话泄露）
+    this.asksSource.set([]) // W-0140 安全 MEDIUM 修形：新会话入口旧域卡面零残留（openPending 链同享）
     this.republishTitles()
     this.model.set(emptyConversation())
   }
@@ -403,14 +405,17 @@ export class WebCodeController {
   /**
    * W-0140 卡 1：AC-06 pending ask 轮询拉取（单次——定时器壳由装配面驱动；
    * 去重不重建 = 表同 ask_id 覆盖（快照长度恒 + 载荷更新，review 注记②）。
+   * 代际双守卫（安全 MEDIUM 修形）：会话 id + ask 域代际——响应落地时会话已
+   * 切或域已换 = 陈旧应答弃置（防跨会话/跨域串写）。
    * 脱敏：载荷零入日志（本面零 console）。
    */
   async pollPendingAsks(workspaceId: string): Promise<void> {
     const sessionId = this.currentSessionId
+    const generation = this.askPollGeneration
     if (sessionId === null || this.askPollWorkspace === null) return
     try {
       const asks = await this.connection.listPendingAsks(workspaceId, sessionId)
-      if (this.currentSessionId !== sessionId) return // 陈旧应答弃置（代际同形）
+      if (this.currentSessionId !== sessionId || this.askPollGeneration !== generation) return // 陈旧应答弃置（代际同形）
       // 服务器表即权威（直映）：同 ask_id 重发 = 载荷覆盖（刷新恢复幂等），
       // 消失项（已答/进程亡）= 自然移除——去重不重建由 view 层 key=askId 调和。
       this.asksSource.set(asks)
@@ -419,16 +424,24 @@ export class WebCodeController {
     }
   }
 
-  /** W-0140 卡 1：轮询工作区绑定（执行面挂载域调；null = 停）。 */
+  /** W-0140 卡 1：轮询工作区绑定（执行面挂载域调；null = 停）。
+   *  域变更 = 清位 + 代际推进（安全 MEDIUM 修形：旧域卡面零残留 + 在途陈旧
+   *  响应落地零写）；同值重挂幂等零副作用。 */
   setAskPollWorkspace(workspaceId: string | null): void {
+    if (this.askPollWorkspace === workspaceId) return
     this.askPollWorkspace = workspaceId
+    this.asksSource.set([])
+    ++this.askPollGeneration
   }
 
-  /** W-0140 卡 1：答案提交（成功即收敛拉取——表清投影即时消失）。 */
+  /** W-0140 卡 1：答案提交（成功即收敛拉取——表清投影即时消失；scope 快照
+   *  常量——收敛 poll 用提交时域，防中途域切错配）。 */
   async answerAsk(askId: string, answers: Record<string, string>, annotations?: Record<string, Record<string, unknown>>): Promise<void> {
-    if (this.askPollWorkspace === null || this.currentSessionId === null) throw new Error('ask polling not attached')
-    await this.connection.answerAsk(this.askPollWorkspace, this.currentSessionId, askId, { answers, annotations })
-    await this.pollPendingAsks(this.askPollWorkspace)
+    const ws = this.askPollWorkspace
+    const sid = this.currentSessionId
+    if (ws === null || sid === null) throw new Error('ask polling not attached')
+    await this.connection.answerAsk(ws, sid, askId, { answers, annotations })
+    await this.pollPendingAsks(ws)
   }
 
   async openSession(sessionId: string): Promise<void> {
