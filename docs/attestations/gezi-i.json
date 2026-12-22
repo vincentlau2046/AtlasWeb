@@ -3,16 +3,16 @@
   "kind": "pairing-rollback-attestation",
   "verdict": "closed",
   "date": "2026-12-22",
-  "reportCommit": "b7aad2dcba3395d8c7912506055242c715153efd",
+  "reportCommit": "da85ed0dacb16e8f7b3170991985db513308ac1b",
   "carrier": {
     "packageName": "@atlaswork/atlascode",
-    "upgradeVersion": "0.1.158",
-    "upgradeSha256Prefix": "d3ebc1efa3fed561",
-    "downgradeVersion": "0.1.157",
-    "downgradeSha256Prefix": "5da40007a46bc68b"
+    "upgradeVersion": "0.1.161",
+    "upgradeSha256Prefix": "50238bc075ad1062",
+    "downgradeVersion": "0.1.158",
+    "downgradeSha256Prefix": "d3ebc1efa3fed561"
   },
   "suites": {
-    "hostPass": 454,
+    "hostPass": 456,
     "hostFail": 0,
     "e2ePass": 128,
     "e2eFail": 0
