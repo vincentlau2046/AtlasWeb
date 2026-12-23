@@ -40,7 +40,15 @@
 - 格I：docs/2026-12-23-gezi-i-0168-pairing.md **CLOSED**（三腿全绿）
 - 格J：真值表 5/5 GREEN @7b8c902（attestation 重签 + EXPECTED 四锚同步 + clean-candidate 自闭）
 
-## 5. 随行账
+## 6. 发布后链（直验三层 + live 升级——F4 publish @atlaswork latest 0.1.41 后实测）
+
+- **层1 registry tgz 逐字节 cmp**：atlaswork（npmmirror）≡ 候选件 7df2db66… **BYTE-IDENTICAL**；atlasharness（registry.npmjs.org——npmmirror 元数据滞后 ETARGET 同 0.1.38 CDN 窗形）≡ 候选件 61642c4c… **BYTE-IDENTICAL**。
+- **层2 packument integrity 双 org**：`sha512-KENXsz1N…mpLlRQ==` / `sha512-B5VXWGBx…umpLlRQ==` = 构建面 sha512Base64 恰合（F4 publish 回执逐位对）。
+- **层3 隔离安装实跑**：`npm install @atlaswork/atlasweb@0.1.41 @atlaswork/atlascode@0.1.168`（真 registry）→ `atlasweb --version` = **0.1.41** ∧ `atlas --version` = **0.1.168 (AtlasCode)** + carrier `{0.1.168, 31cfde30…a49b}` + 装后 cli.js 锚 `4aebde3e2253b336…` = 格I 腿① 恒等。
+- **live :8940 升级**：settings 备份 `settings.json.bak-w0141-20261223` → stop → web pkg `@atlasharness/atlasweb@0.1.41`（carrier {0.1.168, 31cfde30…a49b} 随装核）+ 引擎全局 `@atlaswork/atlascode@0.1.167→0.1.168`（锚恒等）→ start（pid 55626，secret-file 持久 cookie 用户无感——cookie 200 复核）。
+- **live 活体探针全绿**：① 真回合（session msgs=2 终局）② session.model 回显 `{"state":"ready","model":{"status":"resolved","ref":"iff/glm-5.3-flash","source":"user"}}`（W-0139 G2 面沿袭）③ **TaskListPanel 项目节抽验**：`atlas permissions trust grant`（live ws w-dbaa58e7…，revision 0→1——live cfg 原无 .atlas.json，tasks CLI 门首授）→ `atlas tasks create`（live 引擎 0.1.168 写 face）→ **`GET /execution/tasks-list` = `{"state":"ready","revision":1,"tasks":[…live 抽验-项目列可见…]}`**（CLI 写项目列 → 宿主项目节可见——live 实态直证；面板渲染面由 pw canon 腿承载）。
+
+## 6. 随行账
 
 - 安全沿袭：路由层 isGranted 域检（w0140 R1-HIGH 同门——未授权 403 零外呼）+ no-store + 探针 spawnSync 参数数组零 shell + cwd 作用域安全（W0139 卡 2——--cwd 必本属工作区防跨库探）+ realpath 传 cwd（CT0 symlink 别名分歧标准规避）+ 载荷零入日志（w0140 脱敏族）。
 - review 预审六焦点随行注记：--cwd 来源显文（面板当前工作区 canonical git-root 归一与写面同源）折入 af1a48c。
