@@ -139,6 +139,115 @@ export function launchFailureText(reason: LaunchReason | 'trust_required'): stri
   }
 }
 
+// ---------------------------------------------------------------------------
+// 卡 2：事件族消费（schema §3——解析形 fail-closed + 三元组投影校验）
+// ---------------------------------------------------------------------------
+
+/** §3.1 task_execution 回合事件投影（五字段钉形；drain 附字段不投影）。 */
+export interface TaskExecutionEventView {
+  executionId: string
+  turnId: string
+  sequence: number
+  status: 'running' | 'completed' | 'failed'
+}
+
+/** §3.2 task_execution_result 终态回执投影（四字段——AC-7；final_status =
+ *  执行终态非任务状态、revision_after = 观测值非联动值）。 */
+export interface TaskExecutionResultView {
+  executionId: string
+  taskId: string
+  finalStatus: 'completed' | 'failed'
+  revisionAfter: number
+}
+
+const TE_STATUSES: ReadonlySet<string> = new Set(['running', 'completed', 'failed'])
+const TER_STATUSES: ReadonlySet<string> = new Set(['completed', 'failed'])
+
+function tryParse(line: string): Record<string, unknown> | null {
+  try {
+    const parsed = JSON.parse(line) as unknown
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return null
+    return parsed as Record<string, unknown>
+  } catch {
+    return null
+  }
+}
+
+function str(v: unknown): v is string {
+  return typeof v === 'string'
+}
+
+/** §3.1 解析形（fail-closed 全形校验——缺字段/status 越界/v≠1/subtype 错/
+ *  非 JSON = null 零采信）。 */
+export function streamJsonTaskExecution(line: string): TaskExecutionEventView | null {
+  const j = tryParse(line)
+  if (j === null) return null
+  if (j.type !== 'system' || j.subtype !== 'task_execution' || j.v !== 1) return null
+  if (!str(j.execution_id) || !uuidOk(j.execution_id)) return null
+  if (!str(j.turn_id) || !uuidOk(j.turn_id)) return null
+  if (!Number.isSafeInteger(j.sequence) || (j.sequence as number) < 1) return null
+  if (!str(j.status) || !TE_STATUSES.has(j.status)) return null
+  return {
+    executionId: j.execution_id,
+    turnId: j.turn_id,
+    sequence: j.sequence as number,
+    status: j.status as TaskExecutionEventView['status'],
+  }
+}
+
+/** §3.2 解析形（四字段 fail-closed——final_status 二值闭集 + revision_after
+ *  非负安全整数）。 */
+export function streamJsonTaskExecutionResult(line: string): TaskExecutionResultView | null {
+  const j = tryParse(line)
+  if (j === null) return null
+  if (j.type !== 'system' || j.subtype !== 'task_execution_result' || j.v !== 1) return null
+  if (!str(j.execution_id) || !uuidOk(j.execution_id)) return null
+  if (!str(j.task_id) || j.task_id.length === 0 || j.task_id.length > 64) return null
+  if (!str(j.final_status) || !TER_STATUSES.has(j.final_status)) return null
+  if (!Number.isSafeInteger(j.revision_after) || (j.revision_after as number) < 0) return null
+  return {
+    executionId: j.execution_id,
+    taskId: j.task_id,
+    finalStatus: j.final_status as TaskExecutionResultView['finalStatus'],
+    revisionAfter: j.revision_after as number,
+  }
+}
+
+/** AC-4 三元比对（零部分采信——事件在场字段逐一比对预派值；在场集空 =
+ *  不可核 → false）。task_execution 事件形 = {executionId, turnId} 双比对；
+ *  result 事件形 = {executionId, taskId}（+可选 turnId）。 */
+export function triadMatches(
+  record: Pick<TaskExecutionLaunchRecord, 'executionId' | 'turnId' | 'taskId'>,
+  observed: { executionId?: string; turnId?: string; taskId?: string },
+): boolean {
+  let seen = 0
+  if (observed.executionId !== undefined) {
+    seen += 1
+    if (observed.executionId !== record.executionId) return false
+  }
+  if (observed.turnId !== undefined) {
+    seen += 1
+    if (observed.turnId !== record.turnId) return false
+  }
+  if (observed.taskId !== undefined) {
+    seen += 1
+    if (observed.taskId !== record.taskId) return false
+  }
+  return seen > 0
+}
+
+/** AC-4 mismatch 审计显文（事件丢弃 + 显文——投影侧零部分采信）。 */
+export function triadMismatchText(): string {
+  return '任务执行事件三元组校验失败（execution/turn/task 与宿主预派值不一致），事件已丢弃'
+}
+
+/** 事件投影面（runner pump 分派 → 组合根/UI 消费——卡 3 执行面关联基座）。
+ *  rejected 形 = fail-closed 审计投影（零部分采信面零进正常投影）。 */
+export type TaskExecutionEventProjection =
+  | ({ kind: 'task_execution' } & TaskExecutionEventView)
+  | ({ kind: 'task_execution_result' } & TaskExecutionResultView)
+  | { kind: 'rejected'; reason: 'mismatch' | 'duplicate' | 'unbound' }
+
 /** trust status CLI 代调真体解析形（spawn 注入测——禁依赖 ambient CLI）。
  *  argv 形：`permissions trust status --json --version-contract 1 --cwd <dir>`
  *  （实勘 §3.4：workspace_id 按 cwd 派生自 status 面；宿主只读 effective 判定，

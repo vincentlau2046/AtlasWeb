@@ -26,6 +26,9 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 /** stderr 单行形（schema §2 钉 b：`task execution launch failed: <reason>` + exit 1）。 */
 const launchFailLine = (reason: string): string => `task execution launch failed: ${reason}\n`
 
+/** JSON 单行（stream-json 事件行形）。 */
+const line = (obj: unknown): string => `${JSON.stringify(obj)}\n`
+
 // ---------------------------------------------------------------------------
 // 纯函数域：taskExecutionLaunchArgs / parseLaunchFailure / launchFailureText
 // ---------------------------------------------------------------------------
@@ -116,8 +119,6 @@ describe('launchFailureText · reason→显文映射（F4 封闭枚举正典）'
 // runner 注入臂：options.taskExecutionFor + trust 前置 + launch 失败分立
 // ---------------------------------------------------------------------------
 describe('createSpawnCliTurnRunner · CE2 launch 臂（options 注入先例形）', () => {
-  const line = (obj: unknown): string => `${JSON.stringify(obj)}\n`
-
   function fakeSpawn(lines: string[], exitCode: number, stderrText = ''): {
     seam: SpawnSeam
     calls: Array<{ command: string; args: string[]; cwd: string }>
@@ -313,6 +314,239 @@ describe('createSpawnCliTurnRunner · CE2 launch 臂（options 注入先例形�
     })
     await runner(baseDeps() as never)
     expect(f.stdinEnds()).toBe(1)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// 卡 2：事件消费 + 三元组校验（AC-3/AC-4/AC-7——schema §3 事件族）
+// ---------------------------------------------------------------------------
+describe('streamJsonTaskExecution · §3.1 回合事件解析形（fail-closed 全形校验）', () => {
+  test('全形命中（五字段投影 + status 闭集三值）', async () => {
+    const { streamJsonTaskExecution } = await import('../src/execution/taskExecution')
+    const ev = streamJsonTaskExecution(line({
+      type: 'system', subtype: 'task_execution', v: 1,
+      execution_id: FX.executionId, turn_id: FX.turnId,
+      sequence: 1, status: 'running', ts: '2026-12-23T11:42:34.623Z',
+      uuid: '9ae5aa1a-39e4-4316-8e08-e30697023860', session_id: '9fd0f143-f40b-4020-b96a-c561a3ca1c1a',
+    }))
+    expect(ev).not.toBeNull()
+    expect(ev!.executionId).toBe(FX.executionId)
+    expect(ev!.turnId).toBe(FX.turnId)
+    expect(ev!.sequence).toBe(1)
+    expect(ev!.status).toBe('running')
+    // drain 附字段透传形（schema 钉面五字段——ts/uuid/session_id 不校验不投影）。
+    expect(Object.keys(ev!).sort()).toEqual(['executionId', 'sequence', 'status', 'turnId'])
+    for (const status of ['running', 'completed', 'failed']) {
+      expect(streamJsonTaskExecution(line({ type: 'system', subtype: 'task_execution', v: 1, execution_id: FX.executionId, turn_id: FX.turnId, sequence: 2, status }))?.status).toBe(status)
+    }
+  })
+
+  test('fail-closed：缺字段 / status 越界 / v≠1 / subtype 错 / 非 JSON → null', async () => {
+    const { streamJsonTaskExecution } = await import('../src/execution/taskExecution')
+    const good = { type: 'system', subtype: 'task_execution', v: 1, execution_id: FX.executionId, turn_id: FX.turnId, sequence: 1, status: 'running' }
+    expect(streamJsonTaskExecution(line({ ...good, execution_id: undefined }))).toBeNull()
+    expect(streamJsonTaskExecution(line({ ...good, turn_id: undefined }))).toBeNull()
+    expect(streamJsonTaskExecution(line({ ...good, sequence: 0 }))).toBeNull()
+    expect(streamJsonTaskExecution(line({ ...good, sequence: 1.5 }))).toBeNull()
+    expect(streamJsonTaskExecution(line({ ...good, status: 'paused' }))).toBeNull()
+    expect(streamJsonTaskExecution(line({ ...good, v: 2 }))).toBeNull()
+    expect(streamJsonTaskExecution(line({ ...good, subtype: 'task_snapshot' }))).toBeNull()
+    expect(streamJsonTaskExecution('not json')).toBeNull()
+  })
+})
+
+describe('streamJsonTaskExecutionResult · §3.2 终态回执四字段（AC-7）', () => {
+  test('四字段命中（final_status 二值 + revision_after 观测值）', async () => {
+    const { streamJsonTaskExecutionResult } = await import('../src/execution/taskExecution')
+    const ev = streamJsonTaskExecutionResult(line({
+      type: 'system', subtype: 'task_execution_result', v: 1,
+      execution_id: FX.executionId, task_id: FX.taskId,
+      final_status: 'completed', revision_after: 2, uuid: 'e8335a6b-8679-4b1f-b5da-408e471550f5',
+    }))
+    expect(ev).toEqual({ executionId: FX.executionId, taskId: FX.taskId, finalStatus: 'completed', revisionAfter: 2 })
+    expect(streamJsonTaskExecutionResult(line({ type: 'system', subtype: 'task_execution_result', v: 1, execution_id: FX.executionId, task_id: FX.taskId, final_status: 'failed', revision_after: 0 }))?.finalStatus).toBe('failed')
+  })
+
+  test('fail-closed：final_status 越界 / revision_after 负非整 / 缺字段 → null', async () => {
+    const { streamJsonTaskExecutionResult } = await import('../src/execution/taskExecution')
+    const good = { type: 'system', subtype: 'task_execution_result', v: 1, execution_id: FX.executionId, task_id: FX.taskId, final_status: 'completed', revision_after: 2 }
+    expect(streamJsonTaskExecutionResult(line({ ...good, final_status: 'running' }))).toBeNull()
+    expect(streamJsonTaskExecutionResult(line({ ...good, revision_after: -1 }))).toBeNull()
+    expect(streamJsonTaskExecutionResult(line({ ...good, revision_after: 2.5 }))).toBeNull()
+    expect(streamJsonTaskExecutionResult(line({ ...good, task_id: undefined }))).toBeNull()
+    expect(streamJsonTaskExecutionResult(line({ ...good, execution_id: undefined }))).toBeNull()
+  })
+})
+
+describe('三元组投影校验（AC-4 判据：任一 mismatch = fail-closed 事件级丢弃 + 显文；零部分采信）', () => {
+  test('triadMatches：在场字段全比对（task_execution = 双 id；result = execution_id+task_id）', async () => {
+    const { triadMatches } = await import('../src/execution/taskExecution')
+    const rec = { workspaceId: 'ws1', sessionId: 's1', kernelTurnId: 'turn-1', executionId: FX.executionId, turnId: FX.turnId, taskId: FX.taskId, expectedRevision: 1 }
+    // task_execution 事件形（execution_id+turn_id 在场）。
+    expect(triadMatches(rec, { executionId: FX.executionId, turnId: FX.turnId })).toBe(true)
+    expect(triadMatches(rec, { executionId: 'other-exec', turnId: FX.turnId })).toBe(false)
+    expect(triadMatches(rec, { executionId: FX.executionId, turnId: 'other-turn' })).toBe(false)
+    // result 事件形（execution_id+task_id）。
+    expect(triadMatches(rec, { executionId: FX.executionId, taskId: FX.taskId })).toBe(true)
+    expect(triadMatches(rec, { executionId: FX.executionId, taskId: '999' })).toBe(false)
+    // 零部分采信：一字段 mismatch 全拒。
+    expect(triadMatches(rec, { executionId: 'other', turnId: 'other', taskId: FX.taskId })).toBe(false)
+    // 空在场集 = 不可核 → 拒（零部分采信边界）。
+    expect(triadMatches(rec, {})).toBe(false)
+  })
+
+  test('mismatch 显文分立（审计投影文本）', async () => {
+    const { triadMismatchText } = await import('../src/execution/taskExecution')
+    expect(triadMismatchText()).toContain('三元组')
+  })
+})
+
+describe('runner 事件消费臂 · pump 分派（approval_denied 同族形）', () => {
+  function fakeSpawn(lines: string[] | ((rec: Record<string, unknown>) => string[]), exitCode: number, holder: { rec?: Record<string, unknown> }): { seam: SpawnSeam; stdinEnds: () => number } {
+    type Listener = (chunk: Buffer) => void
+    const stdoutListeners: Listener[] = []
+    const closeListeners: Array<(code: number | null) => void> = []
+    let stdinEnds = 0
+    const child = {
+      stdout: { on: (_: string, l: Listener) => { stdoutListeners.push(l) } },
+      stderr: { on: () => {} },
+      stdin: { write: () => true, end: () => { stdinEnds += 1 }, on: () => {} },
+      on: (ev: string, l: (code: number | null) => void) => { if (ev === 'close') closeListeners.push(l) },
+      kill: () => { closeListeners.forEach((l) => l(null)) },
+    }
+    const seam: SpawnSeam = (_command, _args, _options) => {
+      queueMicrotask(() => {
+        // lines 工厂在 seam 调用时求值（收 launchRecord 真值）——onTaskExecutionLaunch
+        // 先于 doSpawn，holder.rec 已填，事件行可按真实预派 id 构造。
+        const resolved = typeof lines === 'function' ? lines(holder.rec ?? {}) : lines
+        stdoutListeners.forEach((l) => l(Buffer.from(resolved.join(''))))
+        closeListeners.forEach((l) => l(exitCode))
+      })
+      return child as never
+    }
+    return { seam, stdinEnds: () => stdinEnds }
+  }
+
+  const baseDeps = () => ({
+    bind: { workspaceId: 'ws1', sessionId: 'sess1', turnId: 'turn-1' },
+    text: '执行任务',
+    signal: new AbortController().signal,
+    requestApproval: async () => 'approved' as const,
+    emitDelta: () => {},
+  })
+  const teBinding = { taskId: '7', expectedRevision: 2 }
+
+  function teEvent(seq: number, over: Record<string, unknown> = {}): string {
+    return line({ type: 'system', subtype: 'task_execution', v: 1, execution_id: FX.executionId, turn_id: FX.turnId, sequence: seq, status: 'running', ...over })
+  }
+  function terEvent(over: Record<string, unknown> = {}): string {
+    return line({ type: 'system', subtype: 'task_execution_result', v: 1, execution_id: FX.executionId, task_id: '7', final_status: 'completed', revision_after: 3, ...over })
+  }
+  // launch 预派值 = runner randomUUID（onTaskExecutionLaunch 先于 doSpawn——
+  // 事件行工厂在 seam 调用时按 rec 真值构造匹配流）。
+  async function capturedRunner(lines: string[] | ((rec: Record<string, unknown>) => string[]), exitCode = 0): Promise<{ rec: Record<string, unknown>; projections: Array<Record<string, unknown>>; stdinEnds: () => number }> {
+    const { createSpawnCliTurnRunner } = await import('../src/execution/upstream')
+    const holder: { rec?: Record<string, unknown> } = {}
+    const f = fakeSpawn(lines, exitCode, holder)
+    let rec: Record<string, unknown> | undefined
+    const projections: Array<Record<string, unknown>> = []
+    const runner = createSpawnCliTurnRunner({
+      workspaceDir: () => '/tmp/ws1',
+      spawn: f.seam,
+      pdeathsig: 'off',
+      taskExecutionFor: () => teBinding,
+      trustProbe: async () => 'trusted',
+      onTaskExecutionLaunch: (r) => { rec = r as Record<string, unknown>; holder.rec = rec },
+      onTaskExecutionEvent: (r, p) => { projections.push({ rec: r as Record<string, unknown>, ...p as Record<string, unknown> }) },
+    })
+    await runner(baseDeps() as never)
+    if (rec === undefined) throw new Error('launch record missing')
+    return { rec, projections, stdinEnds: f.stdinEnds }
+  }
+
+  test('匹配流全投影：task_execution（sequence 游标推进）→ task_execution_result（四字段逐字 AC-7）', async () => {
+    const { rec, projections } = await capturedRunner(r => [
+      teEvent(1, { execution_id: r.executionId, turn_id: r.turnId }),
+      terEvent({ execution_id: r.executionId }),
+      line({ type: 'result', subtype: 'success' }),
+    ])
+    expect(projections.length).toBe(2)
+    expect(projections[0]).toMatchObject({ kind: 'task_execution', sequence: 1, status: 'running' })
+    expect(projections[0]!.turnId).toBe(rec!.turnId)
+    expect(projections[0]!.executionId).toBe(rec!.executionId)
+    expect(projections[1]).toMatchObject({ kind: 'task_execution_result', executionId: rec!.executionId, taskId: '7', finalStatus: 'completed', revisionAfter: 3 })
+  })
+
+  test('AC-3 逐字回带钉：匹配事件 turn_id ≡ argv 预派（投影携带核对值）', async () => {
+    const { rec, projections } = await capturedRunner(r => [teEvent(1, { execution_id: r.executionId, turn_id: r.turnId }), line({ type: 'result', subtype: 'success' })])
+    // 回带核对 = 投影事件 turn_id ≡ launch 登记面 turn_id（宿主预派锚）。
+    expect(projections[0]!.turnId).toBe(rec!.turnId)
+  })
+
+  test('mismatch fail-closed：execution_id 串线 / turn_id 伪带 / result task_id 异源 → rejected:mismatch 零采信', async () => {
+    const { projections } = await capturedRunner([
+      teEvent(1, { execution_id: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee' }),
+      teEvent(2, { turn_id: '11111111-2222-4333-8444-555555555555' }),
+      terEvent({ task_id: '999' }),
+      line({ type: 'result', subtype: 'success' }),
+    ])
+    expect(projections.length).toBe(3)
+    for (const p of projections) {
+      expect(p.kind).toBe('rejected')
+      expect(p.reason).toBe('mismatch')
+    }
+  })
+
+  test('sequence 游标去重：重复/回退 sequence → rejected:duplicate（游标单调）', async () => {
+    const { projections } = await capturedRunner(r => [
+      teEvent(1, { execution_id: r.executionId, turn_id: r.turnId }),
+      teEvent(1, { execution_id: r.executionId, turn_id: r.turnId }),
+      teEvent(2, { execution_id: r.executionId, turn_id: r.turnId }),
+      teEvent(1, { execution_id: r.executionId, turn_id: r.turnId }),
+      line({ type: 'result', subtype: 'success' }),
+    ])
+    const kinds = projections.map(p => [p.kind, p.sequence, p.reason])
+    expect(kinds).toEqual([
+      ['task_execution', 1, undefined],
+      ['rejected', undefined, 'duplicate'],
+      ['task_execution', 2, undefined],
+      ['rejected', undefined, 'duplicate'],
+    ])
+  })
+
+  test('无 launch 绑定回合收到 te 事件 → rejected:unbound（异常流防御，零投影正常面）', async () => {
+    const { createSpawnCliTurnRunner } = await import('../src/execution/upstream')
+    const f = fakeSpawn([teEvent(1), line({ type: 'result', subtype: 'success' })], 0, {})
+    const projections: Array<Record<string, unknown>> = []
+    const runner = createSpawnCliTurnRunner({
+      workspaceDir: () => '/tmp/ws1',
+      spawn: f.seam,
+      pdeathsig: 'off',
+      onTaskExecutionEvent: (_r, p) => { projections.push(p as Record<string, unknown>) },
+    })
+    await runner(baseDeps() as never)
+    expect(projections.length).toBe(1)
+    expect(projections[0]).toMatchObject({ kind: 'rejected', reason: 'unbound' })
+  })
+
+  test('result 事件终态权威不动：task_execution_result 不参与终态判定（结算 = close/result 行现役形）', async () => {
+    // final_status=failed 但引擎 result 行 success + exit 0 → 现役形 'completed'
+    // （schema §3.2：终态回执 = 观测投影，非任务/回合终态权威）。
+    const { createSpawnCliTurnRunner } = await import('../src/execution/upstream')
+    const holder: { rec?: Record<string, unknown> } = {}
+    const f = fakeSpawn(r => [teEvent(1, { execution_id: r.executionId, turn_id: r.turnId }), terEvent({ execution_id: r.executionId, final_status: 'failed' }), line({ type: 'result', subtype: 'success' })], 0, holder)
+    const projections: Array<Record<string, unknown>> = []
+    const runner = createSpawnCliTurnRunner({
+      workspaceDir: () => '/tmp/ws1',
+      spawn: f.seam,
+      pdeathsig: 'off',
+      taskExecutionFor: () => teBinding,
+      trustProbe: async () => 'trusted',
+      onTaskExecutionLaunch: (r) => { holder.rec = r as Record<string, unknown> },
+      onTaskExecutionEvent: (_r, p) => { projections.push(p as Record<string, unknown>) },
+    })
+    await expect(runner(baseDeps() as never)).resolves.toBe('completed')
+    expect(projections.some(p => p.kind === 'task_execution_result' && p.finalStatus === 'failed')).toBe(true)
   })
 })
 

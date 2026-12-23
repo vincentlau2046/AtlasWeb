@@ -52,7 +52,8 @@ import { createReapRider, type ReapRider } from './reapRider'
 import { resolveSpawnTarget } from './spawnTarget'
 import {
   launchFailureError, parseLaunchFailure, probeWorkspaceTrust, taskExecutionLaunchArgs,
-  type TaskExecutionBinding, type TaskExecutionLaunchRecord, type TrustProbeResult,
+  streamJsonTaskExecution, streamJsonTaskExecutionResult, triadMatches,
+  type TaskExecutionBinding, type TaskExecutionEventProjection, type TaskExecutionLaunchRecord, type TrustProbeResult,
 } from './taskExecution'
 
 /** execution 出口事件/错误并型（合同 §2 事件流唯一形态）。 */
@@ -204,6 +205,9 @@ export function createSpawnCliTurnRunner(options: {
    *  计数器形，非 uuid）↔ CE2 executionId/turnId（uuid 八段——案 A argv
    *  fail-closed 形）关联。 */
   onTaskExecutionLaunch?: (record: TaskExecutionLaunchRecord) => void
+  /** W-0144 CE2 卡 2：事件投影面（pump 分派——三元组比对 + sequence 游标
+   *  去重后投影；rejected 形 = fail-closed 审计投影零部分采信）。 */
+  onTaskExecutionEvent?: (record: TaskExecutionLaunchRecord, projection: TaskExecutionEventProjection) => void
 }): ExecutionTurnRunner {
   const doSpawn = options.spawn ?? nodeSpawn
   const cliPath = options.cliPath ?? 'atlas'
@@ -385,6 +389,17 @@ export function createSpawnCliTurnRunner(options: {
     let failedResult = false
     let diagnostics = ''
     let lineBuf = ''
+    // W-0144 CE2 卡 2：事件消费臂状态——sequence 游标（schema §3.1 单调递增
+    // 去重；per-call 起 0，跨 runner 重连游标归组合根层——投影带 sequence 供
+    // 持久化基座）。
+    let teLastSequence = 0
+    const teEmit = (projection: TaskExecutionEventProjection): void => {
+      if (options.onTaskExecutionEvent && launchRecord !== undefined) {
+        options.onTaskExecutionEvent(launchRecord, projection)
+      } else if (options.onTaskExecutionEvent && launchRecord === undefined) {
+        options.onTaskExecutionEvent({ workspaceId: deps.bind.workspaceId, sessionId: deps.bind.sessionId, kernelTurnId: deps.bind.turnId, executionId: '', turnId: '', taskId: '', expectedRevision: -1 }, projection)
+      }
+    }
     // TextDecoder decode({stream:true}) 形 = StringDecoder('utf8') 等价
     // （跨 chunk 多字节安全续拼；T0 清账：node:string_decoder 未扩单
     // boundary 违规消解，行为零变换用 Web 标准面）。
@@ -418,6 +433,29 @@ export function createSpawnCliTurnRunner(options: {
         const denied = streamJsonApprovalDenied(line)
         if (denied !== null) {
           options.saveApprovalDenied?.(deps.bind.workspaceId, deps.bind.sessionId, denied)
+          continue
+        }
+        // W-0144 CE2 卡 2：task_execution 事件族消费（三元组比对 fail-closed
+        // → sequence 游标去重 → 投影；rejected = 审计投影零部分采信）。
+        const teView = streamJsonTaskExecution(line)
+        if (teView !== null) {
+          if (launchRecord === undefined || !triadMatches(launchRecord, { executionId: teView.executionId, turnId: teView.turnId })) {
+            teEmit({ kind: 'rejected', reason: launchRecord === undefined ? 'unbound' : 'mismatch' })
+          } else if (teView.sequence <= teLastSequence) {
+            teEmit({ kind: 'rejected', reason: 'duplicate' })
+          } else {
+            teLastSequence = teView.sequence
+            teEmit({ kind: 'task_execution', ...teView })
+          }
+          continue
+        }
+        const terView = streamJsonTaskExecutionResult(line)
+        if (terView !== null) {
+          if (launchRecord === undefined || !triadMatches(launchRecord, { executionId: terView.executionId, taskId: terView.taskId })) {
+            teEmit({ kind: 'rejected', reason: launchRecord === undefined ? 'unbound' : 'mismatch' })
+          } else {
+            teEmit({ kind: 'task_execution_result', ...terView })
+          }
           continue
         }
         if (line.includes('"approval_rule_result"')) {
