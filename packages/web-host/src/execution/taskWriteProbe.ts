@@ -56,7 +56,7 @@ export interface UpdateTaskInput {
   patch: { subject?: string; description?: string; owner?: string; status?: string }
 }
 
-interface SpawnRecordLike { stdout: string; stderr: string; code: number; timedOut?: boolean; spawnError?: boolean }
+interface SpawnRecordLike { stdout: string; stderr: string; code: number; timedOut?: boolean; spawnError?: boolean; spawned?: boolean }
 export interface TaskWriteSpawn {
   (args: readonly string[], cwd: string): Promise<SpawnRecordLike>
 }
@@ -110,10 +110,14 @@ function buildUpdateArgs(rp: string, input: UpdateTaskInput): string[] {
   return args
 }
 
-/** rc0 回执判别（成功形单形 + 业务错先识别再判成功）。spawnError = 真体
- *  spawn 失败（ENOENT 族）= 未发起 → unavailable 分立（先于其余判别）。 */
-function mapReceipt(out: { stdout: string; code: number; timedOut?: boolean; spawnError?: boolean }): TaskWriteResult {
-  if (out.spawnError === true) return { state: 'error', code: 'unavailable' }
+/** rc0 回执判别（成功形单形逐字 + 业务错先识别再判成功）。spawnError 仅限
+ *  **spawn 前失败**（ENOENT 族）= 未发起 → unavailable 分立；spawn 后 error
+ *  （kill 失败族等）= 已发起 → outcome_unknown（安全审查 #1——禁漂移为未发
+ *  起，CT-03 同名重复建面）。成功形逐字（安全审查 #2——SDD「创建 pending 或
+ *  更新 result=updated 均匹配」）：create 必 status==='pending'；update 必
+ *  result==='updated' ∧ task_id 与请求一致；其余 rc0 形一律 outcome_unknown。 */
+function mapReceipt(out: { stdout: string; code: number; timedOut?: boolean; spawnError?: boolean; spawned?: boolean }, verb: 'create' | 'update', expectedTaskId: string | null): TaskWriteResult {
+  if (out.spawnError === true && out.spawned !== true) return { state: 'error', code: 'unavailable' }
   if (out.timedOut === true) return { state: 'error', code: 'outcome_unknown' }
   if (out.code === 2) return { state: 'error', code: 'invalid_request' } // rc2 参数失败（禁用不兼容动作）
   if (out.code !== 0) return { state: 'error', code: 'outcome_unknown' } // rc1 内部异常/断管 = 已发起未知
@@ -137,6 +141,11 @@ function mapReceipt(out: { stdout: string; code: number; timedOut?: boolean; spa
   if (rec.v !== 1 || !textOk(rec.task_id, ID_MAX) || !revOk(rec.revision)) {
     return { state: 'error', code: 'outcome_unknown' }
   }
+  // 成功形逐字（SDD 响应契约）：create pending / update result=updated ∧ ID 一致。
+  if (verb === 'create' && rec.status !== 'pending') return { state: 'error', code: 'outcome_unknown' }
+  if (verb === 'update' && (rec.result !== 'updated' || (expectedTaskId !== null && rec.task_id !== expectedTaskId))) {
+    return { state: 'error', code: 'outcome_unknown' }
+  }
   return { state: 'accepted', taskId: rec.task_id as string, revision: rec.revision as number }
 }
 
@@ -149,6 +158,8 @@ async function runWrite(
   dir: string,
   build: (rp: string) => string[] | null,
   seams: { spawn?: TaskWriteSpawn } | undefined,
+  verb: 'create' | 'update',
+  expectedTaskId: string | null,
 ): Promise<TaskWriteResult> {
   const rp = resolveDir(dir)
   if (rp === null) return { state: 'error', code: 'unavailable' } // 未发起分立
@@ -158,7 +169,7 @@ async function runWrite(
   const rec = seams?.spawn
     ? await seams.spawn(args, rp)
     : await nodeSpawn(cli, rp)(args, rp)
-  return mapReceipt({ stdout: rec.stdout, stderr: rec.stderr, code: rec.code, timedOut: rec.timedOut, spawnError: rec.spawnError })
+  return mapReceipt({ stdout: rec.stdout, stderr: rec.stderr, code: rec.code, timedOut: rec.timedOut, spawnError: rec.spawnError, spawned: rec.spawned }, verb, expectedTaskId)
 }
 
 export async function createTask(
@@ -182,7 +193,7 @@ export async function createTask(
       if (!(rec.blockedBy as unknown[]).every(id => textOk(id, ID_MAX))) return null
     }
     return buildCreateArgs(rp, input)
-  }, seams)
+  }, seams, 'create', null)
 }
 
 export async function updateTask(
@@ -207,7 +218,7 @@ export async function updateTask(
     if (p.description !== undefined && !textOk(p.description, DESCRIPTION_MAX)) return null
     if (p.owner !== undefined && !textOk(p.owner, OWNER_MAX)) return null
     return buildUpdateArgs(rp, input as UpdateTaskInput)
-  }, seams)
+  }, seams, 'update', str((input as unknown as Record<string, unknown>)?.taskId) ? (input as unknown as { taskId: string }).taskId : null)
 }
 
 /** 非阻塞子进程真体：超时 SIGKILL + 输出帽 + 退出清理；spawn ENOENT =
@@ -221,6 +232,7 @@ function nodeSpawn(cli: string, cwd: string, timeoutMs = DEFAULT_TIMEOUT_MS): Ta
     let err = ''
     let timedOut = false
     let settled = false
+    let spawned = false // 安全审查 #1：spawn 事件后 error = 已发起（禁漂移为未发起）
     let child: ReturnType<typeof spawn>
     try {
       child = spawn(cli, args as string[], { cwd: spawnCwd, stdio: ['ignore', 'pipe', 'pipe'] })
@@ -232,21 +244,22 @@ function nodeSpawn(cli: string, cwd: string, timeoutMs = DEFAULT_TIMEOUT_MS): Ta
       if (settled) return
       settled = true
       clearTimeout(timer)
-      resolve({ stdout: out.slice(0, OUT_CAP), stderr: err.slice(0, 2048), code, timedOut, spawnError })
+      resolve({ stdout: out.slice(0, OUT_CAP), stderr: err.slice(0, 2048), code, timedOut, spawnError: spawnError && !spawned })
     }
     const timer = setTimeout(() => {
       timedOut = true
-      child.kill('SIGKILL') // 退出清理（kill 后 close 事件驱动 finish）
+      try { child.kill('SIGKILL') } catch { /* kill 失败 = 已发起（post-spawn error → outcome_unknown 形） */ }
     }, timeoutMs)
     child.stdout?.on('data', (c: Buffer) => {
       out += String(c)
-      if (out.length > OUT_CAP) child.kill('SIGKILL') // 输出帽
+      if (out.length > OUT_CAP) { try { child.kill('SIGKILL') } catch { /* 已发起 */ } }
     })
     child.stderr?.on('data', (c: Buffer) => {
       err += String(c)
-      if (err.length > OUT_CAP) child.kill('SIGKILL')
+      if (err.length > OUT_CAP) { try { child.kill('SIGKILL') } catch { /* 已发起 */ } }
     })
-    child.on('error', () => finish(-1, true)) // spawn ENOENT 等真体失败 = 未发起
+    child.on('spawn', () => { spawned = true })
+    child.on('error', () => finish(-1, true)) // pre-spawn → spawnError（unavailable）；post-spawn → spawned 抑制（outcome_unknown）
     child.on('close', code => finish(timedOut ? -1 : (code ?? -1)))
   })
 }

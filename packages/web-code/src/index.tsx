@@ -893,7 +893,17 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
         )}
         </div>
         {taskView?.key === draftKey && conversation.sessionId &&
-          <TaskListPanel sessionId={conversation.sessionId} snapshot={taskView.snapshot} projectList={projectTasks} />}
+          <TaskListPanel sessionId={conversation.sessionId} snapshot={taskView.snapshot} projectList={projectTasks}
+            {...(fileApiWsId !== null ? {
+              // W-0142 卡 1（W42c）：写 face 装配（controller 消费——回读纪律由
+              // controller 承载；refresh = 即时轮询拉取；workspaceId = fileApiWsId
+              // 解析域——服务端绑定根零涉 body cwd）。
+              write: {
+                create: (input: { expectedRevision: number; subject: string; description?: string; owner?: string; blockedBy?: string[] }) => controller.createProjectTask(fileApiWsId!, input),
+                update: (input: { expectedRevision: number; taskId: string; patch: { subject?: string; description?: string; owner?: string; status?: string } }) => controller.updateProjectTask(fileApiWsId!, input),
+                refresh: () => { void controller.pollProjectTasks(fileApiWsId!) },
+              },
+            } : {})} />}
         <DeliverablesCard key={'delivery:' + draftKey} conversation={conversation} workspace={fileApiWsId}
           revision={exec?.terminal?.id} openFile={openFile} />
       </div>

@@ -122,11 +122,30 @@ describe('taskWriteProbe create（W-0142 W42b）', () => {
         [async () => ({ stdout: '', stderr: 'boom', code: 1 }), { state: 'error', code: 'outcome_unknown' }], // rc1 内部异常
         [async () => ({ stdout: '', stderr: '', code: -1, timedOut: true }), { state: 'error', code: 'outcome_unknown' }], // 超时已发起
         [async () => ({ stdout: '', stderr: '', code: -1, spawnError: true }), { state: 'error', code: 'unavailable' }], // ENOENT 未发起
+        [async () => ({ stdout: '', stderr: '', code: -1, spawnError: true, spawned: true }), { state: 'error', code: 'outcome_unknown' }], // spawn 后 error（kill 失败族）= 已发起（安全审查 #1——禁漂移为未发起）
       ]
       for (const [impl, expected] of cases) {
         const r = await createTask('atlas', ws, { expectedRevision: 0, subject: 's' }, { spawn: impl })
         expect(r).toEqual(expected)
       }
+    } finally { rmSync(ws, { recursive: true, force: true }) }
+  })
+
+  test('成功形逐字（安全审查 #2——SDD「创建 pending 或更新 result=updated 均匹配」）', async () => {
+    const ws = mkWs()
+    try {
+      const cases: Array<[string, { state: string; code?: string }]> = [
+        ['{"v":1,"task_id":"7","revision":4,"description":"","blocks":[],"blockedBy":[]}', 'outcome_unknown'], // create 缺 status=pending
+        ['{"v":1,"task_id":"7","revision":4,"status":"in_progress"}', 'outcome_unknown'], // create status 非 pending（手改存储出集流入面）
+        ['{"v":1,"task_id":"7","revision":4}', 'outcome_unknown'], // update 缺 result=updated
+        ['{"v":1,"task_id":"8","revision":4,"result":"updated"}', 'outcome_unknown'], // update task_id 与请求不符
+      ]
+      for (const [stdout, code] of cases) {
+        const r = await createTask('atlas', ws, { expectedRevision: 0, subject: 's' }, { spawn: okSpawn(stdout) })
+        expect(r, stdout).toEqual({ state: 'error', code })
+      }
+      const u = await updateTask('atlas', ws, { expectedRevision: 4, taskId: '7', patch: { status: 'completed' } }, { spawn: okSpawn('{"v":1,"task_id":"8","revision":5,"result":"updated"}') })
+      expect(u).toEqual({ state: 'error', code: 'outcome_unknown' }) // update ID 错配（防御性——引擎回显 args.taskId）
     } finally { rmSync(ws, { recursive: true, force: true }) }
   })
 })
