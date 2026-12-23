@@ -50,6 +50,10 @@ import {
 import type { WorkspaceAuthorizer } from './workspaceAuth'
 import { createReapRider, type ReapRider } from './reapRider'
 import { resolveSpawnTarget } from './spawnTarget'
+import {
+  launchFailureError, parseLaunchFailure, probeWorkspaceTrust, taskExecutionLaunchArgs,
+  type TaskExecutionBinding, type TaskExecutionLaunchRecord, type TrustProbeResult,
+} from './taskExecution'
 
 /** execution 出口事件/错误并型（合同 §2 事件流唯一形态）。 */
 export type ExecutionResult = WebExecutionEvent | WebExecutionError
@@ -189,6 +193,17 @@ export function createSpawnCliTurnRunner(options: {
   /** W-MAINT-1 T5：PDEATHSIG rider 开关（'auto' 缺省 = linux ∧ setpriv
    *  可达时 setpriv --pdeathsig TERM -- 包装；'off' = 直 spawn 原形）。 */
   pdeathsig?: 'auto' | 'off'
+  /** W-0144 CE2 卡 1：task_execution 绑定意图读面（taskExecutionFor 命中 =
+   *  本回合为任务绑定回合——argv 注入五旗标 + trust 门前置 + launch 失败
+   *  分立；缺席 = 零开销零回归）。先例形 = forkForSession/modelForSession。 */
+  taskExecutionFor?: (workspaceId: string, sessionId: string) => TaskExecutionBinding | undefined
+  /** CE2 trust 门前置 seam（缺省真体 = probeWorkspaceTrust(cliPath)——单测
+   *  注入三态）。仅 taskExecutionFor 命中时调用（普通回合零开销）。 */
+  trustProbe?: (cwd: string) => Promise<TrustProbeResult>
+  /** CE2 launch 登记面（卡 2 三元组核对消费基座）：kernel turnId（`turn-<n>`
+   *  计数器形，非 uuid）↔ CE2 executionId/turnId（uuid 八段——案 A argv
+   *  fail-closed 形）关联。 */
+  onTaskExecutionLaunch?: (record: TaskExecutionLaunchRecord) => void
 }): ExecutionTurnRunner {
   const doSpawn = options.spawn ?? nodeSpawn
   const cliPath = options.cliPath ?? 'atlas'
@@ -219,7 +234,27 @@ export function createSpawnCliTurnRunner(options: {
     const taskOptIn = supportsTaskAndApprovalWire(version) && taskSessionId.test(deps.bind.sessionId)
       && (options.takeNewSession?.(deps.bind.sessionId)
         || (await readTaskSnapshot(cliPath, dir, deps.bind.sessionId)).state === 'ready')
+    // W-0144 CE2 卡 1：任务绑定回合判定 + trust 门前置（裁定③——非 trusted
+    // 分立显文零 spawn，禁静默失败；probe 仅命中时调用，普通回合零开销）。
+    const taskExecution = options.taskExecutionFor?.(deps.bind.workspaceId, deps.bind.sessionId)
+    let launchRecord: TaskExecutionLaunchRecord | undefined
+    if (taskExecution !== undefined) {
+      const trust = await (options.trustProbe ?? ((cwd: string) => probeWorkspaceTrust(cliPath, cwd)))(dir)
+      if (trust !== 'trusted') throw new Error('taskExecutionTrustRequired')
+    }
     if (deps.signal.aborted) return 'cancelled'
+    // CE2 launch 臂（续）：ids 宿主生成（案 A——kernel turnId = `turn-<n>`
+    // 计数器形非 uuid，argv turn_id 独立 randomUUID；kernel 关联经登记面）。
+    if (taskExecution !== undefined) {
+      const executionId = randomUUID()
+      const turnId = randomUUID()
+      launchRecord = {
+        workspaceId: deps.bind.workspaceId, sessionId: deps.bind.sessionId,
+        kernelTurnId: deps.bind.turnId, executionId, turnId,
+        taskId: taskExecution.taskId, expectedRevision: taskExecution.expectedRevision,
+      }
+      options.onTaskExecutionLaunch?.(launchRecord)
+    }
     options.savePermission?.(deps.bind.workspaceId, deps.bind.sessionId, undefined, deps.bind.turnId)
     options.saveModels?.(deps.bind.workspaceId, deps.bind.sessionId, [])
     const child = doSpawn(
@@ -250,6 +285,16 @@ export function createSpawnCliTurnRunner(options: {
         // W-0140 卡 1：AC-06 答案通道（版本门降级兼容——0.1.162 起有此 flag，
         // 旧引擎 unknown arg 语法错；supportsAskChannel 同族形 cliHealth）。
         ...(supportsAskChannel(version) ? ['--ask-channel', 'stream-json'] : []),
+        // W-0144 CE2 卡 1：task_execution 五旗标（§1 argv 冻结形——纯函数域
+        // 原子发射；同现同缺宿主侧保证 + 同 owner 重入幂等 = schema §2）。
+        ...(launchRecord !== undefined
+          ? taskExecutionLaunchArgs({
+              taskId: launchRecord.taskId,
+              expectedRevision: launchRecord.expectedRevision,
+              executionId: launchRecord.executionId,
+              turnId: launchRecord.turnId,
+            })
+          : []),
       ],
       // W1-a：stdio 改三 pipe——stdin 'pipe' 供审批决策行回写。r-20261122
       // 悬挂定谳的兼容面（防悬挂）：引擎侧 stdin 启动 probe 有 3s peek 超时
@@ -450,6 +495,12 @@ export function createSpawnCliTurnRunner(options: {
     rider.unregister(child.pid)
     if (deps.signal.aborted) return 'cancelled'
     if (permissionFailed) throw new Error('permissionModeUnavailable')
+    // W-0144 CE2 卡 1：launch 失败分立（§2 钉 b——exit 1 + stderr 单行 reason
+    // 闭集 = 分立错误形，零误判普通 issue；reason→显文映射正典在域内）。
+    if (exitCode !== 0) {
+      const launchReason = taskExecution !== undefined ? parseLaunchFailure(diagnostics) : null
+      if (launchReason !== null) throw launchFailureError(launchReason, diagnostics)
+    }
     if (exitCode !== 0) issue ??= startupIssue(diagnostics)
     if (issue) throw new Error(issue)
     return exitCode === 0 && !failedResult ? 'completed' : 'failed'
