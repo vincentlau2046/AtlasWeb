@@ -4,7 +4,7 @@
 // 决定失败/正在核实）+ 安全渲染（P3：HTML/外链/远程图零注入）。
 import { describe, expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { PlanCard, PlanConfirmFace, type PlanCardProps } from '../src/views/ApprovalCard'
+import { PlanCard, PlanConfirmFace, shouldLoadPlanArm, type PlanCardProps } from '../src/views/ApprovalCard'
 
 const READY_VIEW = {
   kind: 'plan' as const,
@@ -109,6 +109,15 @@ describe('预注 1 结构性禁形（不可批形/不可用形零 data-approve�
       expect(html).toContain(face)
     })
   }
+})
+
+describe('PlanCard 取回触发守卫（review 必改折入——unavailable 渲染环收口）', () => {
+  test('守卫真值表：undefined 才触发；loading/ready/unavailable 定形零自动重查', () => {
+    expect(shouldLoadPlanArm(undefined)).toBe(true)
+    expect(shouldLoadPlanArm({ status: 'loading' })).toBe(false)
+    expect(shouldLoadPlanArm({ status: 'ready', view: READY_VIEW, approvalChannel: { kind: 'stream-json' } })).toBe(false)
+    expect(shouldLoadPlanArm({ status: 'unavailable' })).toBe(false) // 404 长挂显文形零渲染环重取
+  })
 })
 
 describe('PlanCard 安全渲染（P3——HTML/外链/远程图零注入、外部网络零请求）', () => {

@@ -79,6 +79,27 @@ describe('W43e controller 按请求身份归并（planArms）', () => {
     await controller.attach() // 绑定不变但 attach 重置投影（工作区切换同缝）
     expect(controller.status.getSnapshot().planArms).toEqual({})
   })
+
+  test('渲染环收口腿：unavailable 定形后 effect 重跑语义（守卫谓词拦）→ 零二次取回（fetcher 计数恒 1）', async () => {
+    let calls = 0
+    const { controller } = makeController(new FakeTransport(), async () => {
+      calls += 1
+      return { status: 'unavailable' }
+    })
+    await controller.loadPlanArm('ap-1') // 首取 → unavailable 定形
+    expect(calls).toBe(1)
+    expect(controller.status.getSnapshot().planArms['ap-1']?.status).toBe('unavailable')
+    // effect 重跑语义：PlanCard effect 每次重渲染执行，shouldLoadPlanArm 守卫
+    // （unavailable → false）拦触发 → loadPlanArm 零再调 → fetcher 计数不变。
+    const planArm = controller.status.getSnapshot().planArms['ap-1']
+    const { shouldLoadPlanArm } = await import('../src/views/ApprovalCard.tsx')
+    if (shouldLoadPlanArm(planArm as never)) await controller.loadPlanArm('ap-1')
+    expect(calls).toBe(1) // 零二次取回（404 渲染环风暴收口实证）
+    // 刷新语义 = attach 重置清 → undefined → 守卫放行重取承接
+    await controller.attach()
+    const { shouldLoadPlanArm: guardAfterReset } = await import('../src/views/ApprovalCard.tsx')
+    expect(guardAfterReset(controller.status.getSnapshot().planArms['ap-1'])).toBe(true)
+  })
 })
 
 describe('W43e plan 决定状态机（sending/failed/verifying）', () => {

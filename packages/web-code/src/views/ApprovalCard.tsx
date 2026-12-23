@@ -149,6 +149,16 @@ export function PlanConfirmFace({ shortcode, onApprove, onCancel }: { shortcode:
 }
 
 /**
+ * W43 卡 3 折入（review 必改——unavailable 渲染环收口）：计划臂取回触发守卫
+ * ——undefined（未取回/attach 重置后）才触发；loading/ready/unavailable 定形
+ * 后零自动重查（unavailable 重查 = 显式重试/attach 重挂承接——404 长挂场景
+ * = 裁定②(a) 显文形，守卫拦渲染环级重取风暴）。
+ */
+export function shouldLoadPlanArm(planArm: PlanCardArm | undefined): boolean {
+  return planArm === undefined
+}
+
+/**
  * W43 卡 3：计划卡（kind=plan 专用卡面——ApprovalCard 分流）。
  * - 七要素显文（SDD 页面 2 子集 + 漏-A）：项目、会话、提交顺序、摘要短码
  *   （仅供辨识）、完整原文、content_state、是否有额外权限（第二层零能力
@@ -163,7 +173,9 @@ export function PlanConfirmFace({ shortcode, onApprove, onCancel }: { shortcode:
 export function PlanCard({ approvalId, turnId, workspaceId, sessionId, planArm, planDecision, settledDecision, modeLabel, disabled, renderMode = 'raw', onLoadPlanArm, onDecide }: PlanCardProps & { renderMode?: 'raw' | 'safe' }) {
   const [mode, setMode] = useState<'raw' | 'safe'>(renderMode)
   const [confirming, setConfirming] = useState(false)
-  useEffect(() => { onLoadPlanArm?.(approvalId) }, [approvalId, onLoadPlanArm])
+  useEffect(() => {
+    if (shouldLoadPlanArm(planArm)) onLoadPlanArm?.(approvalId)
+  }, [approvalId, onLoadPlanArm, planArm])
   const view = planArm?.status === 'ready' ? planArm.view : undefined
   const approvable = view !== undefined && view.canApprove === true && view.contentState === 'complete' && typeof view.content === 'string'
   const verifying = planDecision?.state === 'verifying'
