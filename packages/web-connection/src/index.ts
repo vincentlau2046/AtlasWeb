@@ -145,6 +145,11 @@ export interface AtlasConnection {
   /** W-0141 卡 1：项目列读 face（GET /execution/tasks-list——探针产出透传；
    *  scope_denied/unavailable 原样透传——呈现侧 fail-closed 镜像）。 */
   fetchProjectTasks(workspaceId: string): Promise<{ state: string; revision?: number; tasks?: Array<Record<string, unknown>> }>
+  /**
+   * W-0144 CE2 卡 3：执行记录查询 face（GET /execution/task-executions——
+   * 宿主 taskExecutionQuery 代调产出透传；unavailable 降形——轮询面自愈非
+   * 阻断；载荷零改写，白名单校验归呈现侧）。 */
+  fetchTaskExecutions(workspaceId: string): Promise<{ state: string; records?: Array<Record<string, unknown>> }>
   /** W-0143 卡 3（W43e）：计划臂按需取回（GET /execution/plan-arm——宿主
    *  planArm 校验族投影透传 + approvalChannel 通道声明对象；404/失败 =
    *  unavailable【计划审阅不可用显文基座——零视图材料】；缓存面 = no-store
@@ -546,6 +551,23 @@ export async function connect(config: AtlasConnectionConfig): Promise<AtlasConne
       if (rec.state === 'scope_denied' || rec.state === 'unavailable') return { state: rec.state }
       if (rec.state !== 'ready' || !Number.isInteger(rec.revision) || !Array.isArray(rec.tasks)) return { state: 'unavailable' }
       return { state: 'ready', revision: rec.revision as number, tasks: rec.tasks as Array<Record<string, unknown>> }
+    },
+    /** W-0144 CE2 卡 3：执行记录查询（GET /execution/task-executions——透传形；
+     *  HTTP 错误/坏形 → unavailable 降形——轮询面自愈非阻断）。 */
+    fetchTaskExecutions: async (workspaceId: string): Promise<{ state: string; records?: Array<Record<string, unknown>> }> => {
+      let res: Response
+      try {
+        res = await doFetch(`${base}/execution/task-executions?workspaceId=${encodeURIComponent(workspaceId)}`, { headers: headers(), cache: 'no-store' })
+      } catch {
+        return { state: 'unavailable' }
+      }
+      let body: unknown
+      try { body = await res.json() } catch { return { state: 'unavailable' } }
+      if (!res.ok || typeof body !== 'object' || body === null) return { state: 'unavailable' }
+      const rec = body as Record<string, unknown>
+      if (rec.state === 'unavailable') return { state: 'unavailable' }
+      if (rec.state !== 'ready' || !Array.isArray(rec.records)) return { state: 'unavailable' }
+      return { state: 'ready', records: rec.records as Array<Record<string, unknown>> }
     },
     fetchPlanArm: async (workspaceId: string, sessionId: string, approvalId: string): Promise<PlanArmFetch> => {
       let res: Response

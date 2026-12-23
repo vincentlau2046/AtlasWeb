@@ -81,6 +81,13 @@ export interface HttpHostOptions {
    *  探针产出透传；--cwd = workspaceAuth.workspaceDir 归一 canonical 源；
    *  cli 由组装面闭包绑定（launchCli cliPath 同源——upstream/trustCommand 族）。 */
   taskListProbe?: { readTaskList: (cwd: string) => import('./execution/taskListProbe').TaskListResult | Promise<import('./execution/taskListProbe').TaskListResult> }
+  /** W-0144 CE2 卡 3：执行记录查询 face（GET /execution/task-executions|
+   *  task-execution——taskExecutionQuery 代调产出透传；--cwd = workspaceDir
+   *  canonical 源；列键单源在引擎，宿主禁自推导；cli 由组装面闭包绑定）。 */
+  taskExecutionQuery?: {
+    listExecutions: (cwd: string) => import('./execution/taskExecutionQuery').TaskExecutionListResult | Promise<import('./execution/taskExecutionQuery').TaskExecutionListResult>
+    getExecution: (cwd: string, executionId: string) => import('./execution/taskExecutionQuery').TaskExecutionQueryResult | Promise<import('./execution/taskExecutionQuery').TaskExecutionQueryResult>
+  }
   /** W-0142 卡 1（W42b）：项目任务写 face（POST /execution/tasks-create|
    *  tasks-update——taskWrite 适配器产出分态映射；dir = 服务端绑定项目根
    *  （body cwd 零涉）；input = 原始 body（适配器白名单闭集校验——宿主前置
@@ -781,6 +788,39 @@ export function createHttpHost(options: HttpHostOptions): Server {
             }
             const result = await options.taskListProbe.readTaskList(wsDir)
             sendJson(res, 200, result)
+            return
+          }
+          // W-0144 CE2 卡 3：执行记录查询 face（GET /execution/task-executions
+          //   ?workspaceId=… 列表 + GET /execution/task-execution?workspaceId=…&
+          //   executionId=… 单条——taskExecutionQuery 代调透传；域检先行零外呼；
+          //   no-store——执行记录即时性面；not_found/空列 = 分立态非错误）。
+          if (sub === 'task-executions') {
+            res.setHeader('Cache-Control', 'no-store')
+            if (!workspaceAuth.isGranted(ws)) {
+              sendJson(res, 403, { error: 'workspace not granted', code: 'workspaceNotGranted' })
+              return
+            }
+            const wsDir = workspaceAuth.workspaceDir(ws)
+            if (wsDir === undefined || options.taskExecutionQuery === undefined) {
+              sendJson(res, 200, { state: 'unavailable' })
+              return
+            }
+            sendJson(res, 200, await options.taskExecutionQuery.listExecutions(wsDir))
+            return
+          }
+          if (sub === 'task-execution') {
+            res.setHeader('Cache-Control', 'no-store')
+            if (!workspaceAuth.isGranted(ws)) {
+              sendJson(res, 403, { error: 'workspace not granted', code: 'workspaceNotGranted' })
+              return
+            }
+            const wsDir = workspaceAuth.workspaceDir(ws)
+            const executionId = url.searchParams.get('executionId') ?? ''
+            if (wsDir === undefined || options.taskExecutionQuery === undefined || executionId === '') {
+              sendJson(res, 200, { state: 'unavailable' })
+              return
+            }
+            sendJson(res, 200, await options.taskExecutionQuery.getExecution(wsDir, executionId))
             return
           }
           if (ws.length === 0) {

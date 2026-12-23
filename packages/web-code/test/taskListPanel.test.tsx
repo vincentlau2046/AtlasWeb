@@ -190,3 +190,51 @@ describe('TaskWriteUi 分态显文（W-0142 W42c——SDD 响应契约 UI 面）
     expect(html2).toContain('hook_rejected')
   })
 })
+
+// —— W-0144 CE2 卡 3：执行记录关联（execution_id↔task_id↔turn_id 面板呈现）。
+describe('TaskListPanel 执行记录关联（W-0144 CE2 卡 3）', () => {
+  const projectList = {
+    state: 'ready', revision: 3,
+    tasks: [{ task_id: 'p1', subject: 'CLI 登记任务', status: 'in_progress', owner: 'swarm-a', description: null, blocks: [], blockedBy: [] }],
+  }
+  const executions = {
+    state: 'ready',
+    records: [{
+      executionId: 'e1d68a4c-74d1-470a-8fca-3376eaf10234',
+      taskId: 'p1',
+      taskListId: '/tmp/ws1',
+      cwdRealpath: '/tmp/ws1',
+      owner: 'e1d68a4c-74d1-470a-8fca-3376eaf10234',
+      status: 'completed',
+      turnId: 'e41e8d0c-110f-4a28-adcd-995ea70095fc',
+      sequence: 4,
+      createdAt: '2026-12-23T11:46:53.236Z',
+      updatedAt: '2026-12-23T11:47:01.779Z',
+      result: { finalStatus: 'completed', revisionAfter: 3 },
+    }],
+  }
+
+  test('关联区呈现：三 id + 终态（execution 短码 8hex + turn 短码 + final_status）', () => {
+    const html = renderToStaticMarkup(<TaskListPanel sessionId="s" snapshot={snapshot} projectList={projectList} executions={executions} />)
+    expect(html).toContain('data-task-execution')
+    expect(html).toContain('e1d68a4c') // execution 短码（8hex 呈现）
+    expect(html).toContain('e41e8d0c') // turn 短码（8hex 呈现——三元组面板锚）
+    expect(html).toContain('completed') // status + final_status
+  })
+
+  test('task_id 不匹配的记录零关联（按 taskId 归并）；executions 不可用/缺席 = 零区', () => {
+    const other = { state: 'ready', records: [{ ...executions.records[0]!, taskId: '999' }] }
+    const html = renderToStaticMarkup(<TaskListPanel sessionId="s" snapshot={snapshot} projectList={projectList} executions={other} />)
+    expect(html).not.toContain('data-task-execution')
+    const html2 = renderToStaticMarkup(<TaskListPanel sessionId="s" snapshot={snapshot} projectList={projectList} />)
+    expect(html2).not.toContain('data-task-execution')
+    const html3 = renderToStaticMarkup(<TaskListPanel sessionId="s" snapshot={snapshot} projectList={projectList} executions={{ state: 'unavailable' }} />)
+    expect(html3).not.toContain('data-task-execution')
+  })
+
+  test('fail-closed：owner ≠ executionId（CAS 绑定违）记录零投影（零部分采信）', () => {
+    const bad = { state: 'ready', records: [{ ...executions.records[0]!, owner: 'other-owner' }] }
+    const html = renderToStaticMarkup(<TaskListPanel sessionId="s" snapshot={snapshot} projectList={projectList} executions={bad} />)
+    expect(html).not.toContain('data-task-execution')
+  })
+})

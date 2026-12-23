@@ -48,6 +48,7 @@ import { createHttpHost } from './httpHost'
 import { checkCli } from './execution/cliHealth'
 import { readTaskList } from './execution/taskListProbe'
 import { createTask, updateTask } from './execution/taskWriteProbe'
+import { listTaskExecutions, queryTaskExecution } from './execution/taskExecutionQuery'
 import { createTrustCli, TrustSelections, type TrustSurface } from './trustSelection'
 import { controlFilePath, readControlFile, removeControlFile, writeControlFile } from './controlSidecar'
 import { createExecutionUpstream } from './execution/upstream'
@@ -358,6 +359,14 @@ export async function main(argv: string[]): Promise<void> {
       taskWrite: {
         createTask: (dir: string, input: unknown) => createTask(args.cliPath ?? 'atlas', dir, input as never),
         updateTask: (dir: string, input: unknown) => updateTask(args.cliPath ?? 'atlas', dir, input as never),
+      },
+    } : {}),
+    // W-0144 CE2 卡 3：执行记录查询 face（cli 由闭包绑 = --cli-path 同源；
+    // --cwd 由消费面传 workspaceDir——列键单源在引擎，宿主禁自推导）。
+    ...(execution !== undefined ? {
+      taskExecutionQuery: {
+        listExecutions: (cwd: string) => listTaskExecutions(args.cliPath ?? 'atlas', cwd),
+        getExecution: (cwd: string, executionId: string) => queryTaskExecution(args.cliPath ?? 'atlas', cwd, executionId),
       },
     } : {}),
   })

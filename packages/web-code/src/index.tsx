@@ -1,4 +1,5 @@
 import { permissionReason, permissionLabels, usePermissionMode, type PermissionSelection } from './execution/permissionMode'
+import { launchFailedFace } from './execution/taskExecutionFace'
 import { ModeSlot, modeDraftKey, type ModeSlotProps } from './views/ModeSlot.tsx'
 import { FilePreviewDialog } from './views/WorkspaceFiles'
 import { LightConeMark } from './views/brandMark.tsx'
@@ -179,6 +180,8 @@ interface ConversationStandardProps {
   useAsks: <S>(sel: (snapshot: PendingAskEntry[]) => S) => S
   /** W-0141 卡 1：项目列（CLI/TUI 共列）轮询投影（工作区作用域）。 */
   useProjectTasks: <S>(sel: (snapshot: ProjectTasksPayload) => S) => S
+  /** W-0144 CE2 卡 3：执行记录轮询投影（工作区作用域——projectTasks 同族形）。 */
+  useTaskExecutions: <S>(sel: (snapshot: { state: string; records?: Array<Record<string, unknown>> }) => S) => S
   /** B2：执行面状态（config.execution 注入时才有）。 */
   useExecution?: <S>(sel: (snapshot: ExecutionStatusModel) => S) => S
   /** B3 增量①：workspace 列表选择（config.execution.workspaces 在场时才有）。 */
@@ -455,15 +458,18 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
   if (workspaceSelection !== null && execution !== null) {
     controller.setAskPollWorkspace(workspaceSelection.getSnapshot())
     controller.setProjectTasksWorkspace(workspaceSelection.getSnapshot()) // W-0141 卡 1：项目列域绑定同壳
+    controller.setTaskExecutionsWorkspace(workspaceSelection.getSnapshot()) // W-0144 CE2 卡 3：执行记录域绑定同壳
     workspaceSelection.subscribe(() => {
       controller.setAskPollWorkspace(workspaceSelection.getSnapshot())
       controller.setProjectTasksWorkspace(workspaceSelection.getSnapshot())
+      controller.setTaskExecutionsWorkspace(workspaceSelection.getSnapshot())
     })
     const askTimer = setInterval(() => {
       const ws = workspaceSelection.getSnapshot()
       if (ws !== null) {
         void controller.pollPendingAsks(ws)
         void controller.pollProjectTasks(ws) // W-0141 卡 1：项目列轮询同壳同拍
+        void controller.pollTaskExecutions(ws) // W-0144 CE2 卡 3：执行记录轮询同壳同拍
       }
     }, 3000)
     askTimer.unref?.() // 测试面：interval 不持事件循环（bun test 不悬挂；浏览器无此面零涉）
@@ -485,6 +491,8 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
         asks: controller.asks,
         // W-0141 卡 1：项目列（CLI/TUI 共列）轮询投影（R-4 双列分节分列）。
         projectTasks: controller.projectTasks,
+        // W-0144 CE2 卡 3：执行记录轮询投影（projectTasks 同族形）。
+        taskExecutions: controller.taskExecutions,
         ...(execution !== null ? { execution: execution.status } : {}),
         ...(workspaceSelection !== null ? { workspaceSelection } : {}),
       },
@@ -494,6 +502,7 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
     const sessionModel = standard.useSessionModel(snapshot => snapshot)
     const asks = standard.useAsks(snapshot => snapshot)
     const projectTasks = standard.useProjectTasks(snapshot => snapshot) // W-0141 卡 1：项目列投影（面板分节消费）
+    const taskExecutions = standard.useTaskExecutions(snapshot => snapshot) // W-0144 CE2 卡 3：执行记录投影（关联区消费）
     const title = standard.useSessionList(list => list.rows.find(row => row.id === conversation.sessionId)?.title)
     const [derive, setDerive] = useState<{ sessionId: string; title: string; workspaceId: string } | null>(null)
     // W3 会话级权限态（宿主持有——模型类失败零复位 = 正交判据本体；Bypass
@@ -854,7 +863,7 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
             <button type="button" onClick={() => { void execution?.reconnect() }}>重试连接</button>
           </div>
         )}
-        {exec?.terminal?.type === 'turn.failed' && <div role="alert">{exec.terminal.message === 'atlasModelRequired' ? '模型尚未配置。请配置 Atlas 后重新发起任务。' : exec.terminal.message === 'atlasAuthRequired' ? '认证失败，请更新 Atlas 登录配置后重新发起任务。' : '任务执行失败。'}</div>}
+        {exec?.terminal?.type === 'turn.failed' && <div role="alert">{launchFailedFace(exec.terminal.message) ?? (exec.terminal.message === 'atlasModelRequired' ? '模型尚未配置。请配置 Atlas 后重新发起任务。' : exec.terminal.message === 'atlasAuthRequired' ? '认证失败，请更新 Atlas 登录配置后重新发起任务。' : '任务执行失败。')}</div>}
         {execution !== null && exec !== null && (
           <Composer
             key={draftKey}
@@ -900,7 +909,7 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
         )}
         </div>
         {taskView?.key === draftKey && conversation.sessionId &&
-          <TaskListPanel sessionId={conversation.sessionId} snapshot={taskView.snapshot} projectList={projectTasks}
+          <TaskListPanel sessionId={conversation.sessionId} snapshot={taskView.snapshot} projectList={projectTasks} executions={taskExecutions}
             {...(fileApiWsId !== null ? {
               // W-0142 卡 1（W42c）：写 face 装配（controller 消费——回读纪律由
               // controller 承载；refresh = 即时轮询拉取；workspaceId = fileApiWsId

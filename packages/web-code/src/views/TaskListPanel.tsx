@@ -82,6 +82,66 @@ function projectTasksFor(raw: unknown): { revision: number; tasks: ProjectEntry[
   return { revision: pl.revision as number, tasks: out }
 }
 
+/** W-0144 CE2 卡 3：执行记录关联投影（schema §4 记录形校验 fail-closed——
+ *  owner ≡ executionId（CAS 绑定）+ uuid 形 + status 闭集；单条违形 = 整体
+ *  unavailable 零部分采信（planArm 校验族同源纪律）；载荷白名单闭集）。
+ *  归并 = taskId → rows（面板呈现 execution_id↔task_id↔turn_id 三元锚）。 */
+export type TaskExecutionRow = {
+  executionId: string
+  turnId: string
+  status: 'running' | 'completed' | 'failed'
+  finalStatus: 'completed' | 'failed' | null
+  revisionAfter: number | null
+}
+
+const EXECUTION_STATUSES = new Set(['running', 'completed', 'failed'])
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+
+export function projectExecutionsFor(raw: unknown): Map<string, TaskExecutionRow[]> | 'unavailable' {
+  if (!raw || typeof raw !== 'object') return 'unavailable'
+  const pl = raw as Record<string, unknown>
+  if (pl.state !== 'ready' || !Array.isArray(pl.records)) return 'unavailable'
+  const out = new Map<string, TaskExecutionRow[]>()
+  for (const r of pl.records) {
+    if (!r || typeof r !== 'object') return 'unavailable'
+    const rec = r as Record<string, unknown>
+    if (typeof rec.executionId !== 'string' || !UUID_RE.test(rec.executionId)
+      || typeof rec.taskId !== 'string' || !label(rec.taskId, 64)
+      || typeof rec.turnId !== 'string' || !UUID_RE.test(rec.turnId)
+      || typeof rec.status !== 'string' || !EXECUTION_STATUSES.has(rec.status)
+      || typeof rec.owner !== 'string' || rec.owner !== rec.executionId) return 'unavailable'
+    const row: TaskExecutionRow = {
+      executionId: rec.executionId, turnId: rec.turnId,
+      status: rec.status as TaskExecutionRow['status'], finalStatus: null, revisionAfter: null,
+    }
+    if (rec.result !== undefined) {
+      if (!rec.result || typeof rec.result !== 'object') return 'unavailable'
+      const res = rec.result as Record<string, unknown>
+      if ((res.finalStatus !== 'completed' && res.finalStatus !== 'failed')
+        || !Number.isSafeInteger(res.revisionAfter) || (res.revisionAfter as number) < 0) return 'unavailable'
+      row.finalStatus = res.finalStatus
+      row.revisionAfter = res.revisionAfter as number
+    }
+    const list = out.get(rec.taskId) ?? []
+    list.push(row)
+    out.set(rec.taskId, list)
+  }
+  return out
+}
+
+/** 关联区呈现（execution 短码 8hex + status + final_status + turn 短码——
+ *  三元组面板锚：task_id = 行上下文）。 */
+export function TaskExecutionNote({ rows }: { rows: TaskExecutionRow[] }) {
+  if (rows.length === 0) return null
+  const STATUS: Record<TaskExecutionRow['status'], string> = { running: '执行中', completed: '已完成', failed: '已失败' }
+  const FINAL: Record<'completed' | 'failed', string> = { completed: '执行完成', failed: '执行失败' }
+  return <div className="webcode-task-exec" data-task-execution>
+    {rows.map(r => <div key={r.executionId} data-task-execution-id={r.executionId} data-task-execution-turn={r.turnId} data-task-execution-status={r.status}>
+      执行 {r.executionId.slice(0, 8)} · {STATUS[r.status]}{r.finalStatus !== null ? ` · ${FINAL[r.finalStatus]}` : ''}{r.revisionAfter !== null ? ` · 列计数器 ${r.revisionAfter}` : ''} · turn {r.turnId.slice(0, 8)}
+    </div>)}
+  </div>
+}
+
 /** W-0142 W42c：写 UI 操作判别（面板状态机 op——TaskWriteUi 零逻辑纯呈现）。 */
 export type WriteOp =
   | { type: 'open-create' }
@@ -181,10 +241,14 @@ export function TaskWriteUi({ state, tasks, revision, onOp }: {
   </div>
 }
 
-export function TaskListPanel({ snapshot, sessionId, projectList, write }: {
+export function TaskListPanel({ snapshot, sessionId, projectList, executions, write }: {
   snapshot: unknown
   sessionId: string
   projectList?: unknown
+  /** W-0144 CE2 卡 3：执行记录投影（projectExecutionsFor 校验——fail-closed
+   *  整体 unavailable；按 taskId 归并呈现关联区）。缺席 = 零区（W41/W42 形
+   *  零回归）。 */
+  executions?: unknown
   /** W-0142 W42c：写 face 装配（create/update 走 controller——回读纪律由其
    *  承载；refresh = 轮询拉取）。缺席 = W41 只读形（零回归）。 */
   write?: {
@@ -199,6 +263,9 @@ export function TaskListPanel({ snapshot, sessionId, projectList, write }: {
   const tasks = tasksForSession(snapshot, sessionId)
   if (!tasks) return <div role="status">任务清单暂不可用，请重新同步。</div>
   const project = projectList === undefined ? null : projectTasksFor(projectList)
+  const execs = executions === undefined ? null : projectExecutionsFor(executions)
+  const execRowsFor = (taskId: string): TaskExecutionRow[] =>
+    execs !== null && execs !== 'unavailable' ? execs.get(taskId) ?? [] : []
   const canWrite = write !== undefined && project !== null && project !== 'unavailable'
 
   const runWrite = (request: { verb: 'create' | 'update'; input: Parameters<typeof write.create>[0] | Parameters<typeof write.update>[0] }, seq: number, state: WriteState): void => {
@@ -260,6 +327,7 @@ export function TaskListPanel({ snapshot, sessionId, projectList, write }: {
                     {{ pending: '待处理', in_progress: '进行中', completed: '已完成' }[task.status]}
                     {task.owner && <span> · 负责人 {task.owner}</span>}
                   </div>
+                  <TaskExecutionNote rows={execRowsFor(task.id)} />
                 </li>)}
               </ul>}
         </details>

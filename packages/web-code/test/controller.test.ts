@@ -1029,3 +1029,51 @@ describe('WebCodeController — task write consumption (W-0142 W42c)', () => {
     expect(controller.projectTasks.getSnapshot()).toEqual({ state: 'unavailable' }) // 新域零残留
   })
 })
+
+// —— W-0144 CE2 卡 3：执行记录轮询投影（projectTasks 同族形——代际守卫 +
+// 域绑定 + 载荷零改写透传）。
+describe('WebCodeController — task executions polling (W-0144 CE2 卡 3)', () => {
+  const readyExecs = {
+    state: 'ready',
+    records: [{
+      executionId: 'e1d68a4c-74d1-470a-8fca-3376eaf10234', taskId: 'p1', taskListId: '/tmp/ws1',
+      cwdRealpath: '/tmp/ws1', owner: 'e1d68a4c-74d1-470a-8fca-3376eaf10234', status: 'completed',
+      turnId: 'e41e8d0c-110f-4a28-adcd-995ea70095fc', sequence: 4,
+      createdAt: '2026-12-23T11:46:53.236Z', updatedAt: '2026-12-23T11:47:01.779Z',
+      result: { finalStatus: 'completed', revisionAfter: 3 },
+    }],
+  }
+
+  async function execHarness() {
+    const { connection } = stubConnection()
+    const calls: string[] = []
+    let serverPayload: { state: string; records?: Array<Record<string, unknown>> } = { state: 'unavailable' }
+    const controller = new WebCodeController({
+      ...connection,
+      fetchTaskExecutions: async (ws: string) => { calls.push(ws); return serverPayload },
+    } as AtlasConnection)
+    return { controller, calls, setPayload: (v: typeof serverPayload) => { serverPayload = v } }
+  }
+
+  test('未挂域零外呼；挂域轮询 → taskExecutions 快照透传（载荷零改写）', async () => {
+    const { controller, calls, setPayload } = await execHarness()
+    await controller.pollTaskExecutions('ws1')
+    expect(calls).toEqual([]) // 未挂域 = 零外呼（projectTasks 同形）
+    controller.setTaskExecutionsWorkspace('ws1')
+    setPayload(readyExecs)
+    await controller.pollTaskExecutions('ws1')
+    expect(calls).toEqual(['ws1'])
+    expect(controller.taskExecutions.getSnapshot()).toEqual(readyExecs)
+  })
+
+  test('域变更清位 + 代际守卫：陈旧域响应落地零写（同族形）', async () => {
+    const { controller, setPayload } = await execHarness()
+    controller.setTaskExecutionsWorkspace('ws1')
+    setPayload(readyExecs)
+    const stale = controller.pollTaskExecutions('ws1')
+    controller.setTaskExecutionsWorkspace('ws2')
+    expect(controller.taskExecutions.getSnapshot()).toEqual({ state: 'unavailable' })
+    await stale
+    expect(controller.taskExecutions.getSnapshot()).toEqual({ state: 'unavailable' })
+  })
+})

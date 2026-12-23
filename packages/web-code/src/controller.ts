@@ -169,6 +169,9 @@ export class WebCodeController {
   /** W-0141 卡 1：项目列（CLI/TUI 共列）轮询投影（工作区作用域非会话域——
    *  换会话零清；载荷透传零改写，白名单校验归面板）。 */
   readonly projectTasks: ObservableSnapshot<ProjectTasksPayload>
+  /** W-0144 CE2 卡 3：执行记录投影（pollTaskExecutions 轮询面——载荷零改写，
+   *  白名单校验归面板）。 */
+  readonly taskExecutions: ObservableSnapshot<{ state: string; records?: Array<Record<string, unknown>> }>
 
   private readonly list: Source<SessionListModel>
   private readonly sidebarModel: Source<SidebarModel>
@@ -180,10 +183,13 @@ export class WebCodeController {
   private readonly sessionModelSource = new Source<SessionModelRef | null>(null)
   private readonly asksSource = new Source<PendingAskEntry[]>([])
   private readonly projectTasksSource = new Source<ProjectTasksPayload>({ state: 'unavailable' })
+  private readonly taskExecutionsSource = new Source<{ state: string; records?: Array<Record<string, unknown>> }>({ state: 'unavailable' })
   private askPollWorkspace: string | null = null
   private askPollGeneration = 0 // W-0140 安全 MEDIUM 修形：ask 域代际（域变更推进——陈旧响应弃置）
   private projectTasksWorkspace: string | null = null
   private projectTasksGeneration = 0 // W-0141 卡 1：项目列域代际（同 ask 面形）
+  private taskExecutionsWorkspace: string | null = null
+  private taskExecutionsGeneration = 0 // W-0144 CE2 卡 3：执行记录域代际（同族形）
   private targetGeneration = 0
   private rows: SessionRowVM[] = []
   private currentSessionId: string | null = null
@@ -206,6 +212,7 @@ export class WebCodeController {
     this.sessionModel = this.sessionModelSource
     this.asks = this.asksSource
     this.projectTasks = this.projectTasksSource
+    this.taskExecutions = this.taskExecutionsSource
     this.titleState = this.titles
     this.targetMessage = this.targetMessageSource
   }
@@ -486,6 +493,31 @@ export class WebCodeController {
     this.projectTasksWorkspace = workspaceId
     this.projectTasksSource.set({ state: 'unavailable' })
     ++this.projectTasksGeneration
+  }
+
+  /**
+   * W-0144 CE2 卡 3：执行记录轮询拉取（projectTasks 同族形——单次，定时器壳
+   * 由装配面驱动同壳同拍；代际守卫同形——陈旧域响应弃置；载荷零改写透传；
+   * throw 静默保留现快照 fail-closed 非阻断）。
+   */
+  async pollTaskExecutions(workspaceId: string): Promise<void> {
+    const generation = this.taskExecutionsGeneration
+    if (this.taskExecutionsWorkspace === null) return
+    try {
+      const payload = await this.connection.fetchTaskExecutions(workspaceId)
+      if (this.taskExecutionsGeneration !== generation) return // 陈旧域响应弃置（代际同形）
+      this.taskExecutionsSource.set(payload)
+    } catch {
+      // 投影失败静默保留现快照（fail-closed 非阻断——轮询面自愈）
+    }
+  }
+
+  /** W-0144 CE2 卡 3：执行记录轮询工作区绑定（setProjectTasksWorkspace 同形）。 */
+  setTaskExecutionsWorkspace(workspaceId: string | null): void {
+    if (this.taskExecutionsWorkspace === workspaceId) return
+    this.taskExecutionsWorkspace = workspaceId
+    this.taskExecutionsSource.set({ state: 'unavailable' })
+    ++this.taskExecutionsGeneration
   }
 
   /**
