@@ -255,12 +255,21 @@ export async function main(argv: string[]): Promise<void> {
     const workspaceAuth = createWorkspaceAuthorizer()
     for (const { workspaceId, dir } of args.workspaces) workspaceAuth.grantWorkspace(workspaceId, dir)
     const deliveryStorage = args.scopes.find(s => s.scopeId === 'main')?.storageDir
+    // W-0144 CE2 卡 4 前置：任务执行意图表（顶层单源——upstream 读面 take +
+    // routes 写面 setIntent 双面共享；一次性消费 = 下一回合绑定）。
+    const taskExecutionIntents = new Map<string, { taskId: string; expectedRevision: number }>()
     const upstream = createExecutionUpstream({
       deliveryStorage,
       actorId: () => args.actorId!,
       workspaceDir: (id) => workspaceAuth.workspaceDir(id),
       // W-WEB-1 AW-T1 ③：--cli-path 透传（runner/creator 双 spawn 面）。
       ...(args.cliPath !== undefined ? { cliPath: args.cliPath } : {}),
+      // W-0144 CE2：意图读面（take 语义——runner spawn 前取走一次性）。
+      taskExecutionFor: (sessionId) => {
+        const intent = taskExecutionIntents.get(sessionId)
+        if (intent !== undefined) taskExecutionIntents.delete(sessionId)
+        return intent
+      },
     })
     execution = {
       upstream,
@@ -272,6 +281,11 @@ export async function main(argv: string[]): Promise<void> {
       mcpPanel: createMcpPanel(args.cliPath),
       providerSettings: createProviderSettings(args.cliPath, personal && process.env.HOME ? join(process.env.HOME, '.atlas') : undefined),
       workspaceAuth,
+      // W-0144 CE2 卡 4 前置：意图写面（同源 Map——POST task-execution-launch
+      // 域检+形校验后 setIntent；下一回合 take 消费一次性）。
+      taskExecutionLaunch: {
+        setIntent: (sessionId: string, taskId: string, expectedRevision: number) => { taskExecutionIntents.set(sessionId, { taskId, expectedRevision }) },
+      },
       deliveryStorage,
       // W-DLV-1 T1 L8 裁定（引擎 `-p --resume <miss> --fork-session` 实勘
       // 容忍 miss = 200 假派生，fence 收 host 侧）+ W-MAINT-1 T3 域化

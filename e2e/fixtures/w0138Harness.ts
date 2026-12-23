@@ -118,6 +118,17 @@ function coInstall(webTgz: string, codeTgz: string): { installDir: string; root:
       process.stderr.write(`fatal: w0138 extract failed for ${pkg}: ${(res.stderr ?? '').toString().slice(-500)}\n`)
       process.exit(1)
     }
+    // W-0144 CE2 卡 4（陷阱 0.5 承袭——F4 install 布局铁律）：0.1.170 引擎
+    // tasks storage 懒 require 外部 deps——裸解包 = storage_error stderr 空
+    // （实勘 docs/2026-12-23-w0144-ce2-shikan-0170.md §3.1）。解包后补装
+    // 依赖树（用户真实 npm install 布局；bundle 自包含包快速 no-op 形）。
+    const dep = spawnSync('npm', ['install', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund'], {
+      cwd: dest, encoding: 'utf8', timeout: 120_000,
+    })
+    if (dep.status !== 0) {
+      process.stderr.write(`fatal: w0138 dep install failed for ${pkg}: ${(dep.stderr ?? '').toString().slice(-500)}\n`)
+      process.exit(1)
+    }
     const manifest = JSON.parse(readFileSync(join(dest, 'package.json'), 'utf8')) as { bin?: Record<string, string> }
     for (const [name, rel] of Object.entries(manifest.bin ?? {})) {
       const target = join(dest, rel)
@@ -215,6 +226,11 @@ export async function startW0138Env(opts: {
   // C +真 settings（模型在 +supportsAutoMode 显式声明）→ available=true。
   // 任一段不合 = 腿侧 RED 带阶段归因，禁静默空转绿。
   let seedProbe: { stageA?: string; stageB?: string; stageC?: boolean } | undefined
+  // W-0144 卡 4：trustSeed 单给即种子（CE2 腿 default 模式执行面——无须
+  // autoCapable；分段探针仍限双给三段形）。
+  if (opts.trustSeed === true) {
+    writeFileSync(join(configDir, '.atlas.json'), JSON.stringify({ projects: { [realpathSync(workspaceDir)]: { hasTrustDialogAccepted: true } } }), 'utf8')
+  }
   if (opts.trustSeed === true && opts.autoCapable === true) {
     seedProbe = {}
     seedProbe.stageA = (await probeCapabilities(installDir, homeDir, configDir, workspaceDir)).reason

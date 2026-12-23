@@ -150,6 +150,12 @@ export interface ExecutionUpstreamOptions {
   /** W-MAINT-1 T5：PDEATHSIG rider 开关（缺省 'auto'——linux ∧ setpriv 可达
    *  时引擎 spawn setpriv 包装；透传 runTurn/creator 双面）。 */
   pdeathsig?: 'auto' | 'off'
+  /** W-0144 CE2 卡 4 前置：任务执行意图读面（组合根闭包注入——launchCli
+   *  顶层 Map take 语义；makeRunner 双 runner 同源挂载。缺席 = 零臂零回归）。 */
+  taskExecutionFor?: (sessionId: string) => TaskExecutionBinding | undefined
+  /** CE2 trust 门前置组合根透传（缺省真体 = probeWorkspaceTrust(cliPath)；
+   *  单测注入三态——盒态纪律禁 ambient CLI）。 */
+  trustProbe?: (cwd: string) => TrustProbeResult | Promise<TrustProbeResult>
   /** W-0140 卡 1：AC-06 ask 请求转发（runner onAskRequest 透传——组合根扇出订阅面）。 */
   onAskRequest?: (workspace: string, session: string, entry: { askId: string; toolName: string; questions: ReadonlyArray<Record<string, unknown>>; sessionId?: string }) => void
 }
@@ -1063,6 +1069,12 @@ export function createExecutionUpstream(options: ExecutionUpstreamOptions): Exec
     askBridge,
     ...(first ? { modelForSession: id => firstTurnModels.get(id) } : {}),
     forkForSession: id => forkTurns.get(id),
+    // W-0144 CE2 卡 4 前置：任务执行意图读面（组合根 take 闭包——两 runner
+    // 同源挂载；runner 侧 session 参数对齐）。
+    ...(options.taskExecutionFor !== undefined
+      ? { taskExecutionFor: (_ws: string, sessionId: string) => options.taskExecutionFor!(sessionId) }
+      : {}),
+    ...(options.trustProbe !== undefined ? { trustProbe: options.trustProbe } : {}),
     workspaceDir: options.workspaceDir,
     ...(options.spawn !== undefined ? { spawn: options.spawn } : {}),
     ...(options.cliPath !== undefined ? { cliPath: options.cliPath } : {}),

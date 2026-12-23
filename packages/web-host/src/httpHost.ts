@@ -406,6 +406,35 @@ export function createHttpHost(options: HttpHostOptions): Server {
             sendJson(res, 400, { error: 'invalidRuleRequest' })
             return
           }
+          // W-0144 CE2 卡 4 前置：任务执行意图登记（POST /execution/
+          // task-execution-launch——body {workspaceId, sessionId, taskId,
+          // expectedRevision}；origin/loopback 守卫 + 域检 + 形校验 fail-closed
+          // 零写面触达；组合根写面闭包注入——意图 take 语义 = 下一回合一次性）。
+          if (sub === 'task-execution-launch') {
+            if (origin !== 'http://' + req.headers.host || !isLoopbackRequest({ host: req.headers.host, origin })) {
+              sendJson(res, 403, { error: 'localConfirmationRequired' })
+              return
+            }
+            const body = await readJsonBody(req) as Record<string, unknown> | null
+            const { workspaceAuth } = options.execution!
+            const wsLaunch = body?.workspaceId
+            if (typeof wsLaunch !== 'string' || !workspaceAuth.isGranted(wsLaunch)) {
+              sendJson(res, 403, { error: 'workspaceNotGranted' })
+              return
+            }
+            const sessionId = body?.sessionId
+            const taskId = body?.taskId
+            const expectedRevision = body?.expectedRevision
+            if (typeof sessionId !== 'string' || sessionId === '' || typeof taskId !== 'string' || taskId === ''
+              || !Number.isSafeInteger(expectedRevision) || (expectedRevision as number) < 0
+              || options.execution.taskExecutionLaunch === undefined) {
+              sendJson(res, 400, { error: 'invalidRequest' })
+              return
+            }
+            options.execution.taskExecutionLaunch.setIntent(sessionId, taskId, expectedRevision as number)
+            sendJson(res, 200, { ok: true })
+            return
+          }
           if (sub === 'provider-read' || sub === 'provider-update' || sub === 'provider-test') {
             const action = sub === 'provider-read' ? 'read' : sub === 'provider-update' ? 'update' : 'test'
             const editable = Boolean(project && origin && origin === 'http://' + req.headers.host &&

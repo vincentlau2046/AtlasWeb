@@ -150,6 +150,10 @@ export interface AtlasConnection {
    * 宿主 taskExecutionQuery 代调产出透传；unavailable 降形——轮询面自愈非
    * 阻断；载荷零改写，白名单校验归呈现侧）。 */
   fetchTaskExecutions(workspaceId: string): Promise<{ state: string; records?: Array<Record<string, unknown>> }>
+  /**
+   * W-0144 CE2 卡 4 前置：任务执行意图登记（POST /execution/
+   * task-execution-launch——域检+形校验归宿主；false = 登记未成（零 spawn）。 */
+  launchTaskExecution(workspaceId: string, sessionId: string, taskId: string, expectedRevision: number): Promise<boolean>
   /** W-0143 卡 3（W43e）：计划臂按需取回（GET /execution/plan-arm——宿主
    *  planArm 校验族投影透传 + approvalChannel 通道声明对象；404/失败 =
    *  unavailable【计划审阅不可用显文基座——零视图材料】；缓存面 = no-store
@@ -565,9 +569,25 @@ export async function connect(config: AtlasConnectionConfig): Promise<AtlasConne
       try { body = await res.json() } catch { return { state: 'unavailable' } }
       if (!res.ok || typeof body !== 'object' || body === null) return { state: 'unavailable' }
       const rec = body as Record<string, unknown>
-      if (rec.state === 'unavailable') return { state: 'unavailable' }
+      if (rec.state === 'scope_denied' || rec.state === 'unavailable') return { state: rec.state }
       if (rec.state !== 'ready' || !Array.isArray(rec.records)) return { state: 'unavailable' }
       return { state: 'ready', records: rec.records as Array<Record<string, unknown>> }
+    },
+    /** W-0144 CE2 卡 4 前置：意图登记（POST——200 {ok:true} 直证；余形 false）。 */
+    launchTaskExecution: async (workspaceId: string, sessionId: string, taskId: string, expectedRevision: number): Promise<boolean> => {
+      let res: Response
+      try {
+        res = await doFetch(`${base}/execution/task-execution-launch`, {
+          method: 'POST', headers: { ...headers(), 'content-type': 'application/json' },
+          body: JSON.stringify({ workspaceId, sessionId, taskId, expectedRevision }),
+        })
+      } catch {
+        return false
+      }
+      if (!res.ok) return false
+      let body: unknown
+      try { body = await res.json() } catch { return false }
+      return typeof body === 'object' && body !== null && (body as Record<string, unknown>).ok === true
     },
     fetchPlanArm: async (workspaceId: string, sessionId: string, approvalId: string): Promise<PlanArmFetch> => {
       let res: Response

@@ -38,10 +38,12 @@ export interface TaskExecutionRecordView {
 export type TaskExecutionQueryResult =
   | { state: 'found'; record: TaskExecutionRecordView }
   | { state: 'not_found' }
+  | { state: 'scope_denied' }
   | { state: 'unavailable' }
 
 export type TaskExecutionListResult =
   | { state: 'ready'; records: TaskExecutionRecordView[] }
+  | { state: 'scope_denied' }
   | { state: 'unavailable' }
 
 const EXECUTION_STATUSES = new Set(['running', 'completed', 'failed'])
@@ -123,6 +125,7 @@ export function queryTaskExecution(
   if (r.code !== 0) return { state: 'unavailable' }
   const j = parseEnvelope(r.stdout)
   if (j === null) return { state: 'unavailable' }
+  if (j.error === 'scope_denied') return { state: 'scope_denied' } // 仲裁订正（F4 独立探针矩阵）：trust 门在查询面在场——error 先判，授权态分立
   if (j.error === 'not_found') return { state: 'not_found' }
   const record = recordView(j.execution)
   return record !== null ? { state: 'found', record } : { state: 'unavailable' }
@@ -138,7 +141,9 @@ export function listTaskExecutions(
   const r = exec(['tasks', 'executions', 'list', '--json', '--version-contract', '1', '--cwd', cwd])
   if (r.code !== 0) return { state: 'unavailable' }
   const j = parseEnvelope(r.stdout)
-  if (j === null || !Array.isArray(j.executions)) return { state: 'unavailable' }
+  if (j === null) return { state: 'unavailable' }
+  if (j.error === 'scope_denied') return { state: 'scope_denied' } // 仲裁订正（F4 独立探针矩阵）：未信任 = error 形非空数组——空数组 = trusted 无记录自然形
+  if (!Array.isArray(j.executions)) return { state: 'unavailable' }
   const records: TaskExecutionRecordView[] = []
   for (const raw of j.executions) {
     const rec = recordView(raw)

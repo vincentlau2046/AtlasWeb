@@ -232,6 +232,24 @@ describe('TaskListPanel 执行记录关联（W-0144 CE2 卡 3）', () => {
     expect(html3).not.toContain('data-task-execution')
   })
 
+  test('执行钮（W-0144 CE2 卡 4 前置）：onExecuteTask 在场 = 任务行 data-task-exec-start；缺席 = 零钮（W41/W42 形零回归）', () => {
+    const html = renderToStaticMarkup(<TaskListPanel sessionId="s" snapshot={snapshot} projectList={projectList} onExecuteTask={() => {}} />)
+    expect(html).toContain('data-task-exec-start')
+    expect(html).toContain('data-task-exec-start="p1"') // taskId 锚
+    const html2 = renderToStaticMarkup(<TaskListPanel sessionId="s" snapshot={snapshot} projectList={projectList} />)
+    expect(html2).not.toContain('data-task-exec-start')
+  })
+
+  test('scope_denied 分立显文（F4 仲裁订正——trust_required 同族，grant 对话框引导）', () => {
+    const html = renderToStaticMarkup(<TaskListPanel sessionId="s" snapshot={snapshot} projectList={projectList} executions={{ state: 'scope_denied' }} />)
+    expect(html).toContain('data-task-executions-trust')
+    expect(html).toContain('授信')
+    expect(html).not.toContain('data-task-execution=')
+    // 空数组 = trusted 自然形——零显文零关联（禁混族）。
+    const html2 = renderToStaticMarkup(<TaskListPanel sessionId="s" snapshot={snapshot} projectList={projectList} executions={{ state: 'ready', records: [] }} />)
+    expect(html2).not.toContain('data-task-executions-trust')
+  })
+
   test('fail-closed：owner ≠ executionId（CAS 绑定违）记录零投影（零部分采信）', () => {
     const bad = { state: 'ready', records: [{ ...executions.records[0]!, owner: 'other-owner' }] }
     const html = renderToStaticMarkup(<TaskListPanel sessionId="s" snapshot={snapshot} projectList={projectList} executions={bad} />)

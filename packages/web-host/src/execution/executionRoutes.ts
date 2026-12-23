@@ -64,6 +64,10 @@ export interface ExecutionRoutesOptions {
   /** 注入面（单测 / 组合根共享）；缺省 = 本域内构造。 */
   queue?: ReturnType<typeof createQueueProjection>
   evidence?: ReturnType<typeof createApprovalEvidenceStore>
+  /** W-0144 CE2 卡 4 前置：任务执行意图写面（组合根闭包——launchCli 顶层
+   *  Map 同源 take；POST /execution/task-execution-launch 域检+形校验后调）。
+   *  缺席 = 路由 200 {ok:false, error:'unavailable'}（零臂降形）。 */
+  taskExecutionLaunch?: { setIntent: (sessionId: string, taskId: string, expectedRevision: number) => void }
 }
 
 export interface ExecutionDispatchResult {

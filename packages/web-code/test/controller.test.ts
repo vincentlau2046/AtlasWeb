@@ -1066,6 +1066,23 @@ describe('WebCodeController — task executions polling (W-0144 CE2 卡 3)', () 
     expect(controller.taskExecutions.getSnapshot()).toEqual(readyExecs)
   })
 
+  test('launchTaskExecution：POST 意图登记透传（ok 直证）+ 失败 false 降形', async () => {
+    const { connection } = stubConnection()
+    const calls: Array<Record<string, unknown>> = []
+    let ok = true
+    const controller = new WebCodeController({
+      ...connection,
+      launchTaskExecution: async (workspaceId: string, sessionId: string, taskId: string, expectedRevision: number) => {
+        calls.push({ workspaceId, sessionId, taskId, expectedRevision })
+        return ok
+      },
+    } as AtlasConnection)
+    expect(await controller.launchTaskExecution('ws1', 'sess-1', '7', 2)).toBe(true)
+    expect(calls).toEqual([{ workspaceId: 'ws1', sessionId: 'sess-1', taskId: '7', expectedRevision: 2 }])
+    ok = false
+    expect(await controller.launchTaskExecution('ws1', 'sess-1', '7', 2)).toBe(false)
+  })
+
   test('域变更清位 + 代际守卫：陈旧域响应落地零写（同族形）', async () => {
     const { controller, setPayload } = await execHarness()
     controller.setTaskExecutionsWorkspace('ws1')

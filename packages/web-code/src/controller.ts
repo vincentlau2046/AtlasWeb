@@ -521,6 +521,18 @@ export class WebCodeController {
   }
 
   /**
+   * W-0144 CE2 卡 4 前置：任务执行意图登记透传（POST task-execution-launch
+   * ——false = 登记未成，调用面零 submit（零 spawn）。
+   */
+  async launchTaskExecution(workspaceId: string, sessionId: string, taskId: string, expectedRevision: number): Promise<boolean> {
+    try {
+      return await this.connection.launchTaskExecution(workspaceId, sessionId, taskId, expectedRevision)
+    } catch {
+      return false
+    }
+  }
+
+  /**
    * W-0142 卡 1（W42c）：面板写消费——连接面写方法透传 + **回读纪律**（凡已
    * 发起写入都回读：accepted / outcome_unknown【结果未核实】/ hook_rejected
    * 【CT-05 可能已落盘】；conflict 等宿主前置面零自动回读——用户先看三值，

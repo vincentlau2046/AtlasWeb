@@ -9,6 +9,9 @@
  * TDD 先行（红→绿）：本文件先于实现落位。
  */
 import { describe, expect, test } from 'bun:test'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import type { SpawnSeam } from '../src/execution/upstream'
 
 // ---------------------------------------------------------------------------
@@ -570,5 +573,95 @@ describe('probeWorkspaceTrust · trust status CLI 代调解析形', () => {
     const probe = async (args: readonly string[]) => { seen = args; return { stdout: '{"effective":true}', stderr: '', code: 0 } }
     await probeWorkspaceTrust('atlas', '/tmp/ws1', probe)
     expect(seen).toEqual(['permissions', 'trust', 'status', '--json', '--version-contract', '1', '--cwd', '/tmp/ws1'])
+  })
+})
+
+// ---------------------------------------------------------------------------
+// 卡 4 前置接线：组合根意图面（launchCli 顶层 Map——upstream options 读面
+// take 语义 + routes options 写面；AC-1 全链活体宿主发起路径）
+// ---------------------------------------------------------------------------
+describe('createExecutionUpstream · taskExecutionFor 组合根读面（take 语义）', () => {
+  const line = (obj: unknown): string => `${JSON.stringify(obj)}\n`
+
+  function fakeSpawn(lines: string[], exitCode: number): { seam: SpawnSeam; calls: Array<{ args: string[] }> } {
+    type Listener = (chunk: Buffer) => void
+    const stdoutListeners: Listener[] = []
+    const closeListeners: Array<(code: number | null) => void> = []
+    const calls: Array<{ args: string[] }> = []
+    const child = {
+      stdout: { on: (_: string, l: Listener) => { stdoutListeners.push(l) } },
+      stderr: { on: () => {} },
+      stdin: { write: () => true, end: () => {}, on: () => {} },
+      on: (ev: string, l: (code: number | null) => void) => { if (ev === 'close') closeListeners.push(l) },
+      kill: () => { closeListeners.forEach((l) => l(null)) },
+    }
+    const seam: SpawnSeam = (_c, args) => {
+      calls.push({ args: [...args] })
+      queueMicrotask(() => {
+        stdoutListeners.forEach((l) => l(Buffer.from(lines.join(''))))
+        closeListeners.forEach((l) => l(exitCode))
+      })
+      return child as never
+    }
+    return { seam, calls }
+  }
+
+  test('意图一次性消费：首回合 argv 五旗标；次回合意图已清零旗标（take 后零滞留）', async () => {
+    const { createExecutionUpstream } = await import('../src/execution/upstream')
+    const intent = { taskId: '7', expectedRevision: 2 }
+    let taken = 0
+    const spawns: Array<Array<{ args: string[] }>> = [[], []]
+    const seams = spawns.map(records => {
+      const lines = [line({ type: 'result', subtype: 'success' })]
+      type Listener = (chunk: Buffer) => void
+      const stdoutListeners: Listener[] = []
+      const closeListeners: Array<(code: number | null) => void> = []
+      const child = {
+        stdout: { on: (_: string, l: Listener) => { stdoutListeners.push(l) } },
+        stderr: { on: () => {} },
+        stdin: { write: () => true, end: () => {}, on: () => {} },
+        on: (ev: string, l: (code: number | null) => void) => { if (ev === 'close') closeListeners.push(l) },
+        kill: () => { closeListeners.forEach((l) => l(null)) },
+      }
+      return { seam: ((_c: string, args: readonly string[]) => {
+        records.push({ args: [...args] })
+        queueMicrotask(() => {
+          stdoutListeners.forEach((l) => l(Buffer.from(lines.join(''))))
+          closeListeners.forEach((l) => l(0))
+        })
+        return child as never
+      }) as SpawnSeam }
+    })
+    let n = 0
+    const dir = mkdtempSync(join(tmpdir(), 'atlasweb-te-intent-'))
+    try {
+      const upstream = createExecutionUpstream({
+        actorId: () => 'conn-1',
+        workspaceDir: () => dir,
+        deliveryStorage: dir,
+        spawn: (c, a, o) => (++n === 1 ? seams[0]! : seams[1]!).seam(c, a, o),
+        pdeathsig: 'off',
+        trustProbe: async () => 'trusted',
+        taskExecutionFor: () => {
+          // take 语义（组合根闭包形——launchCli 顶层 Map 同构）：首次取走，次回零。
+          if (taken > 0) return undefined
+          taken += 1
+          return intent
+        },
+      } as never)
+      for (const round of [0, 1]) {
+        const done = new Promise<void>((resolve, reject) => {
+          upstream.onEvent(event => {
+            if (event.type === 'turn.completed') resolve()
+            if (event.type === 'turn.failed') reject(new Error('turn failed'))
+          })
+        })
+        await upstream.startSession!('ws1', round === 0 ? '执行任务' : '续跑')
+        await done
+      }
+      expect(spawns[0]![0]!.args.filter(a => a.startsWith('--task-execution')).length).toBe(5)
+      expect(spawns[1]![0]!.args.some(a => a.startsWith('--task-execution'))).toBe(false)
+      expect(taken).toBe(1) // take 后零滞留直证
+    } finally { rmSync(dir, { recursive: true, force: true }) }
   })
 })

@@ -97,9 +97,12 @@ export type TaskExecutionRow = {
 const EXECUTION_STATUSES = new Set(['running', 'completed', 'failed'])
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
-export function projectExecutionsFor(raw: unknown): Map<string, TaskExecutionRow[]> | 'unavailable' {
+export function projectExecutionsFor(raw: unknown): Map<string, TaskExecutionRow[]> | 'scope_denied' | 'unavailable' {
   if (!raw || typeof raw !== 'object') return 'unavailable'
   const pl = raw as Record<string, unknown>
+  // 仲裁订正（F4 独立探针矩阵）：scope_denied = 授权态分立（trust_required
+  // 同族显文）——禁以空数组承载未信任态。
+  if (pl.state === 'scope_denied') return 'scope_denied'
   if (pl.state !== 'ready' || !Array.isArray(pl.records)) return 'unavailable'
   const out = new Map<string, TaskExecutionRow[]>()
   for (const r of pl.records) {
@@ -167,11 +170,14 @@ const FAILED_HINTS: Record<string, string> = {
 
 /** W-0142 W42c：写 UI 分态呈现（零逻辑纯呈现——状态机在 taskWriteModel，
  *  装配在 TaskListPanel onOp；SSR 分态直测）。 */
-export function TaskWriteUi({ state, tasks, revision, onOp }: {
+export function TaskWriteUi({ state, tasks, revision, onOp, onExecuteTask, execRowsFor }: {
   state: WriteState
   tasks: ProjectEntry[]
   revision: number
   onOp: (op: WriteOp) => void
+  /** W-0144 CE2 卡 4 前置：任务执行发起（写形行内同钮——只读形行内同形）。 */
+  onExecuteTask?: (taskId: string, expectedRevision: number) => void
+  execRowsFor?: (taskId: string) => TaskExecutionRow[]
 }) {
   if (state.kind === 'idle') {
     return <>
@@ -188,8 +194,11 @@ export function TaskWriteUi({ state, tasks, revision, onOp }: {
                   data-needs-confirm={needsConfirm(action) ? 'true' : undefined}
                   onClick={() => onOp({ type: 'action', task, action })}>{ACTION_LABELS[action]}</button>
               ))}
+              {onExecuteTask && <button type="button" data-task-exec-start={task.id}
+                onClick={() => onExecuteTask(task.id, revision)}>执行</button>}
             </span>
           </div>
+          {execRowsFor && <TaskExecutionNote rows={execRowsFor(task.id)} />}
         </li>)}
       </ul>
     </>
@@ -241,7 +250,7 @@ export function TaskWriteUi({ state, tasks, revision, onOp }: {
   </div>
 }
 
-export function TaskListPanel({ snapshot, sessionId, projectList, executions, write }: {
+export function TaskListPanel({ snapshot, sessionId, projectList, executions, onExecuteTask, write }: {
   snapshot: unknown
   sessionId: string
   projectList?: unknown
@@ -249,6 +258,9 @@ export function TaskListPanel({ snapshot, sessionId, projectList, executions, wr
    *  整体 unavailable；按 taskId 归并呈现关联区）。缺席 = 零区（W41/W42 形
    *  零回归）。 */
   executions?: unknown
+  /** W-0144 CE2 卡 4 前置：任务执行发起（装配面 = 意图 POST + 回合提交链）。
+   *  缺席 = 零钮（W41/W42 形零回归）。expectedRevision = 项目列计数器现值。 */
+  onExecuteTask?: (taskId: string, expectedRevision: number) => void
   /** W-0142 W42c：写 face 装配（create/update 走 controller——回读纪律由其
    *  承载；refresh = 轮询拉取）。缺席 = W41 只读形（零回归）。 */
   write?: {
@@ -265,7 +277,7 @@ export function TaskListPanel({ snapshot, sessionId, projectList, executions, wr
   const project = projectList === undefined ? null : projectTasksFor(projectList)
   const execs = executions === undefined ? null : projectExecutionsFor(executions)
   const execRowsFor = (taskId: string): TaskExecutionRow[] =>
-    execs !== null && execs !== 'unavailable' ? execs.get(taskId) ?? [] : []
+    execs !== null && execs !== 'unavailable' && execs !== 'scope_denied' ? execs.get(taskId) ?? [] : []
   const canWrite = write !== undefined && project !== null && project !== 'unavailable'
 
   const runWrite = (request: { verb: 'create' | 'update'; input: Parameters<typeof write.create>[0] | Parameters<typeof write.update>[0] }, seq: number, state: WriteState): void => {
@@ -318,8 +330,10 @@ export function TaskListPanel({ snapshot, sessionId, projectList, executions, wr
         ? null // virgin 列（revision=0 零任务）零渲染（单形——W41 只读消费零回归；write 在场 = 空列表「新建任务」入口形 SDD）
         : <details className="webcode-task-list webcode-task-project" open data-project-tasks>
           <summary>项目列（CLI/TUI 共列） · 已完成 {project.tasks.filter(t => t.status === 'completed').length}/{project.tasks.length} · revision 计数器 {project.revision}</summary>
+          {execs === 'scope_denied' && <div data-task-executions-trust role="status">工作区尚未授信（trust）——执行记录需授信后可见，请在信任对话框授信后重试。</div>}
           {canWrite
-            ? <TaskWriteUi state={writeState} tasks={project.tasks} revision={project.revision} onOp={onOp} />
+            ? <TaskWriteUi state={writeState} tasks={project.tasks} revision={project.revision} onOp={onOp}
+                onExecuteTask={onExecuteTask} execRowsFor={execRowsFor} />
             : <ul>
                 {project.tasks.map(task => <li key={task.id}>
                   <strong>#{task.id} {task.subject}</strong>
@@ -328,6 +342,7 @@ export function TaskListPanel({ snapshot, sessionId, projectList, executions, wr
                     {task.owner && <span> · 负责人 {task.owner}</span>}
                   </div>
                   <TaskExecutionNote rows={execRowsFor(task.id)} />
+                  {onExecuteTask && <button type="button" data-task-exec-start={task.id} onClick={() => onExecuteTask(task.id, project.revision)}>执行</button>}
                 </li>)}
               </ul>}
         </details>

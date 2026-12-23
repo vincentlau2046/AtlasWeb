@@ -910,6 +910,15 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
         </div>
         {taskView?.key === draftKey && conversation.sessionId &&
           <TaskListPanel sessionId={conversation.sessionId} snapshot={taskView.snapshot} projectList={projectTasks} executions={taskExecutions}
+            {...(fileApiWsId !== null && execution !== null ? {
+              // W-0144 CE2 卡 4 前置：任务执行发起链（意图 POST → 回合提交——
+              // take 语义 = 提交回合即绑定；false = 登记未成零 submit 零 spawn）。
+              onExecuteTask: (taskId: string, expectedRevision: number) => {
+                void controller.launchTaskExecution(fileApiWsId!, conversation.sessionId, taskId, expectedRevision).then(ok => {
+                  if (ok) void execution!.submit(`执行任务 #${taskId}`).catch(() => {})
+                })
+              },
+            } : {})}
             {...(fileApiWsId !== null ? {
               // W-0142 卡 1（W42c）：写 face 装配（controller 消费——回读纪律由
               // controller 承载；refresh = 即时轮询拉取；workspaceId = fileApiWsId

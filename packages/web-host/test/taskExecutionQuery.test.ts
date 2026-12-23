@@ -65,6 +65,15 @@ describe('queryTaskExecution · get 代调解析（实勘形 fail-closed）', ()
     expect(await queryTaskExecution('atlas', '/tmp/ws1', REC.execution_id, bad({ sequence: -1 }))).toMatchObject({ state: 'unavailable' })
   })
 
+  test('scope_denied 分立形（F4 仲裁订正——卡 3 实勘「未信任=空数组」判定线废止）：error 先判', async () => {
+    const { queryTaskExecution, listTaskExecutions } = await import('../src/execution/taskExecutionQuery')
+    const denied = execOf(JSON.stringify({ v: 1, error: 'scope_denied' }))
+    expect(await queryTaskExecution('atlas', '/tmp/ws1', REC.execution_id, denied)).toMatchObject({ state: 'scope_denied' })
+    expect(await listTaskExecutions('atlas', '/tmp/ws1', denied)).toMatchObject({ state: 'scope_denied' })
+    // 空数组 = trusted 无记录自然形（非授权态承载——禁混族）。
+    expect(await listTaskExecutions('atlas', '/tmp/ws1', execOf(JSON.stringify({ v: 1, executions: [] })))).toMatchObject({ state: 'ready', records: [] })
+  })
+
   test('argv 形：tasks executions get <id> --json --version-contract 1 --cwd（零 shell 分立族）', async () => {
     const { queryTaskExecution } = await import('../src/execution/taskExecutionQuery')
     let seen: readonly string[] = []

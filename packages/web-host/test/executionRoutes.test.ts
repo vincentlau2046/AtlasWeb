@@ -91,6 +91,7 @@ function makeHttpHost(execution: boolean, opts?: {
   mcpPanel?: NonNullable<Parameters<typeof createHttpHost>[0]["execution"]>["mcpPanel"]
   sessionCreator?: (input: { workspaceId: string; text: string; forkFromSessionId?: string }) => Promise<string>
   forkTargetInDomain?: (workspaceId: string, sessionId: string) => boolean | Promise<boolean>
+  taskExecutionLaunch?: { setIntent: (sessionId: string, taskId: string, expectedRevision: number) => void }
 }) {
   const sessionHost: SessionHost = createSessionHost({ productId: 'atlascode', scopes: [{ scopeId: 'main', storageDir: '/tmp/does-not-matter' }] })
   const auth = createLaunchAuth({ secret: 'test-secret-0123456789abcdef' })
@@ -110,6 +111,7 @@ function makeHttpHost(execution: boolean, opts?: {
       workspaceAuth: ws,
       ...(opts?.mcpPanel ? { mcpPanel: opts.mcpPanel } : {}),
       ...(opts?.forkTargetInDomain !== undefined ? { forkTargetInDomain: opts.forkTargetInDomain } : {}),
+      ...(opts?.taskExecutionLaunch !== undefined ? { taskExecutionLaunch: opts.taskExecutionLaunch } : {}),
     }
   }
   const server = createHttpHost({ sessionHost, auth, personal: !!opts?.mcpPanel, ...(executionOpt !== undefined ? { execution: executionOpt } : {}) })
@@ -645,5 +647,55 @@ describe('W43b planArm：同守卫链复用（卡 2）', () => {
     const id2 = (ev2.payload as { approvalId: string }).approvalId
     expect(routes.planArm('ws1', 'sess1', id2)).toBeUndefined()
     expect(routes.approvalPreview('ws1', 'sess1', id2)?.command).toBe('echo cmd-preview')
+  })
+})
+
+// —— W-0144 CE2 卡 4 前置：任务执行意图登记面（POST /execution/
+// task-execution-launch——组合根写面闭包注入；形校验 + 域检 + 直证）。
+describe('W-0144 CE2: POST /execution/task-execution-launch 意图面', () => {
+  async function makeWithLaunchSpy() {
+    const seen: Array<Record<string, unknown>> = []
+    const { server, port, cookie } = await makeHttpHost(true, {
+      taskExecutionLaunch: {
+        setIntent: (sessionId: string, taskId: string, expectedRevision: number) => { seen.push({ sessionId, taskId, expectedRevision }) },
+      },
+    })
+    hosts.push({ close: () => server.close() })
+    return { server, port, cookie, seen }
+  }
+
+  test('形校验：sessionId/taskId 缺失或 expectedRevision 非负整数 → 400 invalidRequest（零写面触达）', async () => {
+    const { port, cookie, seen } = await makeWithLaunchSpy()
+    const origin = `http://127.0.0.1:${port}`
+    const base = `${origin}/execution/task-execution-launch`
+    // 域检先于形校验（approval-save 先例形）——形腿带授权 ws。
+    for (const body of [{ workspaceId: 'ws1' }, { workspaceId: 'ws1', sessionId: 's1' }, { workspaceId: 'ws1', sessionId: 's1', taskId: '' }, { workspaceId: 'ws1', sessionId: 's1', taskId: '7', expectedRevision: -1 }, { workspaceId: 'ws1', sessionId: 's1', taskId: '7', expectedRevision: 1.5 }]) {
+      const r = await fetch(base, { method: 'POST', headers: { host: `127.0.0.1:${port}`, cookie, 'content-type': 'application/json', origin }, body: JSON.stringify(body) })
+      expect(r.status).toBe(400)
+    }
+    expect(seen).toEqual([])
+  })
+
+  test('域检：未授权工作区 → 403 workspaceNotGranted（写面零触达）', async () => {
+    const { port, cookie, seen } = await makeWithLaunchSpy()
+    const origin = `http://127.0.0.1:${port}`
+    const r = await fetch(`${origin}/execution/task-execution-launch`, {
+      method: 'POST', headers: { host: `127.0.0.1:${port}`, cookie, 'content-type': 'application/json', origin },
+      body: JSON.stringify({ workspaceId: 'ws-unknown', sessionId: 's1', taskId: '7', expectedRevision: 2 }),
+    })
+    expect(r.status).toBe(403)
+    expect(seen).toEqual([])
+  })
+
+  test('合法形 → 200 {ok:true} + 写面直证（sessionId/taskId/expectedRevision 逐字）', async () => {
+    const { port, cookie, seen } = await makeWithLaunchSpy()
+    const origin = `http://127.0.0.1:${port}`
+    const r = await fetch(`${origin}/execution/task-execution-launch`, {
+      method: 'POST', headers: { host: `127.0.0.1:${port}`, cookie, 'content-type': 'application/json', origin },
+      body: JSON.stringify({ workspaceId: 'ws1', sessionId: 'sess-1', taskId: '7', expectedRevision: 2 }),
+    })
+    expect(r.status).toBe(200)
+    expect(await r.json()).toEqual({ ok: true })
+    expect(seen).toEqual([{ sessionId: 'sess-1', taskId: '7', expectedRevision: 2 }])
   })
 })
