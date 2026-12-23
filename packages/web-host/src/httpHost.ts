@@ -81,6 +81,14 @@ export interface HttpHostOptions {
    *  探针产出透传；--cwd = workspaceAuth.workspaceDir 归一 canonical 源；
    *  cli 由组装面闭包绑定（launchCli cliPath 同源——upstream/trustCommand 族）。 */
   taskListProbe?: { readTaskList: (cwd: string) => import('./execution/taskListProbe').TaskListResult | Promise<import('./execution/taskListProbe').TaskListResult> }
+  /** W-0142 卡 1（W42b）：项目任务写 face（POST /execution/tasks-create|
+   *  tasks-update——taskWrite 适配器产出分态映射；dir = 服务端绑定项目根
+   *  （body cwd 零涉）；input = 原始 body（适配器白名单闭集校验——宿主前置
+   *  拒绝不启动写 CLI）；cli 由组装面闭包绑定。 */
+  taskWrite?: {
+    createTask(dir: string, input: unknown): Promise<import('./execution/taskWriteProbe').TaskWriteResult>
+    updateTask(dir: string, input: unknown): Promise<import('./execution/taskWriteProbe').TaskWriteResult>
+  }
   /**
    * 可选 fence 扩展（W-USE-1 格 4）：--host 显式配置时传入（裸 IP/localhost
    * 字面量）→ 允许 Host 集合 = {loopback 族, 该精确值}；未配置 = 既有
@@ -499,6 +507,49 @@ export function createHttpHost(options: HttpHostOptions): Server {
               if (code === 'invalidRequest') sendJson(res, 400, { code: 'invalidRequest', message: 'invalid ask answers payload', retryable: false })
               else sendJson(res, 500, { error: 'internal', detail: String((error as Error)?.stack ?? error).slice(0, 300) })
             }
+            return
+          }
+          // W-0142 卡 1（W42b）：项目任务写 face（POST /execution/tasks-create
+          // |tasks-update——taskWrite 适配器产出分态映射；同源 fence + 域检先行
+          // 零写外呼；宿主前置拒绝 400；失败体 {state:'error', code,
+          // currentRevision?} 统一形；未发起（unavailable）与已发起未知
+          // （outcome_unknown→502）分立——SDD 响应契约）。
+          if (sub === 'tasks-create' || sub === 'tasks-update') {
+            res.setHeader('Cache-Control', 'no-store')
+            if (origin !== 'http://' + req.headers.host || !isLoopbackRequest({ host: req.headers.host, origin })) {
+              sendJson(res, 403, { error: 'localConfirmationRequired' })
+              return
+            }
+            const body = await readJsonBody(req)
+            if (body === null || typeof body !== 'object') {
+              sendJson(res, 400, { state: 'error', code: 'invalid_request' })
+              return
+            }
+            const { workspaceAuth } = options.execution!
+            const ws = (body as Record<string, unknown>).workspaceId
+            if (typeof ws !== 'string' || !workspaceAuth.isGranted(ws)) {
+              sendJson(res, 403, { state: 'error', code: 'workspaceNotGranted' }) // 域检先行——写 CLI 零外呼
+              return
+            }
+            const wsDir = workspaceAuth.workspaceDir(ws)
+            if (wsDir === undefined || options.taskWrite === undefined) {
+              sendJson(res, 503, { state: 'error', code: 'unavailable' }) // 未发起分立
+              return
+            }
+            const result = sub === 'tasks-create'
+              ? await options.taskWrite.createTask(wsDir, body)
+              : await options.taskWrite.updateTask(wsDir, body)
+            if (result.state === 'accepted') {
+              sendJson(res, 200, result)
+              return
+            }
+            const status = result.code === 'invalid_request' ? 400
+              : result.code === 'scope_denied' || result.code === 'workspaceNotGranted' ? 403
+              : result.code === 'task_not_found' ? 404
+              : result.code === 'revision_conflict' || result.code === 'hook_rejected' ? 409
+              : result.code === 'outcome_unknown' ? 502
+              : 503 // storage_error / unavailable
+            sendJson(res, status, result)
             return
           }
           // 格 5（④ 新建会话）：POST /execution/sessions——body 裸形
