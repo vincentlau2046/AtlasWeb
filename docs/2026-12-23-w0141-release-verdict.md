@@ -40,7 +40,7 @@
 - 格I：docs/2026-12-23-gezi-i-0168-pairing.md **CLOSED**（三腿全绿）
 - 格J：真值表 5/5 GREEN @7b8c902（attestation 重签 + EXPECTED 四锚同步 + clean-candidate 自闭）
 
-## 6. 发布后链（直验三层 + live 升级——F4 publish @atlaswork latest 0.1.41 后实测）
+## 5. 发布后链（直验三层 + live 升级——F4 publish @atlaswork latest 0.1.41 后实测）
 
 - **层1 registry tgz 逐字节 cmp**：atlaswork（npmmirror）≡ 候选件 7df2db66… **BYTE-IDENTICAL**；atlasharness（registry.npmjs.org——npmmirror 元数据滞后 ETARGET 同 0.1.38 CDN 窗形）≡ 候选件 61642c4c… **BYTE-IDENTICAL**。
 - **层2 packument integrity 双 org**：`sha512-KENXsz1N…mpLlRQ==` / `sha512-B5VXWGBx…umpLlRQ==` = 构建面 sha512Base64 恰合（F4 publish 回执逐位对）。
