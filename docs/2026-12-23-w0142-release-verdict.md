@@ -38,3 +38,11 @@
 - CE0/CE1 共审：Web 侧四点意见全数入合流（六项终裁全采——owner=execution_id / 落盘登记 / 旗标并设 / cwd_realpath 宿主保证已落码 / snapshot 零增列 / turn_id 案 A 双侧闭）；W-0142 写面 ≠ 执行绑定承诺分界入卡。
 - 词表：本波零新增豁免呈请。
 - 待办移交：W43（Plan——引擎 0.1.169 pin bump 随行裁）；CE2 候双签合流契约卡。
+
+## 5. 发布后链（直验三层 + live 升级——F4 publish 双 org 后实测）
+
+- **层1 registry tgz 逐字节 cmp**：atlaswork + atlasharness（registry.npmjs.org——**npmmirror 复制延迟窗实锚**：元数据/integrity 先活、tarball 404 滞后约 2 分钟窗内轮询自愈，同 0.1.38/0.1.41 窗形三度记档）≡ 候选件 8a8ab395…/65966f86… **BYTE-IDENTICAL**。
+- **层2 packument integrity 双 org**：`sha512-LLCDKcyU…bFgKnS+A==` / `sha512-tj3TkKRU…LWlgbFgKnS+A==` = 构建面 sha512Base64 恰合。
+- **层3 隔离安装实跑**：`npm install @atlaswork/atlasweb@0.1.42 @atlaswork/atlascode@0.1.168` → `atlasweb --version` = **0.1.42** ∧ `atlas --version` = **0.1.168** + carrier `{0.1.168, 31cfde30…a49b}` + 装后引擎锚 `4aebde3e2253b336…` = 格I 腿① 恒等 + **特征字面**（`data-project-new`/`tasks-create` 于 app chunk index-jStcfenh.js 双锚在役——W42 写面随装实证）。
+- **live :8940 升级**：settings 备份 `settings.json.bak-w0142-20261223` → stop → web pkg `@atlasharness/atlasweb@0.1.42`（carrier 核）+ 引擎全局 0.1.168 不动（沿袭核）→ start（pid 353242；secret-file 持久 cookie 200 用户无感）。
+- **live 浏览器级抽验全绿**（真件 0.1.42 页面实驱——本波升格：0.1.41 API 面 + 本波浏览器面）：真回合「你好！👋」终局 + 模型回显 iff/glm-5.3-flash；**项目节写钮 2 形**（新建 + completed 条目「重新打开」——迁移闭集正确形；5 形 = e2e 语境 2 pending 任务形，闭集语义同源）；**本会话节恒只读零钮**（C3-(a) 不变式活体）；**UI 写 → CLI list 双向环复验 ✓**（面板「新建任务」→ `live 写面复验-0142` → revision 计数器 2→3 + 待处理钮形（开始/标记完成）→ **独立 CLI list 回读 rev 3 任务在列**）。console 5 errors = 既知瞬态 404（model 首拍 + task-snapshot 启动窗——polish 池既有 nit，非 W42 涉）。
