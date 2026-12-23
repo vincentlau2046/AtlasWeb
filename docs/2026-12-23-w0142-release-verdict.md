@@ -1,7 +1,7 @@
 # W-0142 @0.1.42 判定单（gate report）
 
 - 成文：2026-12-23（卡 1 收口）；回票对象：Atlasweb-F4（发布托管 + 复核）+ Atlasweb-review（预审六焦点复验）
-- 判定：**GO**——0.1.42 候选件齐备，验证面全绿（bun 全仓 1215 pass / 1 skip / 0 fail + pw canon {{PW}}），提请发布序执行（F4 托管——预授权在档）。
+- 判定：**GO**——0.1.42 候选件齐备，验证面全绿（bun 全仓 1215 pass / 1 skip / 0 fail + pw canon 133 passed / 0 failed @27.0m），提请发布序执行（F4 托管——预授权在档）。
 - 工单：docs/2026-12-23-w0142-web-ticket.md（**v1.0 @5bf6b18 双签源**；F4 会签 + review 预审六焦点「W42a–d 落码开工」签认 + CT1 对表腿折入终闭在案）
 - 波链：393ccec（草案 v0.1）→ 5bf6b18（v1.0 双签 + CT1 对表腿 T1–T5 映射折入）→ d26683d（W42a 只读断言锁定）→ f19990e（W42b 宿主写适配器 + 双 POST）→ 9c5311b（W42c 面板写 UI + 状态机 + connection/controller 写消费）→ 546cd4f（W42d pw 活体腿）→ d55f3c6（bump 0.1.42 + **tag v0.1.42 = post-bump HEAD**——release-point 顺序规则第二执行）
 
@@ -29,7 +29,7 @@
 ## 3. 验证面（全绿）
 
 - bun 全仓：**1215 pass / 1 skip / 0 fail**（126 文件 4264 expect；post-bump 终跑；含词表负腿 + 版本四点契约 0.1.42 + 格J 5/5）
-- pw canon：**{{PW}}**（发布候选件 0.1.42 × 真件 0.1.168；含 w0141 读腿 + w0142 写腿活体）
+- pw canon：**133 passed / 0 failed（27.0m）**（发布候选件 0.1.42 × 真件 0.1.168；含 w0141 读腿 + w0142 写腿活体双向环）。三次跑账如实记档：第一跑 1 fail = W41 腿「项目节零 button」冻结项被 W42c 写 UI 合法超越（5 = 新建 + 2 任务 × 开始/完成——迁移闭集正确呈现非回归）→ 工单变更冻结项迁形 @1f9276d（**本会话节恒只读零写入口**承继断言；SSR 腿 write 缺席零钮仍锁 0.1.41 只读形——非删断言换绿）；第二跑 1 fail = wui1 stagger 动画时序采样 flake（全载机器形——单腿复跑 18/18 绿 @7.7s 实证）；第三跑终绿零红。
 - 格I/格J：pin 零 bump 零重签——attestation 锚 0.1.168/4aebde3e 续役，格J 5/5 原针绿（suites 计数随本判定单订正为信息面）
 
 ## 4. 随行账
