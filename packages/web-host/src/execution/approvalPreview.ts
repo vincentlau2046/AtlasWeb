@@ -1,3 +1,5 @@
+import { readPlanArm, type PlanArmView } from './planArm'
+
 export type ApprovalReason = 'ordinary_ask' | 'explicit_ask' | 'safety_check' | 'unknown'
 
 export interface ApprovalPreview {
@@ -7,13 +9,22 @@ export interface ApprovalPreview {
   purpose?: string
   /** W4-S1：B 卡触发原因四值（engine 0.1.157 wire；缺席 = 未报告面）。 */
   reason?: ApprovalReason
+  /** W43a：计划臂视图（kind=plan 消费面——校验族全检输出；卡 3 面板
+   *  data-approve 面唯一闸 = canApprove，不可批形零 body 材料外泄）。 */
+  plan?: PlanArmView
   canApprove: boolean
 }
 
-export function readApprovalPreview(tool: string, kind: unknown, digest: Record<string, unknown>, purpose: unknown, reason?: ApprovalReason): ApprovalPreview {
+export function readApprovalPreview(tool: string, kind: unknown, digest: Record<string, unknown>, purpose: unknown, reason?: ApprovalReason, plan?: unknown): ApprovalPreview {
   const unsafe = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028-\u202e\u2060-\u206f\u00ad]/
   const description = typeof purpose === 'string' && Buffer.byteLength(purpose) <= 256
     && !unsafe.test(purpose) && !/[\n\t]/.test(purpose) ? { purpose } : {}
+  // W43a：计划臂分支（严格识别 ExitPlanMode ∧ kind=plan——校验族全检；
+  // absent/too_large/未知形 fail-closed + 预注 1 结构性禁形地基）。
+  if (tool === 'ExitPlanMode' && kind === 'plan') {
+    const view = readPlanArm(tool, kind, digest, plan)
+    if (view !== undefined) return { ...description, reason, plan: view, canApprove: view.canApprove }
+  }
   const command = (digest.fields as { command?: unknown } | undefined)?.command
   if (kind === 'command' && ['Bash', 'PowerShell'].includes(tool) && digest.state === 'complete'
     && typeof command === 'string' && command.trim() && Buffer.byteLength(command) <= 8192 && !unsafe.test(command)) {
