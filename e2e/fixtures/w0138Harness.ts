@@ -233,6 +233,9 @@ export async function startW0138Env(opts: {
   }
   if (opts.trustSeed === true && opts.autoCapable === true) {
     seedProbe = {}
+    // W-0144 卡 4 单给 seed 前置 → stageA「无信任种子」形须复元（分段证据
+    // 判据 = 三段各态隔离，前置 seed 污染 = stageA 假过形禁）。
+    rmSync(join(configDir, '.atlas.json'), { force: true })
     seedProbe.stageA = (await probeCapabilities(installDir, homeDir, configDir, workspaceDir)).reason
     writeFileSync(join(configDir, '.atlas.json'), JSON.stringify({ projects: { [realpathSync(workspaceDir)]: { hasTrustDialogAccepted: true } } }), 'utf8')
     writeSeedSettings(configDir, mockPort, '__unset__')
