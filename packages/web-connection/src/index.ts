@@ -114,6 +114,9 @@ export interface AtlasConnection {
   /** W-0140 卡 1：答案提交（POST /execution/asks/:askId/answers；409 = 一次性
    *  alreadyAnswered / 404 = miss 同形 / 400 = 原子性——AtlasConnectionError 面）。 */
   answerAsk(workspaceId: string, sessionId: string, askId: string, payload: { answers: Record<string, string>; annotations?: Record<string, Record<string, unknown>> }): Promise<void>
+  /** W-0141 卡 1：项目列读 face（GET /execution/tasks-list——探针产出透传；
+   *  scope_denied/unavailable 原样透传——呈现侧 fail-closed 镜像）。 */
+  fetchProjectTasks(workspaceId: string): Promise<{ state: string; revision?: number; tasks?: Array<Record<string, unknown>> }>
   /**
    * W-SIDE-1 T1（工单 docs/2026-12-06-sidebar-pin-group-ticket.md §2）：侧栏
    * pin/group 状态投影 + 置顶。URL 携 scopeId 同形（v1.1 建议 1：
@@ -456,6 +459,20 @@ export async function connect(config: AtlasConnectionConfig): Promise<AtlasConne
       let errBody: { code?: string } | null = null
       try { errBody = await res.json() as { code?: string } } catch { /* 形缺省 */ }
       throw new AtlasConnectionError(errBody?.code ?? `answerAsk failed: HTTP ${res.status}`, errBody?.code ?? 'httpError', res.status)
+    },
+    /** W-0141 卡 1：项目列读 face（GET /execution/tasks-list——探针产出透传；
+     *  scope_denied/unavailable 原样透传供呈现侧 fail-closed 镜像；HTTP 错误
+     *  → unavailable 降形——轮询面自愈非阻断）。 */
+    fetchProjectTasks: async (workspaceId: string): Promise<{ state: string; revision?: number; tasks?: Array<Record<string, unknown>> }> => {
+      const res = await doFetch(`${base}/execution/tasks-list?workspaceId=${encodeURIComponent(workspaceId)}`, { headers: headers() })
+      let body: unknown
+      try { body = await res.json() } catch { return { state: 'unavailable' } }
+      if (!res.ok) return { state: 'unavailable' }
+      if (typeof body !== 'object' || body === null) return { state: 'unavailable' }
+      const rec = body as Record<string, unknown>
+      if (rec.state === 'scope_denied' || rec.state === 'unavailable') return { state: rec.state }
+      if (rec.state !== 'ready' || !Number.isInteger(rec.revision) || !Array.isArray(rec.tasks)) return { state: 'unavailable' }
+      return { state: 'ready', revision: rec.revision as number, tasks: rec.tasks as Array<Record<string, unknown>> }
     },
     getSidebarState: opts => request(`ui/sidebar?scopeId=${encodeURIComponent(scope(opts))}`),
     setPinned: async (sessionId, pinned, opts) => {

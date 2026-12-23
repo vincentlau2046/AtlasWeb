@@ -22,7 +22,8 @@ import { MarkdownDelegateProvider } from '@atlasweb/web-primitives'
 import { connect, type AtlasConnection, type AtlasConnectionConfig } from '@atlasweb/web-connection'
 import { WebCodeController,
   type OpenTarget, type SearchModel, type SessionListModel,
-  type SessionTitleState, type SidebarModel, type TargetMessageState, type SessionModelRef, type PendingAskEntry } from './controller.ts'
+  type SessionTitleState, type SidebarModel, type TargetMessageState, type SessionModelRef, type PendingAskEntry,
+  type ProjectTasksPayload } from './controller.ts'
 import type { ConversationModel } from './projection.ts'
 import { createSessionScopeAdapter } from './sessionScope.ts'
 import { readAnchor } from './readingAnchor.ts'
@@ -174,6 +175,8 @@ interface ConversationStandardProps {
   useSessionModel: <S>(sel: (snapshot: SessionModelRef | null) => S) => S
   /** W-0140 卡 1：AC-06 pending ask 投影（当前会话域）。 */
   useAsks: <S>(sel: (snapshot: PendingAskEntry[]) => S) => S
+  /** W-0141 卡 1：项目列（CLI/TUI 共列）轮询投影（工作区作用域）。 */
+  useProjectTasks: <S>(sel: (snapshot: ProjectTasksPayload) => S) => S
   /** B2：执行面状态（config.execution 注入时才有）。 */
   useExecution?: <S>(sel: (snapshot: ExecutionStatusModel) => S) => S
   /** B3 增量①：workspace 列表选择（config.execution.workspaces 在场时才有）。 */
@@ -448,12 +451,17 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
   // 页面级装配（非组件上下文）——subscribe/setInterval 直挂零卸载面）。
   if (workspaceSelection !== null && execution !== null) {
     controller.setAskPollWorkspace(workspaceSelection.getSnapshot())
+    controller.setProjectTasksWorkspace(workspaceSelection.getSnapshot()) // W-0141 卡 1：项目列域绑定同壳
     workspaceSelection.subscribe(() => {
       controller.setAskPollWorkspace(workspaceSelection.getSnapshot())
+      controller.setProjectTasksWorkspace(workspaceSelection.getSnapshot())
     })
     const askTimer = setInterval(() => {
       const ws = workspaceSelection.getSnapshot()
-      if (ws !== null) void controller.pollPendingAsks(ws)
+      if (ws !== null) {
+        void controller.pollPendingAsks(ws)
+        void controller.pollProjectTasks(ws) // W-0141 卡 1：项目列轮询同壳同拍
+      }
     }, 3000)
     askTimer.unref?.() // 测试面：interval 不持事件循环（bun test 不悬挂；浏览器无此面零涉）
   }
@@ -463,7 +471,7 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
     key: 'conversation',
     id: 'web-code.conversation',
     label: 'Conversation',
-    inject: (): { hooks: { sessionList: ObservableSnapshot<SessionListModel>; conversation: ObservableSnapshot<ConversationModel>; targetMessage: ObservableSnapshot<TargetMessageState | null>; sessionModel: ObservableSnapshot<SessionModelRef | null>; asks: ObservableSnapshot<PendingAskEntry[]>; execution?: ObservableSnapshot<ExecutionStatusModel>; workspaceSelection?: { getSnapshot(): string | null; subscribe(fn: () => void): () => void; select(workspaceId: string): void } } } => ({
+    inject: (): { hooks: { sessionList: ObservableSnapshot<SessionListModel>; conversation: ObservableSnapshot<ConversationModel>; targetMessage: ObservableSnapshot<TargetMessageState | null>; sessionModel: ObservableSnapshot<SessionModelRef | null>; asks: ObservableSnapshot<PendingAskEntry[]>; projectTasks: ObservableSnapshot<ProjectTasksPayload>; execution?: ObservableSnapshot<ExecutionStatusModel>; workspaceSelection?: { getSnapshot(): string | null; subscribe(fn: () => void): () => void; select(workspaceId: string): void } } } => ({
       hooks: {
         sessionList: controller.sessionList,
         conversation: controller.conversation,
@@ -472,6 +480,8 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
         sessionModel: controller.sessionModel,
         // W-0140 卡 1：AC-06 pending ask 投影（轮询面 F4 裁①）。
         asks: controller.asks,
+        // W-0141 卡 1：项目列（CLI/TUI 共列）轮询投影（R-4 双列分节分列）。
+        projectTasks: controller.projectTasks,
         ...(execution !== null ? { execution: execution.status } : {}),
         ...(workspaceSelection !== null ? { workspaceSelection } : {}),
       },
@@ -480,6 +490,7 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
     const conversation = standard.useConversation(snapshot => snapshot)
     const sessionModel = standard.useSessionModel(snapshot => snapshot)
     const asks = standard.useAsks(snapshot => snapshot)
+    const projectTasks = standard.useProjectTasks(snapshot => snapshot) // W-0141 卡 1：项目列投影（面板分节消费）
     const title = standard.useSessionList(list => list.rows.find(row => row.id === conversation.sessionId)?.title)
     const [derive, setDerive] = useState<{ sessionId: string; title: string; workspaceId: string } | null>(null)
     // W3 会话级权限态（宿主持有——模型类失败零复位 = 正交判据本体；Bypass
@@ -882,7 +893,7 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
         )}
         </div>
         {taskView?.key === draftKey && conversation.sessionId &&
-          <TaskListPanel sessionId={conversation.sessionId} snapshot={taskView.snapshot} />}
+          <TaskListPanel sessionId={conversation.sessionId} snapshot={taskView.snapshot} projectList={projectTasks} />}
         <DeliverablesCard key={'delivery:' + draftKey} conversation={conversation} workspace={fileApiWsId}
           revision={exec?.terminal?.id} openFile={openFile} />
       </div>

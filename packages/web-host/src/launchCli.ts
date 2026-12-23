@@ -46,6 +46,7 @@ import { createSessionHost, type SessionHost } from './sessionHost'
 import { createLaunchAuth } from './auth'
 import { createHttpHost } from './httpHost'
 import { checkCli } from './execution/cliHealth'
+import { readTaskList } from './execution/taskListProbe'
 import { createTrustCli, TrustSelections, type TrustSurface } from './trustSelection'
 import { controlFilePath, readControlFile, removeControlFile, writeControlFile } from './controlSidecar'
 import { createExecutionUpstream } from './execution/upstream'
@@ -347,6 +348,9 @@ export async function main(argv: string[]): Promise<void> {
     ...(args.staticDir !== undefined ? { staticDir: args.staticDir } : {}),
     ...(args.host !== undefined ? { allowedExtraHost: args.host } : {}),
     ...(execution !== undefined ? { execution } : {}),
+    // W-0141 卡 1：项目列读 face（cli 由闭包绑 = --cli-path 同源——upstream/
+    // trustCommand 族；--cwd 由消费面传 workspaceDir）。
+    ...(execution !== undefined ? { taskListProbe: { readTaskList: (cwd: string) => readTaskList(args.cliPath ?? 'atlas', cwd) } } : {}),
   })
   await sessionHost.start()
   await new Promise<void>(resolve => server.listen(args.port, args.host ?? '127.0.0.1', resolve))

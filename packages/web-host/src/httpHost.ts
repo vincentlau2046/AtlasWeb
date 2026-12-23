@@ -77,6 +77,10 @@ export interface HttpHostOptions {
      *  （见 ExecutionRoutesOptions.forkTargetInDomain）。 */
     forkTargetInDomain?: (workspaceId: string, sessionId: string) => boolean | Promise<boolean>
   }
+  /** W-0141 卡 1：项目列读 face（GET /execution/tasks-list——readTaskList
+   *  探针产出透传；--cwd = workspaceAuth.workspaceDir 归一 canonical 源；
+   *  cli 由组装面闭包绑定（launchCli cliPath 同源——upstream/trustCommand 族）。 */
+  taskListProbe?: { readTaskList: (cwd: string) => import('./execution/taskListProbe').TaskListResult | Promise<import('./execution/taskListProbe').TaskListResult> }
   /**
    * 可选 fence 扩展（W-USE-1 格 4）：--host 显式配置时传入（裸 IP/localhost
    * 字面量）→ 允许 Host 集合 = {loopback 族, 该精确值}；未配置 = 既有
@@ -710,6 +714,24 @@ export function createHttpHost(options: HttpHostOptions): Server {
             return
           }
           const ws = url.searchParams.get('workspaceId') ?? ''
+          // W-0141 卡 1：项目列读 face（GET /execution/tasks-list——readTaskList
+          // 探针透传；域检先行零探针外呼；--cwd = workspaceDir canonical 源；
+          // no-store 禁缓存——任务清单即时性面）。
+          if (sub === 'tasks-list') {
+            res.setHeader('Cache-Control', 'no-store')
+            if (!workspaceAuth.isGranted(ws)) {
+              sendJson(res, 403, { error: 'workspace not granted', code: 'workspaceNotGranted' })
+              return
+            }
+            const wsDir = workspaceAuth.workspaceDir(ws)
+            if (wsDir === undefined || options.taskListProbe === undefined) {
+              sendJson(res, 200, { state: 'unavailable' })
+              return
+            }
+            const result = await options.taskListProbe.readTaskList(wsDir)
+            sendJson(res, 200, result)
+            return
+          }
           if (ws.length === 0) {
             sendJson(res, 400, { error: 'workspaceId required' })
             return
