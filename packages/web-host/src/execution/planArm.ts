@@ -14,7 +14,12 @@
  * - absent/too_large/未知形一律**不能肯定授权**（fail-closed）+ **F4 预注 1
  *   结构性禁形**：不可批形视图恒零正文/版本材料外泄（content/version 恒
  *   undefined）——宿主永不启用 absent-approve 路径的结构地基（卡 3 面板
- *   data-approve 面以 canApprove 为唯一闸）。
+ *   data-approve 面以 canApprove 为唯一闸）；
+ * - **一致性守恒腿（F4 终裁 2026-12-23）**：digest 与 content_state 同源耦合
+ *   （引擎 digestFromPlanArm 现役不变式——complete/absent → digest complete；
+ *   too_large → digest unavailable/plan_too_large），矛盾组合 = 畸形 → 未知形
+ *   fail-closed（零独立批准门——守恒腿与 content 侧 fail-closed 族等效全拒，
+ *   不偏离 SDD 逐字：digest 仅供辨识、content 为批准锚）。
  *
  * 非计划臂（tool≠ExitPlanMode ∨ kind≠plan）→ undefined——调用方落既
  * ordinary 审批预览分支（零回归）。
@@ -34,7 +39,7 @@ export type PlanUnapprovableReason =
   | 'empty_body' // complete + 空正文
   | 'over_limit' // complete + >65536 UTF-8 字节
   | 'version_mismatch' // version 缺席/非 64 小写 hex/与原始字节 SHA-256 不符
-  | 'bad_digest_state' // input_digest.state ≠ complete（分判门独立不过）
+  | 'bad_digest_state' // 一致性守恒腿：digest 与 content_state 耦合矛盾（畸形）
 
 export interface PlanArmView {
   kind: 'plan'
@@ -67,7 +72,6 @@ export function readPlanArm(
   // digest 维度（分判第一维）：wire 原样；非 string state = 空串（门不过）。
   const rawState = (digest as { state?: unknown }).state
   const digestState = typeof rawState === 'string' ? rawState : ''
-  const digestGate = digestState === 'complete'
   const fail = (contentState: PlanContentState, reason: PlanUnapprovableReason): PlanArmView => ({
     kind: 'plan',
     digestState,
@@ -81,9 +85,16 @@ export function readPlanArm(
   const rec = plan as Record<string, unknown>
   if (rec.v !== 1) return fail('unknown_form', 'bad_plan_version')
   const contentState = rec.content_state
+  if (contentState !== 'absent' && contentState !== 'too_large' && contentState !== 'complete') {
+    return fail('unknown_form', 'bad_content_state')
+  }
+  // 一致性守恒腿（引擎耦合不变式）：complete/absent ⇔ digest complete；
+  // too_large ⇔ digest unavailable。矛盾组合 = 畸形 → 未知形 fail-closed
+  // （零材料外泄；非独立批准门——F4 终裁，效果与保守门等效）。
+  const expectedDigestState = contentState === 'too_large' ? 'unavailable' : 'complete'
+  if (digestState !== expectedDigestState) return fail('unknown_form', 'bad_digest_state')
   if (contentState === 'absent') return fail('absent', 'engine_absent')
   if (contentState === 'too_large') return fail('too_large', 'engine_too_large')
-  if (contentState !== 'complete') return fail('unknown_form', 'bad_content_state')
   // complete 载荷全检（SDD 逐字：非空 / ≤65536 UTF-8 字节 / version = 原始
   // 字节 SHA-256 小写 hex；content 原样字节——零 trim 零换行转换）。
   const content = rec.content
@@ -94,9 +105,6 @@ export function readPlanArm(
   if (typeof version !== 'string' || !SHA256_HEX_LOWER.test(version) || version !== sha256hex(content)) {
     return fail('unknown_form', 'version_mismatch')
   }
-  // 全检过：ready 形（digest 门独立判——分判第二维）。
-  if (!digestGate) {
-    return { kind: 'plan', digestState, contentState: 'complete', content, version, canApprove: false, reason: 'bad_digest_state' }
-  }
+  // 全检过：ready 形（守恒腿已保证 digest complete——分判两维独立在案）。
   return { kind: 'plan', digestState, contentState: 'complete', content, version, canApprove: true }
 }

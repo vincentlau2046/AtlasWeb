@@ -124,13 +124,41 @@ describe('W43a 分判禁混（input_digest.state ⊥ plan.content_state）', () 
     expect(preview.canApprove).toBe(false)
   })
 
-  test('digest.state 非 complete（partial）+ complete 带文 → 批准门独立不过（content 维度仍如实 complete）', () => {
+  test('矛盾组合腿（一致性守恒——F4 终裁）：content_state=complete ∧ digest.state≠complete → 畸形 fail-closed 零材料', () => {
     const content = '分判边界计划正文'
-    const plan = { v: 1, version: sha256hex(content), content_state: 'complete', content }
-    const preview = readApprovalPreview('ExitPlanMode', 'plan', { state: 'partial', fields: {} }, undefined, 'ordinary_ask', plan)
-    expect(preview.plan!.contentState).toBe('complete') // content 维度如实
-    expect(preview.plan!.canApprove).toBe(false) // digest 门独立不过
-    expect(preview.canApprove).toBe(false)
+    const preview = readApprovalPreview('ExitPlanMode', 'plan', { state: 'partial', fields: {} }, undefined, 'ordinary_ask',
+      { v: 1, version: sha256hex(content), content_state: 'complete', content })
+    const plan = preview.plan!
+    expect(plan.contentState).toBe('unknown_form') // 守恒腿：矛盾 = 畸形（非「content 如实 complete」）
+    expect(plan.canApprove).toBe(false)
+    expect(plan.reason).toBe('bad_digest_state')
+    expect(plan.content).toBeUndefined() // 零材料外泄（回票「全族恒零」折入后如实）
+    expect(plan.version).toBeUndefined()
+  })
+
+  test('矛盾组合腿：digest.state 缺席 + complete 带文 → 畸形 fail-closed（complete ⇒ digest complete 不变式）', () => {
+    const content = '守恒正文'
+    const preview = readApprovalPreview('ExitPlanMode', 'plan', { fields: {} }, undefined, 'ordinary_ask',
+      { v: 1, version: sha256hex(content), content_state: 'complete', content })
+    expect(preview.plan!.contentState).toBe('unknown_form')
+    expect(preview.plan!.reason).toBe('bad_digest_state')
+    expect(preview.plan!.content).toBeUndefined()
+    expect(preview.plan!.version).toBeUndefined()
+  })
+
+  test('矛盾组合腿：content_state=absent ∧ digest.state≠complete → 畸形（非 engine_absent——引擎耦合 absent→complete）', () => {
+    const preview = readApprovalPreview('ExitPlanMode', 'plan', { state: 'partial', fields: {} }, undefined, 'ordinary_ask',
+      { v: 1, content_state: 'absent' })
+    expect(preview.plan!.contentState).toBe('unknown_form')
+    expect(preview.plan!.reason).toBe('bad_digest_state')
+    expect(preview.plan!.canApprove).toBe(false)
+  })
+
+  test('矛盾组合腿：content_state=too_large ∧ digest.state=complete → 畸形（引擎耦合 too_large→unavailable）', () => {
+    const preview = readApprovalPreview('ExitPlanMode', 'plan', { state: 'complete', fields: {} }, undefined, 'ordinary_ask',
+      { v: 1, content_state: 'too_large' })
+    expect(preview.plan!.contentState).toBe('unknown_form')
+    expect(preview.plan!.reason).toBe('bad_digest_state')
   })
 })
 
@@ -243,8 +271,8 @@ describe('W43a absent/too_large/未知形 fail-closed + F4 预注 1 结构性禁
     expect(plan.reason).toBe('engine_absent')
   })
 
-  test('content_state=too_large（引擎形）→ 不能肯定授权（reason engine_too_large）', () => {
-    const preview = readApprovalPreview('ExitPlanMode', 'plan', { state: 'complete', fields: {} }, undefined, 'ordinary_ask',
+  test('content_state=too_large（引擎耦合形 digest unavailable）→ 不能肯定授权（reason engine_too_large）', () => {
+    const preview = readApprovalPreview('ExitPlanMode', 'plan', { state: 'unavailable', reason: 'plan_too_large', fields: {} }, undefined, 'ordinary_ask',
       { v: 1, content_state: 'too_large' })
     expect(preview.plan!.contentState).toBe('too_large')
     expect(preview.plan!.canApprove).toBe(false)
