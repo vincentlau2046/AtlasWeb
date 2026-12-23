@@ -283,7 +283,7 @@ export function createSpawnCliTurnRunner(options: {
       const modern = supportsTaskAndApprovalWire(version)
       const ref = modern && req.v2?.session === deps.bind.sessionId && options.livePreviews ? randomUUID() : undefined
       const key = ref ? JSON.stringify([deps.bind.workspaceId, deps.bind.sessionId, deps.bind.turnId, ref]) : undefined
-      const preview = key && req.v2 ? readApprovalPreview(req.toolName, req.v2.kind, req.inputDigest, req.v2.purpose, req.reason) : undefined
+      const preview = key && req.v2 ? readApprovalPreview(req.toolName, req.v2.kind, req.inputDigest, req.v2.purpose, req.reason, req.v2.plan) : undefined
       const offer = selectedPermission === 'default' && caps?.rules && preview?.canApprove && req.toolName === 'WebSearch'
         ? readRuleOffer(req.v2?.ruleOffer) : undefined
       if (key && preview) {
@@ -482,7 +482,7 @@ export interface StreamJsonApprovalRequest {
   /** W4-S1：B 卡触发原因四值（engine 0.1.157 在役 wire；enum 外/缺席 =
    *  undefined → 客户端「未报告」面，禁杜撰）。 */
   reason?: 'ordinary_ask' | 'explicit_ask' | 'safety_check' | 'unknown'
-  v2?: { session: string; operation: string; kind: unknown; purpose: unknown; ruleOffer: unknown }
+  v2?: { session: string; operation: string; kind: unknown; purpose: unknown; ruleOffer: unknown; plan?: unknown }
 }
 
 const APPROVAL_REASONS: ReadonlySet<string> = new Set(['ordinary_ask', 'explicit_ask', 'safety_check', 'unknown'])
@@ -619,7 +619,7 @@ export function streamJsonApprovalRequest(line: string): StreamJsonApprovalReque
     inputDigest,
     reason: readWireReason(rec.reason),
     ...(typeof rec.operation_id === 'string' && rec.operation_id.length > 0 && typeof rec.session_id === 'string'
-      ? { v2: { session: rec.session_id, operation: rec.operation_id, kind: rec.kind, purpose: rec.purpose, ruleOffer: rec.rule_offer } } : {}),
+      ? { v2: { session: rec.session_id, operation: rec.operation_id, kind: rec.kind, purpose: rec.purpose, ruleOffer: rec.rule_offer, ...(rec.plan !== undefined ? { plan: rec.plan } : {}) } } : {}),
   }
 }
 
