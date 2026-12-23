@@ -64,8 +64,27 @@ export type AtlasFollowState = 'connecting' | 'live' | 'reconnecting' | 'ended'
  *  revision_conflict/hook_rejected/storage_error/unavailable/outcome_unknown）；
  *  outcome_unknown = 已发起结果未知（transport 失败/非 JSON/形缺——回读纪律
  *  禁视作未写）。 */
-export type TaskWriteOutcome =
-  | { state: 'accepted'; taskId: string; revision: number }
+/** W-0143 卡 3（W43e）：计划臂视图（宿主 planArm.ts 校验族契约镜像——面板
+ *  消费面；不可批形零 content/version 材料外泄由宿主保证）。 */
+export interface PlanArmView {
+  kind: 'plan'
+  digestState: string
+  contentState: 'complete' | 'absent' | 'too_large' | 'unknown_form'
+  content?: string
+  version?: string
+  canApprove: boolean
+  reason?: string
+}
+
+/** 计划臂取回判别形（ready = 视图 + 通道声明对象；unavailable = 投影 404/
+ *  取回失败——计划审阅不可用显文基座）。 */
+export interface PlanArmFetch {
+  status: 'ready' | 'unavailable'
+  view?: PlanArmView
+  approvalChannel?: { kind: string }
+}
+
+export type TaskWriteOutcome = | { state: 'accepted'; taskId: string; revision: number }
   | { state: 'error'; code: 'invalid_request' | 'scope_denied' | 'task_not_found' | 'revision_conflict' | 'hook_rejected' | 'storage_error' | 'unavailable' | 'outcome_unknown'; currentRevision?: number }
 
 /** W-SIDE-1 T1：侧栏 pin/group 状态（GET /ui/sidebar envelope 载荷投影）。 */
@@ -126,6 +145,11 @@ export interface AtlasConnection {
   /** W-0141 卡 1：项目列读 face（GET /execution/tasks-list——探针产出透传；
    *  scope_denied/unavailable 原样透传——呈现侧 fail-closed 镜像）。 */
   fetchProjectTasks(workspaceId: string): Promise<{ state: string; revision?: number; tasks?: Array<Record<string, unknown>> }>
+  /** W-0143 卡 3（W43e）：计划臂按需取回（GET /execution/plan-arm——宿主
+   *  planArm 校验族投影透传 + approvalChannel 通道声明对象；404/失败 =
+   *  unavailable【计划审阅不可用显文基座——零视图材料】；缓存面 = no-store
+   *  由宿主响应头承载，本面零持久化）。 */
+  fetchPlanArm(workspaceId: string, sessionId: string, approvalId: string): Promise<PlanArmFetch>
   /** W-0142 卡 1（W42c）：项目任务写 face 判别类型（SDD 响应契约镜像——
    *  accepted / error+code+currentRevision?；code 闭集 = 宿主路由分态族；
    *  **写安全降形 = outcome_unknown**（transport 失败/非 JSON/形缺——已发起
@@ -522,6 +546,37 @@ export async function connect(config: AtlasConnectionConfig): Promise<AtlasConne
       if (rec.state === 'scope_denied' || rec.state === 'unavailable') return { state: rec.state }
       if (rec.state !== 'ready' || !Number.isInteger(rec.revision) || !Array.isArray(rec.tasks)) return { state: 'unavailable' }
       return { state: 'ready', revision: rec.revision as number, tasks: rec.tasks as Array<Record<string, unknown>> }
+    },
+    fetchPlanArm: async (workspaceId: string, sessionId: string, approvalId: string): Promise<PlanArmFetch> => {
+      let res: Response
+      try {
+        res = await doFetch(`${base}/execution/plan-arm?${new URLSearchParams({ workspaceId, sessionId, approvalId })}`, { headers: headers(), cache: 'no-store' })
+      } catch {
+        return { status: 'unavailable' }
+      }
+      let body: unknown
+      try { body = await res.json() } catch { return { status: 'unavailable' } }
+      if (!res.ok || typeof body !== 'object' || body === null) return { status: 'unavailable' }
+      const rec = body as Record<string, unknown>
+      // 视图形状校验（fail-closed——形缺即 unavailable 零部分采信）
+      if (rec.kind !== 'plan' || typeof rec.digestState !== 'string'
+        || (rec.contentState !== 'complete' && rec.contentState !== 'absent' && rec.contentState !== 'too_large' && rec.contentState !== 'unknown_form')
+        || typeof rec.canApprove !== 'boolean') return { status: 'unavailable' }
+      const view: PlanArmView = {
+        kind: 'plan',
+        digestState: rec.digestState,
+        contentState: rec.contentState,
+        ...(typeof rec.content === 'string' ? { content: rec.content } : {}),
+        ...(typeof rec.version === 'string' ? { version: rec.version } : {}),
+        canApprove: rec.canApprove,
+        ...(typeof rec.reason === 'string' ? { reason: rec.reason } : {}),
+      }
+      const channel = (rec.approvalChannel as { kind?: unknown } | undefined)
+      return {
+        status: 'ready',
+        view,
+        ...(channel !== undefined && typeof channel.kind === 'string' ? { approvalChannel: { kind: channel.kind } } : {}),
+      }
     },
     /** W-0142 卡 1（W42c）：项目任务写 face（POST /execution/tasks-create|
      *  tasks-update——body 透传 {workspaceId, ...input}；分态映射：200 accepted

@@ -59,6 +59,7 @@ approval.decide
 approval.requested
 approval.settled
 approvalId
+approvalChannel
 approval "
 data-exec-approval
 webcode-exec-approval

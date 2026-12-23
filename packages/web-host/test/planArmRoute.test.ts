@@ -102,10 +102,14 @@ describe('httpHost plan-arm 投影（W-0143 W43b）', () => {
     expect(legacyBody.canApprove).toBe(true)
     expect(JSON.stringify(legacyBody)).not.toContain(PLAN_TEXT)
     // 独立只读投影：同授权链（cookie + 域检 + 活动）——ready 形带完整正文
+    // （W43 卡 3 F4 裁定①：响应携 approvalChannel 通道声明对象——判据显文源）
     const projection = await fetch(`${h.base}/execution/plan-arm?workspaceId=ws1&sessionId=s1&approvalId=${approvalId}`, { headers: h.headers })
     expect(projection.status).toBe(200)
     expect(projection.headers.get('cache-control')).toBe('no-store')
-    expect(await projection.json()).toEqual(PLAN_VIEW)
+    const projectionBody = await projection.json() as Record<string, unknown>
+    expect(projectionBody.approvalChannel).toEqual({ kind: 'stream-json' })
+    const { approvalChannel: _channel, ...view } = projectionBody
+    expect(view).toEqual(PLAN_VIEW)
   })
 
   test('活动校验复用：未知 approvalId → 404；结算后 → 404（正文取回随 pending 亡）', async () => {

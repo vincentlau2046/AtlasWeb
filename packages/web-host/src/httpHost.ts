@@ -817,11 +817,15 @@ export function createHttpHost(options: HttpHostOptions): Server {
           if (sub === 'plan-arm') {
             // W43b：计划臂正文按需取回（独立只读投影）——同 approval-preview
             // 守卫块（workspace 域检 + pending 活动 + 结算删除）；禁缓存 no-store。
+            // W43 卡 3（F4 裁定①）：响应携宿主通道声明对象 approvalChannel——
+            // 面板分界显文判据 = 对象在场（非旗标/模式名静态推断）。
             res.setHeader('Cache-Control', 'no-store')
             const session = url.searchParams.get('sessionId') ?? ''
             const id = url.searchParams.get('approvalId') ?? ''
             const plan = executionRoutes.planArm(ws, session, id)
-            sendJson(res, plan ? 200 : 404, plan ?? { error: 'planArmUnavailable' })
+            sendJson(res, plan ? 200 : 404, plan
+              ? { ...plan, approvalChannel: { kind: 'stream-json' } }
+              : { error: 'planArmUnavailable' })
             return
           }
           if (sub === 'permission-rules') {

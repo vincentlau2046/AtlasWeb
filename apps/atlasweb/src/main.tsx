@@ -92,6 +92,7 @@ async function boot(): Promise<() => void> {
       ? {
           transport: createHttpExecutionTransport({ baseUrl: window.location.origin }),
           binding: () => (hasExecutionHint ? { workspaceId: executionWorkspace as string } : null),
+          fetchPlanArm: (workspaceId: string, sessionId: string, planArmId: string) => connection.fetchPlanArm(workspaceId, sessionId, planArmId),
           ...(projectId ? {projectId} : {}),
           ...(workspaces.length > 0 ? { workspaces } : {}),
         }

@@ -28,7 +28,7 @@ import type { ConversationModel } from './projection.ts'
 import { createSessionScopeAdapter } from './sessionScope.ts'
 import { readAnchor } from './readingAnchor.ts'
 import { displayStream, ExecutionController,
-  type ExecutionStatusModel, type ExecutionTransport } from './execution/executionController.ts'
+  type ExecutionStatusModel, type ExecutionTransport, type PlanArmView } from './execution/executionController.ts'
 import { NavigationColumnView } from './views/NavigationColumnView.tsx'
 import { SidebarColumnView } from './views/SidebarColumnView.tsx'
 import { ConversationView } from './views/ConversationView.tsx'
@@ -92,6 +92,8 @@ export interface WebCodeConfig {
   execution?: {
     transport: ExecutionTransport
     binding(): { workspaceId: string } | null
+    /** W43e：计划臂按需取回（connection.fetchPlanArm 注入——单源 connection）。 */
+    fetchPlanArm?: (workspaceId: string, sessionId: string, approvalId: string) => Promise<{ status: 'ready' | 'unavailable'; view?: PlanArmView; approvalChannel?: { kind: string } }>
     /**
      * B3 收尾波工单增量①：workspace 发现列表（已授权集，组合根经
      * GET /execution/workspaces 预取；launch 期冻结）。在场 → 列表选择面
@@ -251,6 +253,7 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
   let execution: ExecutionController | null = null
   if (config.execution !== undefined) {
     execution = new ExecutionController(config.execution.transport, {
+      ...(config.execution!.fetchPlanArm !== undefined ? { fetchPlanArm: config.execution!.fetchPlanArm } : {}),
       binding: () => {
         const selected = workspaceSelection?.getSnapshot() ?? null
         const list = config.execution!.workspaces
@@ -868,6 +871,10 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
             permissionStatus={permissionStatus}
             pendingApprovals={exec.pendingApprovals}
             settledApprovals={exec.settledApprovals}
+            planArms={exec.planArms}
+            planDecisions={exec.planDecisions}
+            onLoadPlanArm={approvalId => { void execution?.loadPlanArm(approvalId) }}
+            modeLabel={permissions?.effective}
             commandError={exec.error?.operation === 'createSession' ? undefined : exec.error}
             prefill={editPrefill?.draftKey === draftKey ? editPrefill : undefined}
             // submit 拒绝透传给 Composer（保输入 + status.error 明示面）；

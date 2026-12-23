@@ -57,6 +57,12 @@ export interface ComposerProps {
   approvalScope?: { workspaceId: string; sessionId: string }
   pendingApprovals: ExecutionStatusModel['pendingApprovals']
   settledApprovals: ExecutionStatusModel['settledApprovals']
+  /** W43e：计划臂按请求身份归并投影 + 决定在途态（计划卡消费）。 */
+  planArms?: ExecutionStatusModel['planArms']
+  planDecisions?: ExecutionStatusModel['planDecisions']
+  onLoadPlanArm?: (approvalId: string) => void
+  /** W43 卡 3：观测权限模式（分界判据显文——非模式名静态推断源）。 */
+  modeLabel?: string
   /** 命令面拒绝明示（status.error；probe 失败走 phase='error' 零渲染，不可达此处）。 */
   commandError?: { code: string; message: string }
   /**
@@ -103,7 +109,7 @@ export function saveRuleFailureMessage(error: string | undefined, decision?: str
   return `${saveRuleCause(error)}本次执行状态：${state}。`
 }
 
-export function Composer({ draft, phase, queue, disconnected, autoAvailable, autoReason, bypassAvailable, permissionStatus, rulesAvailable, approvalScope, pendingApprovals, settledApprovals, commandError, prefill, onSubmit, onCancel, onRemove, onDecide, upload, permissionValue, bypassEnabled, permissionUnconfirmed, authorizationRevision, draftKey, onPermissionSelect, onBypassConfirm, onBypassExit }: ComposerProps) {
+export function Composer({ draft, phase, queue, disconnected, autoAvailable, autoReason, bypassAvailable, permissionStatus, rulesAvailable, approvalScope, pendingApprovals, settledApprovals, planArms, planDecisions, onLoadPlanArm, modeLabel, commandError, prefill, onSubmit, onCancel, onRemove, onDecide, upload, permissionValue, bypassEnabled, permissionUnconfirmed, authorizationRevision, draftKey, onPermissionSelect, onBypassConfirm, onBypassExit }: ComposerProps) {
   const [ruleBusy, setRuleBusy] = useState<string>()
   const [ruleMessage, setRuleMessage] = useState('')
   const [ruleRevision, setRuleRevision] = useState(0)
@@ -134,6 +140,9 @@ export function Composer({ draft, phase, queue, disconnected, autoAvailable, aut
       <QueueList runningTurnId={queue.runningTurnId} queuedTurnIds={queue.queuedTurnIds} onCancel={onCancel} onRemove={onRemove} />
       {pendingApprovals.map(approval => (
         <ApprovalCard key={approval.approvalId} approvalId={approval.approvalId} turnId={approval.turnId} toolName={approval.toolName} path={approval.path} previewUrl={approvalScope && !approval.path ? '/execution/approval-preview?' + new URLSearchParams({ ...approvalScope, approvalId: approval.approvalId }) : undefined} disabled={disconnected} ruleBusy={ruleBusy === approval.approvalId}
+          planArm={planArms?.[approval.approvalId]} planDecision={planDecisions?.[approval.approvalId]} onLoadPlanArm={onLoadPlanArm} modeLabel={modeLabel}
+          workspaceId={approvalScope?.workspaceId} sessionId={approvalScope?.sessionId}
+          settledDecision={settledApprovals.find(entry => entry.approvalId === approval.approvalId && (entry.decision === 'approved' || entry.decision === 'denied'))?.decision as 'approved' | 'denied' | undefined}
           onSaveRule={rulesAvailable ? scope => { void saveRule(approval.approvalId, scope) } : undefined} onDecide={onDecide} />
       ))}
       {approvalScope && <ApprovalDenials workspaceId={approvalScope.workspaceId} sessionId={approvalScope.sessionId} revision={pendingApprovals.length + settledApprovals.length} />}

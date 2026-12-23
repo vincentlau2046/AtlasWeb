@@ -48,6 +48,31 @@ export interface PendingApprovalVM {
   path?: string
 }
 
+/** W43a 校验族视图（宿主 planArm.ts 契约镜像——面板消费面）。 */
+export interface PlanArmView {
+  kind: 'plan'
+  digestState: string
+  contentState: 'complete' | 'absent' | 'too_large' | 'unknown_form'
+  content?: string
+  version?: string
+  canApprove: boolean
+  reason?: string
+}
+
+/** W43e：计划臂状态（按请求身份归并——approvalId 键）。unavailable =
+ *  投影 404/取回失败（计划审阅不可用显文基座——零视图材料）。 */
+export interface PlanArmVM {
+  status: 'loading' | 'ready' | 'unavailable'
+  view?: PlanArmView
+  approvalChannel?: { kind: string }
+}
+
+/** W43e：plan 决定状态机（回执前禁重复提交；failed = 决定未送达可重试；
+ *  verifying = 超时正在核实禁重发——权威面 = settled 事件）。 */
+export interface PlanDecisionVM {
+  state: 'sending' | 'failed' | 'verifying'
+}
+
 export interface SettledApprovalVM {
   approvalId: string
   turnId: string
@@ -67,6 +92,11 @@ export interface ExecutionStatusModel {
   queue: ExecutionQueueVM
   pendingApprovals: PendingApprovalVM[]
   settledApprovals: SettledApprovalVM[]
+  /** W43e：计划臂按请求身份归并（approvalId 键；attach 重置 = 切换工作区
+   *  清除旧正文与反馈——SDD 页面 5）。 */
+  planArms: Record<string, PlanArmVM>
+  /** W43e：plan 决定在途状态（同身份键；settled 权威面优先）。 */
+  planDecisions: Record<string, PlanDecisionVM>
   /**
    * W-USE-2 T1（S1）：流式展示缓冲——turn.delta 文本按在跑回合累积。
    * 权威面 = follow/replay 投影消息流（completed 后弃缓冲、权威行接管，
@@ -91,6 +121,8 @@ const emptyStatus = (): ExecutionStatusModel => ({
   queue: { runningTurnId: null, queuedTurnIds: [] },
   pendingApprovals: [],
   settledApprovals: [],
+  planArms: {},
+  planDecisions: {},
   stream: { turnId: null, text: '' },
   lastCursor: null,
 })
@@ -125,7 +157,13 @@ export class ExecutionController {
 
   constructor(
     private readonly transport: ExecutionTransport,
-    private readonly options: { binding(): ExecutionBinding | null },
+    private readonly options: {
+      binding(): ExecutionBinding | null
+      /** W43e：计划臂取回（connection.fetchPlanArm 注入——按需取回单源）。 */
+      fetchPlanArm?: (workspaceId: string, sessionId: string, approvalId: string) => Promise<{ status: 'ready' | 'unavailable'; view?: PlanArmView; approvalChannel?: { kind: string } }>
+      /** W43e：决定回执超时（缺省 8s；超时 → verifying 正在核实禁重发）。 */
+      decideTimeoutMs?: number
+    },
   ) {
     // Source 形与 controller.ts 同构（HostObservable 契约）——局部最小复刻，
     // 不为 20 行引入跨模块导出面。
@@ -246,6 +284,9 @@ export class ExecutionController {
   /**
    * 审批决定：bind.turnId 必含且 ≡ approval.requested 归属 turn（必改②）。
    * 归属只取自事件 bind；未知 approvalId → 硬错零派发（fail-closed）。
+   * W43e：plan 决定状态机随行——sending（回执前禁重复提交）→ 成功清
+   * （权威面 = settled 事件）/ 非 2xx → failed（决定未送达可重试）/
+   * 超时 → verifying（正在核实，重新查询禁重发）。
    */
   async decide(approvalId: string, decision: ExecutionDecision): Promise<void> {
     const binding = this.requireReady()
@@ -253,9 +294,69 @@ export class ExecutionController {
     if (pending === undefined) {
       throw new Error(`approval "${approvalId}" is not pending — decide requires the owning turn binding (zero dispatch)`)
     }
-    await this.postCommand('approval.decide', '/execution/approval.decide',
-      { workspaceId: binding.workspaceId, sessionId: binding.sessionId, turnId: pending.turnId },
-      { approvalId, decision })
+    this.patchPlanDecision(approvalId, { state: 'sending' })
+    const timeoutMs = this.options.decideTimeoutMs ?? 8_000
+    let outcome: 'ok' | 'failed' | 'timeout' = 'ok'
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => { outcome = 'timeout'; resolve() }, timeoutMs)
+        this.postCommand('approval.decide', '/execution/approval.decide',
+          { workspaceId: binding.workspaceId, sessionId: binding.sessionId, turnId: pending.turnId },
+          { approvalId, decision })
+          .then(() => { clearTimeout(timer); resolve() })
+          .catch(error => { clearTimeout(timer); if (outcome === 'ok') outcome = 'failed'; reject(error) })
+      })
+    } catch (error) {
+      // 迟到失败（超时已判 verifying 后 post 才 reject）→ 保持 verifying
+      // （决定可能已送达——禁重发，权威面 = settled 事件），rejection 已内联
+      // 处理零未处理悬置；仅未超时失败 = failed（决定未送达可重试）。
+      if (outcome === 'failed') {
+        this.patchPlanDecision(approvalId, { state: 'failed' })
+        throw error
+      }
+    }
+    if (outcome === 'timeout') {
+      this.patchPlanDecision(approvalId, { state: 'verifying' })
+      return
+    }
+    // 成功回执 → 清在途态（权威面 = settled 事件投影）。
+    const next = this.model.getSnapshot()
+    const planDecisions = { ...next.planDecisions }
+    delete planDecisions[approvalId]
+    this.model.set({ ...next, planDecisions })
+  }
+
+  /** W43e：plan 决定在途状态写（身份键；不存在则建）。 */
+  private patchPlanDecision(approvalId: string, value: PlanDecisionVM): void {
+    const snapshot = this.model.getSnapshot()
+    this.model.set({ ...snapshot, planDecisions: { ...snapshot.planDecisions, [approvalId]: value } })
+  }
+
+  /**
+   * W43e：计划臂按需取回（按请求身份归并——approvalId 键幂等：loading/ready
+   * 不重取；unavailable 允许重查【刷新只重取仍活动请求——SDD 页面 5】）。
+   * 正文按需取回单源 = options.fetchPlanArm（connection 注入）。
+   */
+  async loadPlanArm(approvalId: string): Promise<void> {
+    const binding = this.options.binding()
+    const fetcher = this.options.fetchPlanArm
+    if (binding === null || fetcher === undefined) return
+    const current = this.model.getSnapshot().planArms[approvalId]
+    if (current?.status === 'loading' || current?.status === 'ready') return
+    const snapshot = this.model.getSnapshot()
+    this.model.set({ ...snapshot, planArms: { ...snapshot.planArms, [approvalId]: { status: 'loading' } } })
+    try {
+      const res = await fetcher(binding.workspaceId, binding.sessionId, approvalId)
+      const next = this.model.getSnapshot()
+      if (res.status === 'ready' && res.view !== undefined) {
+        this.model.set({ ...next, planArms: { ...next.planArms, [approvalId]: { status: 'ready', view: res.view, ...(res.approvalChannel !== undefined ? { approvalChannel: res.approvalChannel } : {}) } } })
+      } else {
+        this.model.set({ ...next, planArms: { ...next.planArms, [approvalId]: { status: 'unavailable' } } })
+      }
+    } catch {
+      const next = this.model.getSnapshot()
+      this.model.set({ ...next, planArms: { ...next.planArms, [approvalId]: { status: 'unavailable' } } })
+    }
   }
 
   /**

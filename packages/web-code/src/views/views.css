@@ -1987,3 +1987,36 @@ body:has([data-sessions-toggle]):not(:has(.web-code-workspaces)) .web-code-conve
   border-color: var(--accent);
   color: #fff;
 }
+
+/* W43 卡 3：计划卡（kind=plan 专用卡面——七要素 + 安全渲染 + 预注 1 形） */
+.webcode-plan-card .webcode-plan-channel {
+  font-size: 12px; color: var(--muted, #67788a); margin: 4px 0;
+}
+.webcode-plan-card .webcode-plan-status {
+  font-weight: 600; margin: 4px 0; role: status;
+}
+.webcode-plan-card .webcode-plan-note { margin: 4px 0; color: var(--muted, #67788a); }
+.webcode-plan-meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 2px 12px; margin: 6px 0; font-size: 12px; }
+.webcode-plan-meta > div { display: flex; gap: 6px; align-items: baseline; min-width: 0; }
+.webcode-plan-meta dt { color: var(--muted, #67788a); white-space: nowrap; }
+.webcode-plan-meta dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.webcode-plan-content {
+  margin: 6px 0; padding: 10px 12px; border: 1px solid var(--border);
+  border-radius: 6px; background: var(--surface); overflow-wrap: anywhere;
+  white-space: pre-wrap; max-height: 320px; overflow-y: auto; font-size: 13px;
+}
+.webcode-plan-safe p { margin: 0 0 8px; }
+.webcode-plan-render-toggle {
+  margin: 0 0 6px; padding: 2px 10px; font-size: 12px; border-radius: 6px;
+  border: 1px solid var(--border); background: var(--surface); color: inherit; cursor: pointer;
+}
+.webcode-plan-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0 0; }
+.webcode-plan-confirm p { flex: 1 1 240px; margin: 0; font-size: 12px; }
+/* 漏-C：窄屏操作条不遮挡末行——计划卡操作流式排列（非固定/悬浮位），
+   卡底 padding 留白 + 操作条静态流内（zero overlay）。 */
+.webcode-plan-card .webcode-approval-actions { position: static; padding-bottom: 2px; }
+@media (max-width: 640px) {
+  .webcode-plan-card { padding-bottom: 8px; }
+  .webcode-plan-card .webcode-approval-actions { flex-direction: column; align-items: stretch; }
+  .webcode-plan-card .webcode-approval-actions button { width: 100%; }
+}
