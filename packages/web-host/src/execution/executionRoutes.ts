@@ -298,6 +298,11 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
       } finally { clearTimeout(timeout) }
     },
     approvalPreview,
+    /** W43b：计划臂独立只读投影——approval-preview 同守卫链复用（isGranted +
+     *  pending 活动 + 回合绑定 + previewRef 解析），取 validated PlanArmView。
+     *  正文按需取回专用面（旧 approval-preview 响应零扩大——httpHost 投影分离）；
+     *  不可批形视图零材料外泄（planArm.ts 预注 1 地基）。 */
+    planArm: (ws: string, session: string, id: string, turn?: string) => approvalPreview(ws, session, id, turn)?.plan,
     probe: () => ({ enabled: true, supportedV: 0 }),
     dispatch: async (command, local = false, requestActor = undefined) => {
       if (typeof command?.type !== 'string' || !(WRITE_COMMAND_TYPES as readonly string[]).includes(command.type)) {

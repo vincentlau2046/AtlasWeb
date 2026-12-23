@@ -1,4 +1,5 @@
 import { describe, test, expect } from 'bun:test'
+import { createHash } from 'node:crypto'
 import { mkdtemp, writeFile } from 'node:fs/promises'
 import { rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -583,6 +584,95 @@ describe('W1 审批通道接线（0.1.129 呈批书 §2 形 A，批复 @af5684e9
     await p
     expect(seen).toEqual([{ toolName: 'Bash', reason: 'safety_check', source: 'policy:hard-deny' }])
   })
+describe('W43b 计划臂 wire 面', () => {
+  const sha256hex = (s: string): string => createHash('sha256').update(s, 'utf8').digest('hex')
+  const planArmV2 = (plan: unknown, approvalId = 'ap-plan-1') => ({
+    type: 'approval_request',
+    approval_id: approvalId,
+    operation_id: 'op-plan-1',
+    tool_name: 'ExitPlanMode',
+    kind: 'plan',
+    input_digest: { state: 'complete', fields: {} },
+    reason: 'ordinary_ask',
+    plan,
+    session_id: 'sess1',
+  })
+  const modernRunner = (f: ReturnType<typeof fakeApprovalSpawn>) => createSpawnCliTurnRunner({
+    workspaceDir: () => '/tmp/ws1',
+    spawn: f.seam,
+    enableModelMetadata: true,
+    checkCli: (async () => ({ state: 'ready', version: '0.1.169' })) as never,
+    livePreviews: new Map(),
+  })
+
+  test('ready 计划臂：livePreviews 持 validated 视图 + requestApproval 仅 previewRef（事件面零正文）+ 批准 wire approved', async () => {
+    const content = 'W43 wire 计划正文'
+    const f = fakeApprovalSpawn()
+    const livePreviews = new Map<never, never>()
+    const runner = createSpawnCliTurnRunner({
+      workspaceDir: () => '/tmp/ws1',
+      spawn: f.seam,
+      enableModelMetadata: true,
+      checkCli: (async () => ({ state: 'ready', version: '0.1.169' })) as never,
+      livePreviews: livePreviews as never,
+    })
+    const calls: Array<{ toolName?: string; actionDigest?: Record<string, unknown> }> = []
+    const gate = defer<void>()
+    const result = runner({ ...runArgs, requestApproval: async req => { calls.push(req ?? {}); await gate.promise; return 'approved' } })
+    await tick() // enableModelMetadata → checkCli await 先于 doSpawn（监听器注册后 emit）
+    f.emit(line(planArmV2({ v: 1, version: sha256hex(content), content_state: 'complete', content })))
+    await tick()
+    await tick()
+    expect(calls.length).toBe(1)
+    expect(calls[0]!.toolName).toBe('ExitPlanMode')
+    expect(typeof (calls[0]!.actionDigest as { previewRef?: unknown }).previewRef).toBe('string')
+    expect(JSON.stringify(calls[0]!)).not.toContain(content) // 事件面零正文泄漏
+    const stored = [...livePreviews.values()][0] as unknown as { plan?: { contentState?: string; content?: string; version?: string }; canApprove?: boolean }
+    expect(stored.plan?.contentState).toBe('complete')
+    expect(stored.plan?.content).toBe(content)
+    expect(stored.plan?.version).toBe(sha256hex(content))
+    expect(stored.canApprove).toBe(true)
+    gate.resolve()
+    await tick()
+    await tick()
+    expect(f.stdinWrites).toEqual([
+      `${JSON.stringify({ type: 'approval_response', approval_id: 'ap-plan-1', decision: 'approved' })}\n`,
+    ])
+    f.close(0)
+    await result
+  })
+
+  test('absent 计划臂：preview 可取但 canApprove=false → kernel 批准仍 wire 强制 denied（预注 1 wire 端）', async () => {
+    const f = fakeApprovalSpawn()
+    const livePreviews = new Map<never, never>()
+    const runner = createSpawnCliTurnRunner({
+      workspaceDir: () => '/tmp/ws1',
+      spawn: f.seam,
+      enableModelMetadata: true,
+      checkCli: (async () => ({ state: 'ready', version: '0.1.169' })) as never,
+      livePreviews: livePreviews as never,
+    })
+    const gate = defer<void>()
+    const result = runner({ ...runArgs, requestApproval: async () => { await gate.promise; return 'approved' } })
+    await tick() // 同上——监听器注册后 emit
+    f.emit(line(planArmV2({ v: 1, content_state: 'absent' })))
+    await tick()
+    await tick()
+    const stored = [...livePreviews.values()][0] as unknown as { plan?: { contentState?: string; content?: string }; canApprove?: boolean }
+    expect(stored.plan?.contentState).toBe('absent')
+    expect(stored.plan?.content).toBeUndefined() // 预注 1：不可批形零材料
+    expect(stored.canApprove).toBe(false)
+    gate.resolve() // kernel 批准 → wire 端强制反转
+    await tick()
+    await tick()
+    expect(f.stdinWrites).toEqual([
+      `${JSON.stringify({ type: 'approval_response', approval_id: 'ap-plan-1', decision: 'denied' })}\n`,
+    ])
+    f.close(0)
+    await result
+  })
+})
+
 })
 
 
@@ -792,3 +882,9 @@ describe('createSpawnCliSessionCreator · 格 5 no-resume 新会话首发 turn',
   })
 })
 
+
+// ---- W43b 计划臂 wire 面（预览管线 + 预注 1 wire 端）-------------------------
+// 卡 2（W43b）：v2 计划臂走 preview 管线（livePreviews 持 validated 视图；
+// requestApproval 事件面仅 previewRef——零正文泄漏）；不可批计划臂 kernel
+// 批准 → wire 强制 denied（upstream 决策行 !canApprove 反转——预注 1 结构
+// 性禁形的 wire 端闭合，卡 3 面板禁形之外的第二道）。

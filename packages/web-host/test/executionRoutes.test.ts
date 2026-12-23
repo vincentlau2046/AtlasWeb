@@ -1,4 +1,5 @@
 import { describe, test, expect, afterAll } from 'bun:test'
+import { createHash } from 'node:crypto'
 import { createExecutionRoutes, errorStatus } from '../src/execution/executionRoutes'
 import { createExecutionUpstream } from '../src/execution/upstream'
 import { createWorkspaceAuthorizer } from '../src/execution/workspaceAuth'
@@ -598,4 +599,51 @@ test('权限选项由宿主验证，非本机、未确认和不支持的模式�
   rmSync(cfgDir, { recursive: true, force: true })
   routes.dispose()
   w2Routes.dispose()
+})
+
+// ---- W43b planArm 投影（approval-preview 同守卫链复用）-----------------------
+describe('W43b planArm：同守卫链复用（卡 2）', () => {
+  const sha256hex = (s: string): string => createHash('sha256').update(s, 'utf8').digest('hex')
+
+  test('计划视图按活动绑定取回（session/turn/结算域）+ 非计划臂 undefined + ordinary 面零回归', async () => {
+    const workspaceAuth = createWorkspaceAuthorizer()
+    workspaceAuth.grantWorkspace('ws1', '/tmp/ws1')
+    const content = 'W43 路由计划正文'
+    const view = { kind: 'plan', digestState: 'complete', contentState: 'complete', content, version: sha256hex(content), canApprove: true }
+    const previews: Record<string, unknown> = {
+      'ref-plan': { reason: 'ordinary_ask', plan: view, canApprove: true },
+      'ref-cmd': { command: 'echo cmd-preview', canApprove: true },
+    }
+    const refs = ['ref-plan', 'ref-cmd']
+    let i = 0
+    const upstream = fixtureUpstream({
+      actorId: () => 'conn-1',
+      workspaceDir: id => workspaceAuth.workspaceDir(id),
+      runTurn: async deps => {
+        await deps.requestApproval({ toolName: 'ExitPlanMode', actionDigest: { previewRef: refs[i++] } })
+        return 'completed'
+      },
+    })
+    upstream.pendingPreview = (_ws, _session, _turn, ref) => previews[ref] as never
+    const routes = createExecutionRoutes({ upstream, workspaceAuth })
+    // turn 1：计划臂 pending
+    await routes.dispatch(submit as never)
+    const ev1 = routes.pendingSnapshot('ws1', 'sess1')[0]
+    if (ev1?.type !== 'approval.requested') throw Error('missing plan approval')
+    const id1 = (ev1.payload as { approvalId: string }).approvalId
+    expect(routes.planArm('ws1', 'sess1', id1)).toEqual(view)
+    expect(routes.planArm('ws1', 'another-session', id1)).toBeUndefined() // 会话绑定
+    expect(routes.planArm('ws1', 'sess1', id1, 'another-turn')).toBeUndefined() // 回合绑定
+    expect(routes.planArm('nope', 'sess1', id1)).toBeUndefined() // 未授权域
+    // 结算 → 活动校验失效（正文取回随 pending 亡）
+    await routes.dispatch({ v: 0, type: 'approval.decide', bind: ev1.bind, payload: { approvalId: id1, decision: 'approved' } } as never)
+    expect(routes.planArm('ws1', 'sess1', id1)).toBeUndefined()
+    // turn 2：非计划臂（command 形）→ planArm undefined，ordinary preview 零回归
+    await routes.dispatch({ ...submit, payload: { submitId: 's2', text: 'x' } } as never)
+    const ev2 = routes.pendingSnapshot('ws1', 'sess1')[0]
+    if (ev2?.type !== 'approval.requested') throw Error('missing cmd approval')
+    const id2 = (ev2.payload as { approvalId: string }).approvalId
+    expect(routes.planArm('ws1', 'sess1', id2)).toBeUndefined()
+    expect(routes.approvalPreview('ws1', 'sess1', id2)?.command).toBe('echo cmd-preview')
+  })
 })

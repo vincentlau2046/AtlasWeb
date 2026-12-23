@@ -808,7 +808,20 @@ export function createHttpHost(options: HttpHostOptions): Server {
             const session = url.searchParams.get('sessionId') ?? ''
             const id = url.searchParams.get('approvalId') ?? ''
             const preview = executionRoutes.approvalPreview(ws, session, id)
-            sendJson(res, preview ? 200 : 404, preview ?? { error: 'approvalPreviewUnavailable' })
+            // W43b 旧响应零扩大：plan 视图不随旧预览面上 wire——正文按需取回
+            // 走 /execution/plan-arm 独立只读投影（同授权链复用）。
+            const { plan: _planArm, ...legacyPreview } = preview ?? {}
+            sendJson(res, preview ? 200 : 404, preview ? legacyPreview : { error: 'approvalPreviewUnavailable' })
+            return
+          }
+          if (sub === 'plan-arm') {
+            // W43b：计划臂正文按需取回（独立只读投影）——同 approval-preview
+            // 守卫块（workspace 域检 + pending 活动 + 结算删除）；禁缓存 no-store。
+            res.setHeader('Cache-Control', 'no-store')
+            const session = url.searchParams.get('sessionId') ?? ''
+            const id = url.searchParams.get('approvalId') ?? ''
+            const plan = executionRoutes.planArm(ws, session, id)
+            sendJson(res, plan ? 200 : 404, plan ?? { error: 'planArmUnavailable' })
             return
           }
           if (sub === 'permission-rules') {
