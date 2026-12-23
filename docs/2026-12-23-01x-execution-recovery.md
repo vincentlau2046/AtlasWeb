@@ -1,6 +1,6 @@
 # W46 · 执行观察、干预与恢复 SDD
 
-[返回总表](2026-12-23-01x-index.md) · 计划 Web **0.1.46**。主责为 AtlasWeb 实施组，AtlasCode 组先完成 CR0 正式能力审计，缺口进入 CR1 契约评审。前置为 W45 验收发布。本卡不把 CE2 的执行查询扩展解释为通用 Run 控制，也不承诺进程跨重启仍可控制。
+[返回总表](2026-12-23-01x-index.md) · 计划 Web **0.1.46**。主责为 AtlasWeb 实施组，AtlasCode 配套为 CR0–CR3（Code 计划版本 0.1.173，契约见 PR #49 execution-recovery SDD）。宿主消费 opt-in 的 --run-events-version 1 run_event 流与 atlas runs capabilities 旗标；cross_process_attach、cross_process_stop、single_item_stop、postmortem_output、persistent_run_history 声明为 false 是通过条件，Web 看到即隐藏对应按钮，永不回退到 PID 扫描或伪造 runs 调用。回合级停止沿用既有 turn abort。前置为 W45 验收发布。本卡不把 CE2 的执行查询扩展解释为通用 Run 控制，也不承诺进程跨重启仍可控制。
 
 ## 用户能完成的闭环
 

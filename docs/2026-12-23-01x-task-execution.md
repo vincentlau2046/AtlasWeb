@@ -8,7 +8,7 @@
 
 1. 回报 Web/Code 主线 SHA、实际 CLI 路径、`@atlaswork/atlascode` 正式包版本和 SRI。最低 Code 为 0.1.170，版本低于此值或能力查询失败时隐藏「执行此任务」，普通对话继续可用。
 2. 从 `@atlaswork` 清洁安装正式包，用隔离 HOME、配置根和临时 Git 项目取得五类启动拒绝、两类事件及 get/list 查询样本。先核对接口文档与真实 stdout、stderr、退出码，再写生产映射。
-3. 当前 Code 查询实现将部分业务失败编码为 stdout 单行 `{v:1,error}` 和退出码 0，而既有 schema 对失败退出码另有概述。W45g 开工必须让两端核实并登记正式件实际行为。未统一消费判据前不得上线查询，不得把“进程退出 0”解释为查询成功或执行成功。
+3. 查询消费判据已由 Code 0.1.172 勘误锁定（D6 退出码纪律）：退出码 0 仅代表传输层成功，必须校验 `v===1` 且无 `error` 字段；`error` 在场即业务失败（闭集：invalid_request、scope_denied、unavailable、not_found、corrupt_record）。退出码 2 为 argv 语法错误，1 为非预期内部错误。禁止把“进程退出 0”单独解释为查询成功或执行成功。
 4. CE2 一次启动只绑定一个项目任务。宿主生成 `execution_id` 和 `turn_id`，引擎认领的 owner 为 `execution_id`。任务、会话、回合、审批操作和文件分别保留自己的 ID。
 5. CE2 不提供主动规划、Plan 修订、增强 Plan 版本、通用 Run 控制、子 Agent 管理、进程附着、通用停止、文件恢复或测试验收。上述能力不得在 W45g 用提示词、PID、私有文件或推断补齐。
 

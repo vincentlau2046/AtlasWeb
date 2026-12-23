@@ -1,6 +1,6 @@
 # W47 · 审查、恢复与交付 SDD
 
-[返回总表](2026-12-23-01x-index.md) · 计划 Web **0.1.47**。主责为 AtlasWeb 实施组，AtlasCode 组先完成 CD0 审计，缺口进入 CD1 契约评审。前置为 W46 验收发布。本卡优先保证用户能审查真实变化、保留已有修改并理解每个交付动作的后果。
+[返回总表](2026-12-23-01x-index.md) · 计划 Web **0.1.47**。主责为 AtlasWeb 实施组，AtlasCode 配套为 CD0–CD3（Code 计划版本 0.1.174，契约见 PR #49 review-delivery SDD）。宿主消费 approval_request 的 additive file_preview 臂（Write/Edit，NotebookEdit 与 MultiEdit v1 不可预览）；approval_response 键不变，版本绑定由引擎侧 pre_sha256 CAS 完成，Web 不发送 target_sha256。恢复用 atlas files checkpoints list/preview/restore（D6 退出码，restore 需 strict stdin 确认）。changes 用 atlas changes list 只读命令，永不解析 Agent 文本当测试证据。前置为 W46 验收发布。本卡优先保证用户能审查真实变化、保留已有修改并理解每个交付动作的后果。
 
 ## 四类事实必须分开
 

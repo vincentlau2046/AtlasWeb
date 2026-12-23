@@ -5,6 +5,8 @@
 **AtlasWeb 组继续 W43，保持 [W43 工单](2026-12-23-w0143-web-ticket.md) 的范围和卡序。** 本次只增加 W44–W48 的后续文档，不重派当前执行人，不插入 CP1，不要求 W43 消费 CE2。AtlasCode 组可并行准备后续能力审计，但不得把审计结果直接当成公共接口实施许可。
 
 核对基点为 Web main `5c4beac`、Code master `45c79890`，`@atlaswork/atlasweb` 最新 **0.1.42**，`@atlaswork/atlascode` 最新 **0.1.170**。W41/W42 已验收发布，W43 配套 Code **0.1.169**，主线已完成 carrier pin、配对重签和正式包 Plan 实勘，继续后续卡。CE2 引擎侧任务执行绑定已在 **0.1.170** 发布，宿主消费归 W45。
+后续版本按完整版本发布锁定配对：W44 ↔ Code 0.1.171、W45 ↔ 0.1.172、W46 ↔ 0.1.173、W47 ↔ 0.1.174、W48 ↔ 0.1.175（Code 版本为计划槽位，开工时先核对占用情况）。每个配对：Code 正式包先行并锁 docs/upstream-pairing.md 行，@atlaswork 清洁安装双端联合验收通过后 Web 才发布。Code 侧各卡契约见 [AtlasCode PR #49](https://github.com/vincentlau2046/AtlasCode/pull/49) 各 SDD。
+
 
 ## 开工回执
 

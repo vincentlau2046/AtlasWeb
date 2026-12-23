@@ -1,6 +1,6 @@
 # W48 · 项目上下文与扩展 SDD
 
-[返回总表](2026-12-23-01x-index.md) · 计划 Web **0.1.48**。主责为 AtlasWeb 实施组，AtlasCode 组先完成 CX0 能力审计，缺口进入 CX1 契约评审。前置为 W47 验收发布。本卡先做只读发现和边界说明，再按实际接口逐项开放变更。Office 不开发。
+[返回总表](2026-12-23-01x-index.md) · 计划 Web **0.1.48**。主责为 AtlasWeb 实施组，AtlasCode 配套为 CX0–CX1（Code 计划版本 0.1.175，契约见 PR #49 project-extensions SDD）。八域只读命令（goal/context/usage/memory/plugins/skills/hooks + 已发布 mcp inventory/probe）走早期拦截零副作用；记忆变更走 CAS（expected_revision = sha256 + confirmed）；插件安装/市场、跨进程 goal 变更、compaction、Hook 开关稳定返回 unsupported，Web 对应入口不显示。前置为 W47 验收发布。本卡先做只读发现和边界说明，再按实际接口逐项开放变更。Office 不开发。
 
 ## 统一面板与隔离原则
 
