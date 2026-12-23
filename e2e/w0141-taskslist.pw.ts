@@ -112,6 +112,9 @@ test('W-0141 活体：CLI 写项目列 → 宿主面板项目节可见（写后�
   await expect(sessionSection).toBeVisible()
   await expect(sessionSection).toContainText('快照')
 
-  // 只读零操作钮（项目节内——写 face 另单，勘察 Q3）。
-  expect(await project.locator('button').count()).toBe(0)
+  // 只读不变式（工单变更冻结项——W42 双签票 v1.0 UI 面钉形：项目节操作钮 =
+  // W42 写形按迁移闭集【0.1.42 起在役】；**本会话节恒只读零写入口** = C3-(a)
+  // 沿袭不变式承继此处断言；原「项目节零 button」冻结项随写 face 入役迁形）。
+  const sessionDetails = page.locator('details', { hasText: '本会话工作任务' })
+  expect(await sessionDetails.locator('button').count()).toBe(0)
 })
