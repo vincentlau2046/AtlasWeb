@@ -46,6 +46,8 @@ import { createSessionHost, type SessionHost } from './sessionHost'
 import { createLaunchAuth } from './auth'
 import { createHttpHost } from './httpHost'
 import { checkCli } from './execution/cliHealth'
+import { readTaskList } from './execution/taskListProbe'
+import { createTask, updateTask } from './execution/taskWriteProbe'
 import { createTrustCli, TrustSelections, type TrustSurface } from './trustSelection'
 import { controlFilePath, readControlFile, removeControlFile, writeControlFile } from './controlSidecar'
 import { createExecutionUpstream } from './execution/upstream'
@@ -347,6 +349,17 @@ export async function main(argv: string[]): Promise<void> {
     ...(args.staticDir !== undefined ? { staticDir: args.staticDir } : {}),
     ...(args.host !== undefined ? { allowedExtraHost: args.host } : {}),
     ...(execution !== undefined ? { execution } : {}),
+    // W-0141 卡 1：项目列读 face（cli 由闭包绑 = --cli-path 同源——upstream/
+    // trustCommand 族；--cwd 由消费面传 workspaceDir）。
+    ...(execution !== undefined ? { taskListProbe: { readTaskList: (cwd: string) => readTaskList(args.cliPath ?? 'atlas', cwd) } } : {}),
+    // W-0142 卡 1（W42b）：项目任务写 face（cli 由闭包绑 = --cli-path 同源；
+    // --cwd 由消费面传 workspaceDir；input 白名单闭集校验归适配器）。
+    ...(execution !== undefined ? {
+      taskWrite: {
+        createTask: (dir: string, input: unknown) => createTask(args.cliPath ?? 'atlas', dir, input as never),
+        updateTask: (dir: string, input: unknown) => updateTask(args.cliPath ?? 'atlas', dir, input as never),
+      },
+    } : {}),
   })
   await sessionHost.start()
   await new Promise<void>(resolve => server.listen(args.port, args.host ?? '127.0.0.1', resolve))

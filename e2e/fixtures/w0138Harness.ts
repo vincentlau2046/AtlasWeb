@@ -47,6 +47,10 @@ export interface W0138Handle {
   mockCountFile: string
   /** 测试项目目录（marker 文件断言面）。 */
   workspaceDir: string
+  /** 隔离 HOME / ATLAS_CONFIG_DIR（w0141 卡 1 起腿侧直用引擎 CLI 写 face——
+   *  tasks create/update 同 env 同源；read face 探针由宿主 spawn 自带）。 */
+  homeDir: string
+  configDir: string
   /** T06 扩展 F 腿分段探针账（trustSeed ∧ autoCapable 同给时在案；review 硬
    *  要求 = 三段证据 fixture 判据，禁「种子未生效但腿静默过」）。 */
   seedProbe?: { stageA?: string; stageB?: string; stageC?: boolean }
@@ -255,6 +259,8 @@ export async function startW0138Env(opts: {
     redeemUrl: `${`http://127.0.0.1:${ready.port}`}/?token=${ready.token}`,
     mockCountFile: countFile,
     workspaceDir,
+    homeDir,
+    configDir,
     ...(seedProbe !== undefined ? { seedProbe } : {}),
     installRoot: root,
     close: async () => {

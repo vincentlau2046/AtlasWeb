@@ -59,6 +59,15 @@ export interface AtlasFollowOptions {
 /** A4 连接状态面：UI「正在连接/在线跟随/重连中/无法恢复可重试」的原始信号。 */
 export type AtlasFollowState = 'connecting' | 'live' | 'reconnecting' | 'ended'
 
+/** W-0142 卡 1（W42c）：项目任务写 face 判别类型（SDD 响应契约镜像）。
+ *  code 闭集 = 宿主路由分态族（invalid_request/scope_denied/task_not_found/
+ *  revision_conflict/hook_rejected/storage_error/unavailable/outcome_unknown）；
+ *  outcome_unknown = 已发起结果未知（transport 失败/非 JSON/形缺——回读纪律
+ *  禁视作未写）。 */
+export type TaskWriteOutcome =
+  | { state: 'accepted'; taskId: string; revision: number }
+  | { state: 'error'; code: 'invalid_request' | 'scope_denied' | 'task_not_found' | 'revision_conflict' | 'hook_rejected' | 'storage_error' | 'unavailable' | 'outcome_unknown'; currentRevision?: number }
+
 /** W-SIDE-1 T1：侧栏 pin/group 状态（GET /ui/sidebar envelope 载荷投影）。 */
 export interface SidebarState {
   pins: Array<{ sessionId: string; pinnedAt: string }>
@@ -114,6 +123,15 @@ export interface AtlasConnection {
   /** W-0140 卡 1：答案提交（POST /execution/asks/:askId/answers；409 = 一次性
    *  alreadyAnswered / 404 = miss 同形 / 400 = 原子性——AtlasConnectionError 面）。 */
   answerAsk(workspaceId: string, sessionId: string, askId: string, payload: { answers: Record<string, string>; annotations?: Record<string, Record<string, unknown>> }): Promise<void>
+  /** W-0141 卡 1：项目列读 face（GET /execution/tasks-list——探针产出透传；
+   *  scope_denied/unavailable 原样透传——呈现侧 fail-closed 镜像）。 */
+  fetchProjectTasks(workspaceId: string): Promise<{ state: string; revision?: number; tasks?: Array<Record<string, unknown>> }>
+  /** W-0142 卡 1（W42c）：项目任务写 face 判别类型（SDD 响应契约镜像——
+   *  accepted / error+code+currentRevision?；code 闭集 = 宿主路由分态族；
+   *  **写安全降形 = outcome_unknown**（transport 失败/非 JSON/形缺——已发起
+   *  不确定禁视作未写，回读纪律；与读面 unavailable 降形分立）。 */
+  createProjectTask(workspaceId: string, input: { expectedRevision: number; subject: string; description?: string; owner?: string; blockedBy?: string[] }): Promise<TaskWriteOutcome>
+  updateProjectTask(workspaceId: string, input: { expectedRevision: number; taskId: string; patch: { subject?: string; description?: string; owner?: string; status?: string } }): Promise<TaskWriteOutcome>
   /**
    * W-SIDE-1 T1（工单 docs/2026-12-06-sidebar-pin-group-ticket.md §2）：侧栏
    * pin/group 状态投影 + 置顶。URL 携 scopeId 同形（v1.1 建议 1：
@@ -143,6 +161,40 @@ export interface AtlasConnection {
 }
 
 const SESSION_COOKIE = 'atlas_session='
+
+const WRITE_CODES = new Set(['invalid_request', 'scope_denied', 'task_not_found', 'revision_conflict', 'hook_rejected', 'storage_error', 'unavailable'])
+
+/** W-0142 W42c：写 face POST 共体（分态映射 + 写安全降形——transport throw/
+ *  非 JSON/形缺/未知错码 → outcome_unknown 禁视作未写；body code 可解析且在
+ *  闭集 = 权威分态透传）。 */
+async function taskWritePost(doFetch: typeof fetch, base: string, hdrs: Record<string, string>, verb: 'tasks-create' | 'tasks-update', body: Record<string, unknown>): Promise<TaskWriteOutcome> {
+  let res: Response
+  try {
+    res = await doFetch(`${base}/execution/${verb}`, {
+      method: 'POST',
+      headers: { ...hdrs, 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+  } catch {
+    return { state: 'error', code: 'outcome_unknown' } // transport 失败 = 已发起不确定
+  }
+  let parsed: unknown
+  try { parsed = await res.json() } catch { return { state: 'error', code: 'outcome_unknown' } }
+  if (typeof parsed !== 'object' || parsed === null) return { state: 'error', code: 'outcome_unknown' }
+  const rec = parsed as Record<string, unknown>
+  if (res.ok && rec.state === 'accepted' && typeof rec.taskId === 'string' && rec.taskId.length > 0 && typeof rec.revision === 'number' && Number.isSafeInteger(rec.revision) && rec.revision >= 0) {
+    return { state: 'accepted', taskId: rec.taskId, revision: rec.revision }
+  }
+  if (rec.state === 'error' && typeof rec.code === 'string' && WRITE_CODES.has(rec.code)) {
+    const code = rec.code as Extract<TaskWriteOutcome, { state: 'error' }>['code']
+    const out: TaskWriteOutcome = { state: 'error', code }
+    if (code === 'revision_conflict' && typeof rec.currentRevision === 'number' && Number.isSafeInteger(rec.currentRevision)) {
+      out.currentRevision = rec.currentRevision // 409 三值显文载荷
+    }
+    return out
+  }
+  return { state: 'error', code: 'outcome_unknown' }
+}
 
 export async function connect(config: AtlasConnectionConfig): Promise<AtlasConnection> {
   const doFetch = config.fetch ?? fetch
@@ -457,6 +509,29 @@ export async function connect(config: AtlasConnectionConfig): Promise<AtlasConne
       try { errBody = await res.json() as { code?: string } } catch { /* 形缺省 */ }
       throw new AtlasConnectionError(errBody?.code ?? `answerAsk failed: HTTP ${res.status}`, errBody?.code ?? 'httpError', res.status)
     },
+    /** W-0141 卡 1：项目列读 face（GET /execution/tasks-list——探针产出透传；
+     *  scope_denied/unavailable 原样透传供呈现侧 fail-closed 镜像；HTTP 错误
+     *  → unavailable 降形——轮询面自愈非阻断）。 */
+    fetchProjectTasks: async (workspaceId: string): Promise<{ state: string; revision?: number; tasks?: Array<Record<string, unknown>> }> => {
+      const res = await doFetch(`${base}/execution/tasks-list?workspaceId=${encodeURIComponent(workspaceId)}`, { headers: headers() })
+      let body: unknown
+      try { body = await res.json() } catch { return { state: 'unavailable' } }
+      if (!res.ok) return { state: 'unavailable' }
+      if (typeof body !== 'object' || body === null) return { state: 'unavailable' }
+      const rec = body as Record<string, unknown>
+      if (rec.state === 'scope_denied' || rec.state === 'unavailable') return { state: rec.state }
+      if (rec.state !== 'ready' || !Number.isInteger(rec.revision) || !Array.isArray(rec.tasks)) return { state: 'unavailable' }
+      return { state: 'ready', revision: rec.revision as number, tasks: rec.tasks as Array<Record<string, unknown>> }
+    },
+    /** W-0142 卡 1（W42c）：项目任务写 face（POST /execution/tasks-create|
+     *  tasks-update——body 透传 {workspaceId, ...input}；分态映射：200 accepted
+     *  形 / 错误体 {state:'error', code, currentRevision?} 透传 / **写安全降形
+     *  outcome_unknown**（transport throw/非 JSON/形缺/未知错码——已发起不确定
+     *  禁视作未写；与读面 unavailable 降形分立）。 */
+    createProjectTask: async (workspaceId: string, input: { expectedRevision: number; subject: string; description?: string; owner?: string; blockedBy?: string[] }): Promise<TaskWriteOutcome> =>
+      taskWritePost(doFetch, base, headers(), 'tasks-create', { workspaceId, ...input }),
+    updateProjectTask: async (workspaceId: string, input: { expectedRevision: number; taskId: string; patch: { subject?: string; description?: string; owner?: string; status?: string } }): Promise<TaskWriteOutcome> =>
+      taskWritePost(doFetch, base, headers(), 'tasks-update', { workspaceId, ...input }),
     getSidebarState: opts => request(`ui/sidebar?scopeId=${encodeURIComponent(scope(opts))}`),
     setPinned: async (sessionId, pinned, opts) => {
       await request(`sessions/${encodeURIComponent(sessionId)}/pin?scopeId=${encodeURIComponent(scope(opts))}`, { method: 'PUT', body: { pinned } })

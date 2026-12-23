@@ -884,3 +884,148 @@ describe('WebCodeController — pending asks (W-0140 卡 1)', () => {
     expect(pollCalls.at(-1)).toBe('ws1/s1') // 收敛 poll = 提交时域（非中途切换域）
   })
 })
+
+// —— W-0141 卡 1：项目列（CLI/TUI 共列）轮询投影（工单卡 1 接线层——控制器
+// 零改写透传，白名单校验归面板 projectTasksFor；域绑定随 workspaceSelection，
+// 代际守卫同 ask 面形；项目列 = 工作区作用域非会话域）。
+describe('WebCodeController — project tasks polling (W-0141 卡 1)', () => {
+  const readyPayload = {
+    state: 'ready', revision: 3,
+    tasks: [{ task_id: 't1', subject: '落地工单', status: 'pending', owner: null, description: null, blocks: [], blockedBy: [] }],
+  }
+
+  async function projectHarness() {
+    const { connection } = stubConnection()
+    const calls: string[] = []
+    let serverPayload: { state: string; revision?: number; tasks?: Array<Record<string, unknown>> } = { state: 'unavailable' }
+    const controller = new WebCodeController({
+      ...connection,
+      fetchProjectTasks: async (ws: string) => { calls.push(ws); return serverPayload },
+    } as AtlasConnection)
+    return { controller, calls, setPayload: (v: typeof serverPayload) => { serverPayload = v } }
+  }
+
+  test('未挂域零外呼；挂域轮询 → projectTasks 快照透传（载荷零改写）', async () => {
+    const { controller, calls, setPayload } = await projectHarness()
+    await controller.pollProjectTasks('ws1')
+    expect(calls).toEqual([]) // 未挂域 = 零外呼（ask 面同形）
+    controller.setProjectTasksWorkspace('ws1')
+    setPayload(readyPayload)
+    await controller.pollProjectTasks('ws1')
+    expect(calls).toEqual(['ws1'])
+    expect(controller.projectTasks.getSnapshot()).toEqual(readyPayload)
+  })
+
+  test('域变更清位 + 代际守卫：陈旧域响应落地零写；同值重挂幂等零副作用', async () => {
+    const { controller, setPayload } = await projectHarness()
+    controller.setProjectTasksWorkspace('ws1')
+    setPayload(readyPayload)
+    const stale = controller.pollProjectTasks('ws1') // 在途（未 await——模拟慢响应）
+    controller.setProjectTasksWorkspace('ws2') // 域切：清位 + 代际推进
+    expect(controller.projectTasks.getSnapshot()).toEqual({ state: 'unavailable' }) // 旧域零残留
+    await stale
+    expect(controller.projectTasks.getSnapshot()).toEqual({ state: 'unavailable' }) // 陈旧 ws1 响应落地零写（代际弃置）
+    controller.setProjectTasksWorkspace('ws2') // 同值重挂幂等
+    expect(controller.projectTasks.getSnapshot()).toEqual({ state: 'unavailable' })
+  })
+
+  test('scope_denied / unavailable 载荷透传（fail-closed 显文归面板）', async () => {
+    const { controller, setPayload } = await projectHarness()
+    controller.setProjectTasksWorkspace('ws1')
+    setPayload({ state: 'scope_denied' })
+    await controller.pollProjectTasks('ws1')
+    expect(controller.projectTasks.getSnapshot()).toEqual({ state: 'scope_denied' })
+    setPayload({ state: 'unavailable' })
+    await controller.pollProjectTasks('ws1')
+    expect(controller.projectTasks.getSnapshot()).toEqual({ state: 'unavailable' })
+  })
+
+  test('轮询 throw → 静默保留现快照（fail-closed 非阻断自愈）', async () => {
+    const { connection } = stubConnection()
+    let fail = false
+    const controller = new WebCodeController({
+      ...connection,
+      fetchProjectTasks: async () => { if (fail) throw new Error('transport'); return readyPayload },
+    } as AtlasConnection)
+    controller.setProjectTasksWorkspace('ws1')
+    await controller.pollProjectTasks('ws1')
+    expect(controller.projectTasks.getSnapshot()).toEqual(readyPayload)
+    fail = true
+    await controller.pollProjectTasks('ws1')
+    expect(controller.projectTasks.getSnapshot()).toEqual(readyPayload) // 现快照保留（轮询面自愈）
+  })
+
+  test('换会话不清项目列（工作区作用域——W-0140 ask 清位面不外溢）', async () => {
+    const { controller, setPayload } = await projectHarness()
+    controller.setProjectTasksWorkspace('ws1')
+    setPayload(readyPayload)
+    await controller.pollProjectTasks('ws1')
+    await controller.openSession('s1')
+    expect(controller.projectTasks.getSnapshot()).toEqual(readyPayload) // 域绑定未变零清
+  })
+})
+
+// —— W-0142 卡 1（W42c）：面板写消费（createProjectTask/updateProjectTask——
+// 连接面写方法 + 回读纪律：凡已发起写入都回读【accepted/outcome_unknown/
+// hook_rejected】；conflict 等前置面零自动回读——用户先看三值；代际守卫同
+// 轮询面——写入中途域切 = 回读弃置）。
+describe('WebCodeController — task write consumption (W-0142 W42c)', () => {
+  const accepted = { state: 'accepted' as const, taskId: '9', revision: 4 }
+
+  async function writeHarness(outcome: { state: 'accepted'; taskId: string; revision: number } | { state: 'error'; code: string; currentRevision?: number }, listPayload: unknown) {
+    const { connection } = stubConnection()
+    const writes: Array<{ verb: 'create' | 'update'; ws: string; input: unknown }> = []
+    const polls: string[] = []
+    const controller = new WebCodeController({
+      ...connection,
+      fetchProjectTasks: async (ws: string) => { polls.push(ws); return listPayload as never },
+      createProjectTask: async (ws: string, input: never) => { writes.push({ verb: 'create', ws, input }); return outcome as never },
+      updateProjectTask: async (ws: string, input: never) => { writes.push({ verb: 'update', ws, input }); return outcome as never },
+    } as AtlasConnection)
+    return { controller, writes, polls }
+  }
+
+  test('createProjectTask：连接面写透传 + 回读刷新（accepted → 轮询拉取最新列）', async () => {
+    const { controller, writes, polls } = await writeHarness(accepted, { state: 'ready', revision: 4, tasks: [{ task_id: '9', subject: 'X', status: 'pending', blocks: [], blockedBy: [] }] })
+    controller.setProjectTasksWorkspace('ws1')
+    const out = await controller.createProjectTask('ws1', { expectedRevision: 3, subject: '新任务' })
+    expect(out).toEqual(accepted)
+    expect(writes).toEqual([{ verb: 'create', ws: 'ws1', input: { expectedRevision: 3, subject: '新任务' } }])
+    expect(polls).toEqual(['ws1']) // 回读纪律——凡已发起写入都回读
+    expect(controller.projectTasks.getSnapshot()).toMatchObject({ state: 'ready', revision: 4 }) // 快照已刷新
+  })
+
+  test('updateProjectTask：连接面写透传 + 回读刷新', async () => {
+    const { controller, writes, polls } = await writeHarness(accepted, { state: 'ready', revision: 5, tasks: [] })
+    controller.setProjectTasksWorkspace('ws1')
+    const out = await controller.updateProjectTask('ws1', { expectedRevision: 4, taskId: '9', patch: { status: 'completed' } })
+    expect(out).toEqual(accepted)
+    expect(writes).toEqual([{ verb: 'update', ws: 'ws1', input: { expectedRevision: 4, taskId: '9', patch: { status: 'completed' } } }])
+    expect(polls).toEqual(['ws1'])
+  })
+
+  test('conflict 零自动回读（用户先看三值——rebase 显式）；outcome_unknown/hook_rejected 必回读', async () => {
+    const conflict = await writeHarness({ state: 'error', code: 'revision_conflict', currentRevision: 9 }, { state: 'ready', revision: 9, tasks: [] })
+    conflict.controller.setProjectTasksWorkspace('ws1')
+    await conflict.controller.createProjectTask('ws1', { expectedRevision: 3, subject: 'X' })
+    expect(conflict.polls).toEqual([]) // conflict 零自动回读
+    const unverified = await writeHarness({ state: 'error', code: 'outcome_unknown' }, { state: 'ready', revision: 1, tasks: [] })
+    unverified.controller.setProjectTasksWorkspace('ws1')
+    await unverified.controller.createProjectTask('ws1', { expectedRevision: 0, subject: 'X' })
+    expect(unverified.polls).toEqual(['ws1']) // 结果未核实 → 必回读
+    const hook = await writeHarness({ state: 'error', code: 'hook_rejected' }, { state: 'ready', revision: 1, tasks: [] })
+    hook.controller.setProjectTasksWorkspace('ws1')
+    await hook.controller.createProjectTask('ws1', { expectedRevision: 0, subject: 'X' })
+    expect(hook.polls).toEqual(['ws1']) // CT-05 可能已落盘 → 回读
+  })
+
+  test('写入中途域切：回读弃置（代际守卫同轮询面——零跨域串写）', async () => {
+    const { controller, polls } = await writeHarness(accepted, { state: 'ready', revision: 1, tasks: [] })
+    controller.setProjectTasksWorkspace('ws1')
+    const slow = controller.createProjectTask('ws1', { expectedRevision: 0, subject: 'X' })
+    controller.setProjectTasksWorkspace('ws2') // 域切（清位 + 代际推进）
+    await slow
+    expect(polls).toEqual([]) // 陈旧域回读弃置
+    expect(controller.projectTasks.getSnapshot()).toEqual({ state: 'unavailable' }) // 新域零残留
+  })
+})

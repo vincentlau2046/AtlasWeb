@@ -14,6 +14,14 @@ export interface SessionRowVM {
   updatedAt: string
 }
 
+/** W-0141 卡 1：项目列（CLI/TUI 共列）轮询投影载荷——连接面透传形（R-4 双
+ *  列禁跨店合并：本载荷与 snapshot 会话列分节分列）；白名单校验归面板
+ *  projectTasksFor（per-task revision 禁形等），控制器零改写。 */
+export type ProjectTasksPayload =
+  | { state: 'ready'; revision: number; tasks: Array<Record<string, unknown>> }
+  | { state: 'scope_denied' }
+  | { state: 'unavailable' }
+
 /** Session list model. */
 export interface SessionListModel {
   status: 'idle' | 'loading' | 'ready' | 'error'
@@ -158,6 +166,9 @@ export class WebCodeController {
   /** W-0140 卡 1：AC-06 pending ask 投影（当前会话域——载荷透传零改写；
    *  刷新恢复 = 引擎重发同 ask_id → 模型层同 id 覆盖不重建）。 */
   readonly asks: ObservableSnapshot<PendingAskEntry[]>
+  /** W-0141 卡 1：项目列（CLI/TUI 共列）轮询投影（工作区作用域非会话域——
+   *  换会话零清；载荷透传零改写，白名单校验归面板）。 */
+  readonly projectTasks: ObservableSnapshot<ProjectTasksPayload>
 
   private readonly list: Source<SessionListModel>
   private readonly sidebarModel: Source<SidebarModel>
@@ -168,8 +179,11 @@ export class WebCodeController {
   private readonly targetMessageSource = new Source<TargetMessageState | null>(null)
   private readonly sessionModelSource = new Source<SessionModelRef | null>(null)
   private readonly asksSource = new Source<PendingAskEntry[]>([])
+  private readonly projectTasksSource = new Source<ProjectTasksPayload>({ state: 'unavailable' })
   private askPollWorkspace: string | null = null
   private askPollGeneration = 0 // W-0140 安全 MEDIUM 修形：ask 域代际（域变更推进——陈旧响应弃置）
+  private projectTasksWorkspace: string | null = null
+  private projectTasksGeneration = 0 // W-0141 卡 1：项目列域代际（同 ask 面形）
   private targetGeneration = 0
   private rows: SessionRowVM[] = []
   private currentSessionId: string | null = null
@@ -191,6 +205,7 @@ export class WebCodeController {
     this.sessionId = this.sessionIdSource
     this.sessionModel = this.sessionModelSource
     this.asks = this.asksSource
+    this.projectTasks = this.projectTasksSource
     this.titleState = this.titles
     this.targetMessage = this.targetMessageSource
   }
@@ -442,6 +457,64 @@ export class WebCodeController {
     if (ws === null || sid === null) throw new Error('ask polling not attached')
     await this.connection.answerAsk(ws, sid, askId, { answers, annotations })
     await this.pollPendingAsks(ws)
+  }
+
+  /**
+   * W-0141 卡 1：项目列（CLI/TUI 共列）轮询拉取（单次——定时器壳由装配面
+   * 驱动；R-4 双列禁跨店合并：本载荷独立于 snapshot 会话列）。代际守卫同
+   * ask 面形——响应落地时域已换 = 陈旧响应弃置（防跨域串写）。载荷零改写
+   * 透传（白名单校验归面板 projectTasksFor）；throw 静默保留现快照
+   * （fail-closed 非阻断——轮询面自愈）。
+   */
+  async pollProjectTasks(workspaceId: string): Promise<void> {
+    const generation = this.projectTasksGeneration
+    if (this.projectTasksWorkspace === null) return
+    try {
+      const payload = await this.connection.fetchProjectTasks(workspaceId)
+      if (this.projectTasksGeneration !== generation) return // 陈旧域响应弃置（代际同形）
+      this.projectTasksSource.set(payload as ProjectTasksPayload)
+    } catch {
+      // 投影失败静默保留现快照（fail-closed 非阻断——轮询面自愈）
+    }
+  }
+
+  /** W-0141 卡 1：项目列轮询工作区绑定（装配面调；null = 停）。域变更 = 清位
+   *  + 代际推进（旧域卡面零残留 + 在途陈旧响应落地零写）；同值重挂幂等零
+   *  副作用。工作区作用域：openSession 零清（与 ask 会话域分域）。 */
+  setProjectTasksWorkspace(workspaceId: string | null): void {
+    if (this.projectTasksWorkspace === workspaceId) return
+    this.projectTasksWorkspace = workspaceId
+    this.projectTasksSource.set({ state: 'unavailable' })
+    ++this.projectTasksGeneration
+  }
+
+  /**
+   * W-0142 卡 1（W42c）：面板写消费——连接面写方法透传 + **回读纪律**（凡已
+   * 发起写入都回读：accepted / outcome_unknown【结果未核实】/ hook_rejected
+   * 【CT-05 可能已落盘】；conflict 等宿主前置面零自动回读——用户先看三值，
+   * rebase 显式）。代际守卫同轮询面：写入中途域切 = 回读弃置（零跨域串写）。
+   */
+  private async afterWriteRefresh(workspaceId: string, outcome: { state: string; code?: string }): Promise<void> {
+    if (outcome.state === 'error' && outcome.code !== 'outcome_unknown' && outcome.code !== 'hook_rejected') return // conflict/前置拒绝族零自动回读
+    const generation = this.projectTasksGeneration
+    if (this.projectTasksWorkspace !== workspaceId) return // 写入中途域切——回读弃置
+    try {
+      const payload = await this.connection.fetchProjectTasks(workspaceId)
+      if (this.projectTasksGeneration !== generation || this.projectTasksWorkspace !== workspaceId) return
+      this.projectTasksSource.set(payload as ProjectTasksPayload)
+    } catch { /* 回读失败静默保留现快照（轮询面自愈） */ }
+  }
+
+  async createProjectTask(workspaceId: string, input: { expectedRevision: number; subject: string; description?: string; owner?: string; blockedBy?: string[] }): Promise<{ state: string; taskId?: string; revision?: number; code?: string; currentRevision?: number }> {
+    const outcome = await this.connection.createProjectTask(workspaceId, input)
+    await this.afterWriteRefresh(workspaceId, outcome)
+    return outcome
+  }
+
+  async updateProjectTask(workspaceId: string, input: { expectedRevision: number; taskId: string; patch: { subject?: string; description?: string; owner?: string; status?: string } }): Promise<{ state: string; taskId?: string; revision?: number; code?: string; currentRevision?: number }> {
+    const outcome = await this.connection.updateProjectTask(workspaceId, input)
+    await this.afterWriteRefresh(workspaceId, outcome)
+    return outcome
   }
 
   async openSession(sessionId: string): Promise<void> {
