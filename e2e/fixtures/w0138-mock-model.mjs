@@ -68,6 +68,22 @@ function toolResultCount(messages) {
   return messages.filter(m => m.role === 'tool').length
 }
 
+function lastToolResultContent(messages) {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i]
+    if (m?.role === 'tool') return typeof m.content === 'string' ? m.content : JSON.stringify(m.content ?? '')
+  }
+  return ''
+}
+
+function lastToolCallId(messages) {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i]
+    if (m?.role === 'tool') return m.tool_call_id ?? ''
+  }
+  return ''
+}
+
 function toolCall(id, name, args, description) {
   return { id, type: 'function', function: { name, arguments: JSON.stringify({ command: undefined, description, ...args }) } }
 }
@@ -109,6 +125,25 @@ function respond(res, body) {
       message = { role: 'assistant', content: 'PASS' }
       finish = 'stop'
     }
+  } else if (lastToolResultContent(messages).includes('approved your plan')) {
+    // W-0143 卡 4：计划批准续点（引擎 approve tool_result 判据字面——
+    // exitPlanModeV2Tool 'User has approved your plan. You can now start
+    // coding...' 非 agent 带文形）→ 终局文本（pw 终局断言源）。
+    kind = 'plan_continue'
+    message = { role: 'assistant', content: 'PLAN-CONTINUE' }
+    finish = 'stop'
+  } else if (userText.includes('plan-proof') && lastToolCallId(messages) !== 'call_plan1') {
+    // W-0143 卡 4：计划链态机（引擎 plan-mode 前置——exitPlanModeV2Tool 非
+    // 规划态拒绝「You are not in plan mode」；实勘 shikan script 同序
+    // EnterPlanMode → ExitPlanMode）。链终（deny 后 call_plan1 结果在）不再
+    // 发臂——落 rule 3 'done' 终局（拒绝终止）。
+    // input = {plan}（引擎 buildPlanArm 源字段；内联构造 tool_calls 不走
+    // helper——ask 臂同形 strict schema）。
+    kind = lastToolCallId(messages) === 'call_plan0' ? 'plan_proof_exit' : 'plan_proof_enter'
+    const planCall = { id: 'call_plan1', type: 'function', function: { name: 'ExitPlanMode', arguments: JSON.stringify({ plan: '第一步：建立基线\n第二步：收口并交付 PLAN-PROOF-MARKER' }) } }
+    const enterCall = { id: 'call_plan0', type: 'function', function: { name: 'EnterPlanMode', arguments: JSON.stringify({}) } }
+    message = { role: 'assistant', content: null, tool_calls: [kind === 'plan_proof_exit' ? planCall : enterCall] }
+    finish = 'tool_calls'
   } else if (toolResults > 0 && messages[messages.length - 1]?.role !== 'user') {
     // 规则 3：工具结果后终局（02 卡原形）——续点判据：末条为 tool 结果
     // （回合续点）。末条 = 新 user prompt（多轮族新回合首发）不入本规则。
