@@ -101,3 +101,36 @@ describe('readTaskList（atlas tasks list 探针——W-0141 卡 1）', () => {
     }
   })
 })
+
+// —— W-0142a 只读断言锁定（写 face 落码前基座——SDD W42a；禁删旧断言换绿）。
+describe('W-0142a 只读断言锁定（写卡先行基座）', () => {
+  test('错项目读隔离：双 cwd 探针各回各执（--cwd 直通），零跨项目混装', async () => {
+    const perCwd: Record<string, string> = {
+      '/tmp/wsA': okReceipt({ revision: 1, tasks: [{ task_id: 'a1', subject: 'A 列任务', status: 'pending', owner: null, description: null, blocks: [], blockedBy: [] }] }),
+      '/tmp/wsB': okReceipt({ revision: 2, tasks: [{ task_id: 'b1', subject: 'B 列任务', status: 'pending', owner: null, description: null, blocks: [], blockedBy: [] }] }),
+    }
+    let seenCwds: string[] = []
+    for (const cwd of ['/tmp/wsA', '/tmp/wsB']) {
+      const r = await readTaskList('atlas', cwd, { exec: args => {
+        seenCwds.push(args[args.indexOf('--cwd') + 1] as string)
+        return { stdout: perCwd[cwd]!, stderr: '', code: 0 }
+      } })
+      expect(r.state, cwd).toBe('ready')
+      if (r.state === 'ready') {
+        expect(r.tasks).toHaveLength(1)
+        expect(r.tasks[0]!.subject).toBe(cwd === '/tmp/wsA' ? 'A 列任务' : 'B 列任务') // 各回各执
+      }
+    }
+    expect(seenCwds).toEqual(['/tmp/wsA', '/tmp/wsB']) // --cwd 直通（宿主绑定域，零跨库探）
+  })
+
+  test('坏配置读面（CT-06 对表）：rc0 业务错 error:"unavailable" → unavailable 态（trust 基础设施故障读面分族）', async () => {
+    const r = await probe(() => ({ stdout: JSON.stringify({ v: 1, error: 'unavailable' }), stderr: '', code: 0 }))
+    expect(r.state).toBe('unavailable')
+  })
+
+  test('权限撤销形（CT-06 对表）：授后撤 = scope_denied 同形（未信任同门——零新态）', async () => {
+    const r = await probe(() => ({ stdout: JSON.stringify({ v: 1, error: 'scope_denied' }), stderr: '', code: 0 }))
+    expect(r.state).toBe('scope_denied')
+  })
+})

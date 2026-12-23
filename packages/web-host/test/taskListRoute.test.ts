@@ -74,4 +74,13 @@ describe('httpHost tasks-list 路由（W-0141）', () => {
       expect(h.calls).toHaveLength(0) // 域检先行——探针零外呼
     } finally { h.close() }
   })
+
+  test('坏配置读面透传（W-0142a 锁定 + CT-06 分族对表）：rc0 error:"unavailable" → 200 {state:"unavailable"}（trust 基础设施故障读面零 storage_error 值）', async () => {
+    const h = await host(() => ({ stdout: JSON.stringify({ v: 1, error: 'unavailable' }), stderr: '', code: 0 }))
+    try {
+      const res = await h.get('ws1')
+      expect(res.status).toBe(200)
+      expect(((await res.json()) as { state?: string }).state).toBe('unavailable')
+    } finally { h.close() }
+  })
 })
