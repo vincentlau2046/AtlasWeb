@@ -9,8 +9,10 @@
  * - get found = `{v:1, execution:{…snake_case…}}` exit 0；get 缺席 =
  *   `{v:1, error:"not_found"}` **exit 0**（schema §5 rc1 stderr 字母与真件
  *   stdout JSON 形分立——实勘形为准，not_found = 分立态非异常）。
- * - list = `{v:1, executions:[…]}` created_at 升序；未信任 cfg = 空数组
- *   exit 0（trust 门不在 executions 查询面——如实注记，宿主零伪造 scope 分族）。
+ * - list = `{v:1, executions:[…]}` created_at 升序；未信任 cfg =
+ *   `{v:1, error:"scope_denied"}` rc0（**F4 仲裁订正 @a3bcafb**：trust 门在
+ *   executions 查询面在场——error 字段先判授权态分立；空数组 = trusted 无
+ *   记录自然形，禁承载未信任态）。
  * - 记录形 = snake_case 逻辑形（v/execution_id/task_id/task_list_id/
  *   cwd_realpath/owner/status/turn_id/sequence/created_at/updated_at/result?）。
  *
