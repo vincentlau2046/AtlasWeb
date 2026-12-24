@@ -246,6 +246,15 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
         for (const listener of listeners) listener()
       },
     }
+    // W-0144 发布后链 live 活体发现（0.1.44 段 L——单工作区读面轮询零装配，
+    // w0141 起潜伏）：单工作区（列表恰一）自动选中——与 fileApiWsId 的
+    // `list.length === 1` fallback 语义对齐（无选择面可绕——豁免集② 同源：
+    // 单工作区无选择面）。修复形 = selectedWorkspace 初始 null 时页面级
+    // 轮询壳 `ws !== null` 恒跳过 → live 读面（tasks-list/task-executions/
+    // asks）恒「暂不可用」（写面 refresh 路径掩盖——w0141 双向环走
+    // afterWriteRefresh 不经 timer gate）。**hint 显式意图优先**（豁免集④：
+    // binding() 非空 = URL 显式命名已授权工作区——自动 select 仅 hint 缺席
+    // 时落位，深链回退序不变 = B3 钉形）。
   }
 
   // B2 执行通道：可选注入，缺省零渲染。绑定组装：workspace 维 = 选中项优先
@@ -456,16 +465,30 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
   // 绑定随 workspaceSelection；execution 未挂载 = 零轮询零请求。apply =
   // 页面级装配（非组件上下文）——subscribe/setInterval 直挂零卸载面）。
   if (workspaceSelection !== null && execution !== null) {
-    controller.setAskPollWorkspace(workspaceSelection.getSnapshot())
-    controller.setProjectTasksWorkspace(workspaceSelection.getSnapshot()) // W-0141 卡 1：项目列域绑定同壳
-    controller.setTaskExecutionsWorkspace(workspaceSelection.getSnapshot()) // W-0144 CE2 卡 3：执行记录域绑定同壳
+    // W-0144 发布后链 live 活体发现（0.1.44 段 L——单工作区读面轮询零装配，
+    // w0141 起潜伏）：轮询域源 = 选中项 ?? 单工作区 fallback——与
+    // fileApiWsId 解析语义对齐（`list.length === 1` 同形）。原形域源 = 裸
+    // selectedWorkspace（初始 null，选择面仅 createAndOpen/hint 消费路径
+    // 落位）→ live 持久用户形（刷新/点旧会话）轮询壳 `ws !== null` 恒跳过
+    // → 读面（tasks-list/task-executions/asks）恒「暂不可用」（写面 refresh
+    // 路径掩盖——w0141 双向环走 afterWriteRefresh 不经 timer gate）。
+    // B3 钉形不动：hint 显式意图优先序在 binding 源，零涉。
+    const pollWs = (): string | null => {
+      const selected = workspaceSelection!.getSnapshot()
+      if (selected !== null) return selected
+      const list = config.execution!.workspaces ?? []
+      return list.length === 1 ? list[0]!.workspaceId : null
+    }
+    controller.setAskPollWorkspace(pollWs())
+    controller.setProjectTasksWorkspace(pollWs()) // W-0141 卡 1：项目列域绑定同壳
+    controller.setTaskExecutionsWorkspace(pollWs()) // W-0144 CE2 卡 3：执行记录域绑定同壳
     workspaceSelection.subscribe(() => {
-      controller.setAskPollWorkspace(workspaceSelection.getSnapshot())
-      controller.setProjectTasksWorkspace(workspaceSelection.getSnapshot())
-      controller.setTaskExecutionsWorkspace(workspaceSelection.getSnapshot())
+      controller.setAskPollWorkspace(pollWs())
+      controller.setProjectTasksWorkspace(pollWs())
+      controller.setTaskExecutionsWorkspace(pollWs())
     })
     const askTimer = setInterval(() => {
-      const ws = workspaceSelection.getSnapshot()
+      const ws = pollWs()
       if (ws !== null) {
         void controller.pollPendingAsks(ws)
         void controller.pollProjectTasks(ws) // W-0141 卡 1：项目列轮询同壳同拍
