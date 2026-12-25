@@ -91,13 +91,13 @@ interface PairingRollbackAttestation {
 
 const EXPECTED = {
   kind: 'pairing-rollback-attestation',
-  // npm 安装、回退和回升记录见 docs/2026-12-23-gezi-i-0170-pairing.md
-  // （W-0144 CE2 卡 0 pin bump 重签：降级 Web 0.1.43/0.1.169 前次 upgrade 态真 registry →
-  // 回升 Web 0.1.43 候选/0.1.170，升→降→升回双向探针闭环）。
-  upgradeVersion: '0.1.170',
-  upgradeSha256Prefix: '15b6530907b5c0e2',
-  downgradeVersion: '0.1.169',
-  downgradeSha256Prefix: '19f1acf278166160',
+  // npm 安装、回退和回升记录见 docs/2026-12-25-gezi-i-0180-pairing.md
+  // （W45 CB 卡 0 pin bump 重签：降级 Web 0.1.45/0.1.170 前次 upgrade 态真 registry →
+  // 回升 Web 0.1.45 候选/0.1.180，升→降→升回双向探针闭环）。
+  upgradeVersion: '0.1.180',
+  upgradeSha256Prefix: '8c5932422650b375',
+  downgradeVersion: '0.1.170',
+  downgradeSha256Prefix: '15b6530907b5c0e2',
 } as const
 
 function isHex(s: string, len: number): boolean {

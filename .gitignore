@@ -9,3 +9,9 @@ coverage/
 build/
 test-results/
 playwright-report/
+
+# 格I/CE2 scratch clones (recreatable, never wave content)
+clone-0180/
+gezi-0180/
+eng180/
+eng170/
