@@ -36,3 +36,16 @@
 3. live 升级配对（0.1.45/0.1.46 先例全拷）：cfg 备份 → stop → **引擎全局 0.1.180→0.1.181（全局 cli.js ≡ 实勘锚 c06773f6 逐字节核）** → web pkg 0.1.46→0.1.47（直验件）→ start（secret-file 持久 cookie 形不破）——我 lane
 4. 浏览器级活体——我 lane，**本波新增抽验形**：**provider 设置面解砖直证**（live cfg 重复 id 格下 settings-read rc0 + provider 面恢复读 = W-PSREAD-1 消费面价值活体首验）+ 读面轮询（任务行 + 执行钮 + 关联区）+ 真回合快验
 5. 发布后链回执 → W46 卡 0 收口 → CR/CD 消费卡（卡 1 settings view 双卡形采认在档——候双签随本版 or 随后）
+
+## 5. 发布后链回执（②③④——段 L 后 2026-12-26，W46 卡 0 全链收口）
+
+**段 L ①（F4 lane）**：现建门双哈希恰合（22c1d123/UlI2w18c 逐位）→ publish @atlaswork@0.1.47 latest → registry integrity `sha512-20M3FB6gscLOMYlzkJG9gm9f59H9+FVRwiF618emMlk3k2RV+H2ZwwKH/SRX7a8NmVHf73nQC0WVoEa7wXVtew==`（npm 重打包消费面形——双列预注照 0.1.46 仪器课）+ REGISTRY-EQ-CANDIDATE（diff -r 全等；staging 目录假 delta 仪器注记 = pack-integrity.json 构建侧输出从未入 tarball——diff 对照物恒为 tarball 解包）。
+
+- **SRI 双列入册**：构建形 UlI2w18c…（构建复现锚）/ 消费面 20M3FB6g…（消费面锚）；两形内容树全等（我 lane 独立复验 ✓）。
+- **② 直验三层**（我 lane）：①npmjs packument integrity ≡ 直下件 SRI 恰合（20M3FB6g 形）✓；②registry 件 vs 候选件 tarball 解包 `diff -r` 零 delta（CONTENT-TREE-IDENTICAL）✓；③隔离 npm install 实跑：version 0.1.47 + server 束 taskExecutionLaunchFailed ×1 + UI chunk `index-C9kILFI4.js` 三 data 锚 + manifest carrier {0.1.181, 31cfde30…a49b} ✓。
+- **③ live 升级配对**（先例全拷）：cfg 备份 `bak-w0147-20261226` → stop（pid 1909660）→ 引擎全局 0.1.180→**0.1.181**（全局 `dist/cli.js` ≡ 实勘锚 `c06773f6299f27f2…` 逐字节 ✓）→ web pkg 0.1.46→**0.1.47**（直验 registry 件）→ start pid 2127902（secret-file 原件未触——cookie 形不破）。
+- **④ 浏览器级活体**（:8940 live 真件 0.1.47 × 引擎 0.1.181）：
+  - **provider 设置面解砖直证 = W-PSREAD-1 活体首验 全绿**：live cfg（重复 id 用户资产在场）settings-read = **rc0**（前态 exit 1 砖）；raw `iff.models` glm-5.3 **恰两次诚实呈现**（F4 期望形直证）+ view 投影去重形 + default_model iff/glm-5.3-flash (user) 恢复；**UI 面**「模型与供应商」面板复活——iff/qianfan 供应商列 + 服务地址/协议/模型 ID 表单 + 三角色生效行（当前生效 iff/glm-5.3-flash · user）+ 选 iff 后模型 ID 列表 **glm-5.3 ×2 保真呈现**。本缺陷（0.1.180 勘定 → W-PSREAD-1 引擎修复 → 0.1.181 随版发布 → live 消费面恢复）全弧闭合。
+  - **读面轮询全绿**：任务行（#13 在屏）+ rev 计数器 + 零「暂不可用」+ 任务 12 关联区历史执行记录回读（执行 bcafe5a8 已完成行）。
+  - **真回合全链 ✓**：任务 13 执行钮 → 真引擎回合（glm 上游）→ 关联区「执行 03c56920 · 执行完成 · 列计数器 18 · turn eba96803」→ CLI 独立复核 **owner≡execution_id**（03c56920-d71d-412b-903c-232e856cef32）+ result 四字段（final_status completed + revision_after 18）✓。CLI get 短码形 `not_found` rc0 业务形顺带直证（get 需全 id——list 形为消费面正形）。
+- pw canon 按 F4 裁量不补跑（零应用码 delta + ④真回合活体覆盖；条件「④出红即补跑」未触发——④全绿）。
