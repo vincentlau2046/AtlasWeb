@@ -40,3 +40,12 @@
 3. live 升级配对（0.1.45 波后链先例形全拷）：cfg 备份 → stop → **引擎全局 0.1.170→0.1.180（全局 cli.js ≡ 实勘锚 8c593242 逐字节核）** → web pkg 0.1.45→0.1.46（直验 tgz 件）→ start（secret-file 持久 cookie 形不破）——我 lane
 4. 浏览器级活体：读面轮询（任务行 + 执行钮 + 关联区历史回读）+ 真回合快验——我 lane
 5. 发布后链回执 → W45 CB 卡 0 收口 → 卡 1（settings view 消费——CS1 投影 + CS2b permission_denials 记账面对表）工单化双签后开工
+
+## 5. 发布后链回执（②③④——段 L 后 2026-12-26，账① live 收敛于此收口）
+
+**段 L ①（F4 lane）**：现建门双哈希恰合（2a47bfd9/EaAa 形逐位）→ publish @atlaswork@0.1.46 latest → registry packument integrity `sha512-a6jIQgoN8ch2RMYKFCXMdBRGkEVZDjP+Tnl5L6YpB9AxFOJhjb599ON5fGaqHZSi77pq1+VnLACSpxRFcA+b7w==`（≠候选 EaAa 形——npm 目录发布重打包层）+ 内容树 diff -r 全等核验闭合。**SRI 双列入册（仪器课——Web lane publish 重打包层）**：候选/现建件 integrity = EaAa 形（构建复现锚）；registry integrity = a6jIQ 形（消费面锚）；两形内容树全等（我 lane 独立复验 CONTENT-TREE-IDENTICAL ✓）。
+
+- **② 直验三层**（我 lane）：①npmjs packument integrity ≡ 直下件 SRI 恰合（a6jIQ 形，shasum a9fcda54…）✓；②registry 件 vs 候选件解包 `diff -r` 零 delta（CONTENT-TREE-IDENTICAL）✓；③隔离 npm install 实跑：version 0.1.46 + server 束 taskExecutionLaunchFailed ×1 + UI chunk 三 data 锚 + scope_denied ×10 + manifest carrier {0.1.180, 31cfde30…a49b} ✓。
+- **③ live 升级配对**（0.1.45 先例全拷）：cfg 备份 `bak-w0146-20261226` → stop（pid 1812099）→ 引擎全局 0.1.170→**0.1.180**（全局 `dist/cli.js` ≡ 实勘锚 `8c5932422650b375…` 逐字节 ✓）→ web pkg 0.1.45→**0.1.46**（直验 registry 件）→ start pid 1909660（secret-file 原件未触——cookie 形不破，日常浏览器零重登）。
+- **④ 浏览器级活体**（:8940 live 真件 0.1.46 × 引擎 0.1.180）：**读面轮询全绿**——12 任务行 + rev 计数器 15 + 零「暂不可用」+ 任务 6 关联区历史执行记录回读（执行 5335f318 行）；**真回合全链 ✓**——任务 12 执行钮 → 真引擎回合（glm 上游）→ 关联区「执行 bcafe5a8 · 已完成 · 列计数器 16 · turn d546e250」→ CLI get 独立复核 owner≡execution_id（bcafe5a8-f7a7-43af-82b9-063cd8cac9f3）+ result 四字段（final_status completed + revision_after 16）✓。
+- pw canon 按 F4 裁定不补跑（零应用码 delta 直证 + ④真回合活体功能覆盖；条件「④ 出红即补跑」未触发——④全绿）。
