@@ -1,7 +1,7 @@
 {
   "name": "atlasweb",
   "private": true,
-  "version": "0.1.46",
+  "version": "0.1.47",
   "description": "AtlasWeb — unified Web platform for Atlas series products (AtlasCode / AtlasOffice / AtlasComic).",
   "license": "MIT",
   "type": "module",
@@ -17,7 +17,7 @@
     "build": "bun run --cwd apps/atlasweb build"
   },
   "dependencies": {
-    "@atlaswork/atlascode": "0.1.180"
+    "@atlaswork/atlascode": "0.1.181"
   },
   "devDependencies": {
     "@playwright/test": "1.61.1",
