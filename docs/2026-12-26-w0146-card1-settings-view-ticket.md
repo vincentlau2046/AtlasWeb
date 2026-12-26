@@ -14,7 +14,7 @@
 | CS2a | `atlas permissions capabilities --json --version-contract 1`（D6 rc 形，**零 K 依赖**——直调实测过） | 七键 canonical 恒在场 `v,workspace_id,session_id,model,modes,rules,auto_diagnostic` ✓；`auto_diagnostic` 四键 `{configured:true, model_ref:"iff/glm-5.3-flash", credential_status:"unverified", note:"static_config_only"}` ✓ 恰合 schema §3 |
 | CS2b | wire 面 = stream-json **result 事件** `permission_denials[]` 条目 additive `auto_failure_kind` ∈ {unparseable, timeout, service_error}（B-form 裁定形） | 0.1.180 dist 锚在件（`auto_failure_kind` ×1 + `permission_denials` ×4）✓；web-host 零消费（正确——本卡落）。活体触发腿入 T2（harness 控制探针，SDD CS-04 五腿） |
 
-**§0 live 实 cfg 发现（候选引擎域缺陷，呈 F4 转 AtlasCode lane——本卡不修引擎）**：用户现役 live cfg 上 settings-read = **exit 1 stdout 空（lossless 门 fail-closed，"configuration cannot be represented losslessly"）**。二分实勘：触发域 = 顶层 `model`（裸 ref）× `modelRoles` 组合（去任一即过；单 provider/双 provider、池指任一 provider 均复现；机制精定位属引擎域未完）。**消费面义务 = fail-visible**（整面不可用须显文，禁伪空表禁崩——SDD 停止条件「view 与实际启动解析不一致」同族防线）；裁定项 A 定 HTTP 形。live 现状 = provider-read 面在该 cfg 形下整面不可用（用户日常可能已暴露——随回执知会）。
+**§0 live 实 cfg 发现（F4 定谳订正版——引擎卡 W-PSREAD-1 已开）**：用户现役 live cfg 上 settings-read = **exit 1 stdout 空（lossless 门 fail-closed）**。根因定谳（F4 独立复现 + 全键排除扫描 + 下钻）：live cfg `providers` 表 **iff.models 内 `glm-5.3` id 完全重复条目 ×2** → read 投影 id 键化塌缩 = 无损不可能 → D4 fail-closed 触发**正确**；缺陷真身 = **爆炸半径失比**（单条重复 id 砖化整面 + 无定位显文）。~~初勘「顶层 model × modelRoles 组合域」~~ = 我 lane 二分误判在案（探针误差串匹配截断 head -c 40 致假过分类 + 漂移前提——仪器课：误差串判读禁截断）。引擎处置 = **W-PSREAD-1 工单 v0.9 @d5f41ee8**（Code lane，Atlas-reveiw 预审中：A=D4 定位显文〔exit 1 形不动〕/ B=投影数组保序形候裁 / C=写面防再入）。**消费面义务 = fail-visible**（整面不可用须显文，禁伪空表禁崩）；裁定项 A 定 HTTP 形。live 即解砖路径 = cfg 去重 glm-5.3 条目（用户资产，禁自动改写——候用户项，F4 已列）。
 
 ## §1 范围与卡序（TDD 三层；零引擎面改动）
 
@@ -62,7 +62,7 @@
 - **D**：CS2a 显文位置 = Auto 诊断行 vs 设置面板权限域 vs 两处。倾向：Auto 诊断行（离决策点最近；设置面板属 W44a-f 域）。
 - **E**：`editable` 自算 vs view.writable_via_cli 冲突时权威序（倾向 view 为准——引擎权威 + 宿主减自算面）。
 - **F**：段 L 形确认——预判零 bump（纯消费 + 引擎 faces 全 additive 已在役 0.1.180）；若 gate 裁需 bump 即随下自然版。
-- **G**（转呈）：§0 live 实 cfg lossless 门触发（顶层 model × modelRoles）——引擎域候选缺陷，转 AtlasCode lane 勘定（本卡消费面 fail-visible 兜底已覆盖）。
+- **G**（引擎域对齐，F4 定谳为准）：live lossless 门触发根因 = providers 表重复模型 id（非初勘 model×modelRoles——订正在案）；引擎卡 **W-PSREAD-1 v0.9 @d5f41ee8**（A=D4 定位显文 exit 1 形不动 / B=投影数组保序形候裁 / C=写面防再入）。本卡消费面 fail-visible 兜底不变，与引擎卡解耦推进零阻塞；本工单表述随 W-PSREAD-1 §0 定谳为准（repo-first）。
 
 ## §4 测试与账面
 
