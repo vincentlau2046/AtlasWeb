@@ -35,3 +35,17 @@
 2. 直验三层 + **live web-only 升级**（0.1.47→0.1.48：引擎 0.1.181 不动、cookie 形不破——单面换装先例形）——我 lane
 3. ④活体 = **settings view 新面 live 首验**（ProviderViewSection 块 / AutoFailureDiagnostics 块 / CS2a 零噪音）+ 读面轮询 + 真回合——我 lane
 4. 发布后链回执 → 卡 1 全链收口 → W-UI1 实施工单起草（并行 review 形，技能出处红线）
+
+## 5. 发布后链回执（②③④——段 L 后 2026-12-27，卡 1 全弧闭合）
+
+**段 L ①（F4 lane）**：现建门双哈希恰合（cfbd18fb/kLvJmLgf 逐位）→ publish @atlaswork@0.1.48 latest → registry 消费面锚 `sha512-AXI7gXBz…NPA==` + shasum 2ad931a9… + 直下件 sha256 4f94629a…（**npm view E404 六连 = 客户端 packument 缓存/传播窗仪器注记**——端点直取证在，直验同形照办）+ REGISTRY-EQ-CANDIDATE（diff -r 全等）。
+
+- **SRI 双列入册**：构建形 kLvJmLgf…（复现锚）/ 消费面 AXI7gXBz…（消费面锚）；两形内容树全等（我 lane 独立复验 ✓）。
+- **② 直验三层**（我 lane）：①端点直取 packument integrity ≡ 直下件 SRI 恰合（AXI7gXBz 形）✓；②registry 件 vs 候选件 tarball 解包 `diff -r` 零 delta（CONTENT-TREE-IDENTICAL）✓；③隔离 npm install 实跑：version 0.1.48 + carrier {0.1.181, 31cfde30…a49b} 零 pin 形 + server 束 taskExecutionLaunchFailed ×1 + UI chunk `index-DHM5FYq2.js` 新面三锚（data-cs1-view / data-cs2b-auto-failure / data-cs2a-auto-diag）✓。
+- **③ live web-only 换装**：cfg 备份 `bak-w0148-20261227` → stop（pid 2127902）→ web pkg 0.1.47→**0.1.48**（直验 registry 件）→ **引擎全局 0.1.181 零触**（`atlas --version` 复核）→ start pid 3239400（secret-file 原件未触——cookie 形不破）。
+- **④ 浏览器级活体**（:8940 live 真件 0.1.48 × 引擎 0.1.181——**settings view 新面 live 首验全绿**）：
+  - **ProviderViewSection**：data-cs1-view 块在屏——「默认模型 iff/glm-5.3-flash · 来源 user」+ origin 分列（iff · 声明源 user · 生效源 user / qianfan 同形——无串读直证）+ 基座表单并存。
+  - **AutoFailureDiagnostics**：会话域挂载在屏（data-cs2b-auto-failure-block + 「Auto 分类器诊断」summary）——零条目 = 净态零噪音形。
+  - **CS2a 零噪音钉 live 直证**：data-cs2a-auto-diag 零显文（live cfg configured+unverified 常态）。
+  - **读面轮询**：任务面板在屏 + 零「暂不可用」✓；**真回合 ✓**：会话真实 glm 回合「single word OK」→ 回复在屏（零 CS2b 条目 = 净态）。
+- pw canon 沿 F4 裁量不补跑（卡 1 五腿 = 0.1.48 功能覆盖 + ④活体；条件「出红即补跑」未触发）。
