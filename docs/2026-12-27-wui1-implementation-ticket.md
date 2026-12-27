@@ -26,10 +26,10 @@
 | 3 | 会话头 | `ConversationView.tsx` 头部（标题+分享菜单 ShareMenu） | 标题 18px + chevron 转会话操作 + 内联重挂 polish 并入（W43 卡 3 终裁池项收口） |
 | 4 | 消息流 | ConversationView + `PatchView.tsx`/`DeliverablesCard.tsx`（web-renderer 消费） | 用户气泡/助手平铺二分 + meta 行 12px 可展开 + streaming AI-Native 形（流式语义现役零 wire 变） |
 | 5 | 审批卡 | `ApprovalCard.tsx`（plan 臂+preview+rule_offer+deny 显文——W43/W-0140 契约域） | **样式重绘零契约语义变更**（红线域：deny-receipt/拒绝≠退回/计划全文/bypass 显文逐字保真）；主次按钮层级 |
-| 6 | 任务卡+关联区 | `TaskListPanel.tsx`（CE2 三元组+执行钮+关联区+w0148 新增 ProviderViewSection 邻接） | tabular-nums 计数器 + 执行历史行（id 短显+终态+时间）+ 观测投影语义显文保真 |
+| 6 | 任务卡+关联区 | `TaskListPanel.tsx`（CE2 三元组+执行钮+关联区+0.1.48 新增 ProviderViewSection 邻接） | tabular-nums 计数器 + 执行历史行（id 短显+终态+时间）+ 观测投影语义显文保真 |
 | 7 | Composer 权限入口 | `Composer.tsx`（会话权限 select：审批/自动/Bypass + bypass 确认对话框 + permissionUnconfirmed 显文） | chip 文字=当前模式名（点击切换现功能重排 Codex 位形）；**bypass 高危显文红线保真**；acceptEdits/plan 非权限模式（review 必改订正在案） |
 | 8 | Composer 模型选择器 | 首轮模型 combobox（NewSessionPanel 同族）+ effort 级 | 模型名+effort 选择器形（settings schema 消费对表——W45 卡 1 view 同源） |
-| 9 | 设置面 | `settings/settingsPanel.tsx`+`ProviderSettingsPanel.tsx`（w0148 新面三块在役）+ `PermissionRules.tsx` | 表单重绘 §1 令牌 + error-clarity（原因+修复路径）+ read-only 与 disabled 视觉语义分立 |
+| 9 | 设置面 | `settings/settingsPanel.tsx`+`ProviderSettingsPanel.tsx`（0.1.48 新面三块在役）+ `views/PermissionRules.tsx`（审前路径勘正——实位 views/ 域） | 表单重绘 §1 令牌 + error-clarity（原因+修复路径）+ read-only 与 disabled 视觉语义分立 |
 | 10 | MCP 面 | `settings/McpPanel.tsx`（inventory/probe 契约消费） | 服务器卡列表形 + 状态=图标+文本双通道（color-not-only） |
 
 ## §实施卡序（TDD 三层 + token 单源先行）
