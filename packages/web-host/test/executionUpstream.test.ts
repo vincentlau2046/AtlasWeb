@@ -572,6 +572,66 @@ describe('W1 审批通道接线（0.1.129 呈批书 §2 形 A，批复 @af5684e9
     expect(rec?.reason, 'reason 随 preview 记录').toBe('safety_check')
   })
 
+  test('W45 卡 1 CS2b：result.permission_denials additive auto_failure_kind → 聚合三键纯计数（零总数——裁 C）', async () => {
+    const f = fakeApprovalSpawn()
+    const seen: Array<{ workspaceId: string; sessionId: string; turnId: string; counts: { unparseable: number; timeout: number; service_error: number } }> = []
+    const runner = createSpawnCliTurnRunner({ workspaceDir: () => '/tmp/ws1', spawn: f.seam, saveAutoFailure: (ws, sid, entry) => { seen.push({ workspaceId: ws, sessionId: sid, turnId: entry.turnId, counts: entry.counts }) } })
+    const p = runner({ ...runArgs, requestApproval: async () => 'denied' })
+    await tick()
+    f.emit(line({ type: 'result', subtype: 'success', permission_denials: [
+      { tool_name: 'Bash', auto_failure_kind: 'timeout' },
+      { tool_name: 'Bash', auto_failure_kind: 'service_error' },
+      { tool_name: 'Bash', auto_failure_kind: 'unparseable' },
+      { tool_name: 'Bash', auto_failure_kind: 'timeout' },
+    ] }))
+    await tick()
+    f.close(0)
+    await p
+    expect(seen).toEqual([{ workspaceId: 'ws1', sessionId: 'sess1', turnId: 't', counts: { unparseable: 1, timeout: 2, service_error: 1 } }])
+  })
+
+  test('W45 卡 1 CS2b：闭集外 failureKind 条目级忽略 + 无 kind 条目零计数 + 零 denials 零发射', async () => {
+    const f = fakeApprovalSpawn()
+    const seen: Array<unknown> = []
+    const runner = createSpawnCliTurnRunner({ workspaceDir: () => '/tmp/ws1', spawn: f.seam, saveAutoFailure: (ws, sid, entry) => { seen.push(entry) } })
+    const p = runner({ ...runArgs, requestApproval: async () => 'denied' })
+    await tick()
+    f.emit(line({ type: 'result', subtype: 'success', permission_denials: [
+      { tool_name: 'Bash', auto_failure_kind: 'weird_kind' },
+      { tool_name: 'Bash' },
+    ] }))
+    await tick()
+    f.close(0)
+    await p
+    expect(seen).toEqual([])
+    const f2 = fakeApprovalSpawn()
+    const seen2: Array<unknown> = []
+    const runner2 = createSpawnCliTurnRunner({ workspaceDir: () => '/tmp/ws1', spawn: f2.seam, saveAutoFailure: (ws, sid, entry) => { seen2.push(entry) } })
+    const p2 = runner2({ ...runArgs, requestApproval: async () => 'denied' })
+    await tick()
+    f2.emit(line({ type: 'result', subtype: 'success' }))
+    await tick()
+    f2.close(0)
+    await p2
+    expect(seen2).toEqual([])
+  })
+
+  test('W45 卡 1 CS2b：approval_denied 零涉守恒（B-form——kind 字段不入硬拒绝载荷）+ 零正文泄露', async () => {
+    const f = fakeApprovalSpawn()
+    const denials: Array<Record<string, unknown>> = []
+    const auto: Array<unknown> = []
+    const runner = createSpawnCliTurnRunner({ workspaceDir: () => '/tmp/ws1', spawn: f.seam, saveApprovalDenied: (ws, sid, entry) => { denials.push(entry) }, saveAutoFailure: (ws, sid, entry) => { auto.push(entry) } })
+    const p = runner({ ...runArgs, requestApproval: async () => 'denied' })
+    await tick()
+    f.emit(line({ type: 'system', subtype: 'approval_denied', v: 1, workspace_id: 'w', session_id: 'sess1', tool_name: 'Bash', reason: 'safety_check', source: 'policy:hard-deny', auto_failure_kind: 'service_error' }))
+    f.emit(line({ type: 'result', subtype: 'success', permission_denials: [{ tool_name: 'Bash', auto_failure_kind: 'service_error', reason: 'Error: SomeInternalClass detail-text' }] }))
+    await tick()
+    f.close(0)
+    await p
+    expect(denials).toEqual([{ toolName: 'Bash', reason: 'safety_check', source: 'policy:hard-deny' }])
+    expect(auto).toEqual([{ turnId: 't', counts: { unparseable: 0, timeout: 0, service_error: 1 } }])
+  })
+
   test('W4-S1 approval_denied 注册面：runner 解析行 → saveApprovalDenied 载荷（宿主独立读面源）', async () => {
     const f = fakeApprovalSpawn()
     const seen: Array<{ toolName: string; reason?: string; source?: string }> = []

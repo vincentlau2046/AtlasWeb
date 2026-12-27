@@ -459,7 +459,12 @@ export function createHttpHost(options: HttpHostOptions): Server {
             try {
               if (!providerSettings) throw new Error()
               sendJson(res, 200, { ...await providerSettings(action, cwd, input), editable })
-            } catch { sendJson(res, 503, { error: 'providerInterfaceUnavailable' }) }
+            } catch {
+              // W45 卡 1 裁 A：read 整面失败 = 消费分立态业务形（200 unavailable——
+              // 禁伪空表，fail-visible 由 web 层显文）；写面失败仍 503 基础设施故障形。
+              if (action === 'read') sendJson(res, 200, { status: 'unavailable' })
+              else sendJson(res, 503, { error: 'providerInterfaceUnavailable' })
+            }
             return
           }
           if (sub === 'mcp-inventory' || sub === 'mcp-probe') {
@@ -924,6 +929,8 @@ export function createHttpHost(options: HttpHostOptions): Server {
               bypass: (caps?.bypass ?? true) && isLoopbackRequest({ host: req.headers.host, origin }) && Boolean(await upstream.bypassAvailable?.(ws)),
               effective: actual?.startsWith('failed:') ? undefined : actual,
               failure: actual?.startsWith('failed:') ? actual.slice(7) : undefined,
+              // W45 卡 1 CS2a：auto_diagnostic 透传（宿主已四键严格校验）。
+              ...(caps?.autoDiagnostic ? { autoDiagnostic: caps.autoDiagnostic } : {}),
               ...(authorization ? { revision: authorization.revision, bypassAuthorized: true } : { bypassAuthorized: false }),
             })
             return
@@ -976,6 +983,16 @@ export function createHttpHost(options: HttpHostOptions): Server {
                 ...(sessionId !== undefined ? { sessionId } : {}),
                 ...(turnId !== undefined ? { turnId } : {}),
               }),
+            })
+            return
+          }
+          if (sub === 'auto-failure-diagnostics') {
+            // W45 卡 1 CS2b：Auto 分类器异常独立读面（B-form 分立——与
+            // approval-denials 零归因混域；workspace 强制限定同族）。
+            const sessionId = url.searchParams.get('sessionId') ?? undefined
+            sendJson(res, 200, {
+              workspaceId: ws,
+              entries: executionRoutes.autoFailureDiagnostics?.(ws, sessionId) ?? [],
             })
             return
           }

@@ -42,6 +42,37 @@ export function getProviderInput(action: 'update' | 'test', input: unknown) {
 
 type Action = 'read' | 'update' | 'test'
 
+// W45 卡 1 CS1（0.1.171+ additive view）：严格九字段投影 + 四枚举集分列。
+// 任一违形 = fail-closed 整体弃 view（基座六字段不动 + viewDropped 注记），
+// 零部分采信；闭集外/额外键一律不入投影（未知名段零透传）。
+const viewOriginValues = ['user', 'project', 'local', 'policy']
+const viewSourceValues = ['user', 'project', 'local', 'policy', 'environment']
+const viewFileSourceValues = ['user', 'project', 'local']
+const viewFileCodeValues = ['corrupt', 'invalid']
+const bool = (v: unknown): v is boolean => typeof v === 'boolean'
+
+function projectView(raw: unknown): Record<string, unknown> | null {
+  if (!record(raw)) return null
+  if (typeof raw.cwd_realpath !== 'string' || raw.cwd_realpath.length === 0 || raw.cwd_realpath.length > 4096) return null
+  if (!(raw.default_model_ref === null || id(raw.default_model_ref))) return null
+  if (!(raw.default_model_source === null || viewSourceValues.includes(raw.default_model_source as string))) return null
+  if (!Array.isArray(raw.providers) || raw.providers.length > 128 || !Array.isArray(raw.settings_file_errors) || raw.settings_file_errors.length > 16) return null
+  const providers = []
+  for (const p of raw.providers) {
+    if (!record(p) || !id(p.id) || !viewOriginValues.includes(p.origin as string) || !viewSourceValues.includes(p.source as string) ||
+      !bool(p.writable_via_cli) || !bool(p.policy_locked) ||
+      !(p.baseUrl === null || safeUrl(p.baseUrl)) || !(p.protocol === null || id(p.protocol)) ||
+      !models(p.models) || !bool(p.hasKey)) return null
+    providers.push({ id: p.id, origin: p.origin, source: p.source, writable_via_cli: p.writable_via_cli, policy_locked: p.policy_locked, baseUrl: p.baseUrl, protocol: p.protocol, models: p.models, hasKey: p.hasKey })
+  }
+  const errors = []
+  for (const e of raw.settings_file_errors) {
+    if (!record(e) || !viewFileSourceValues.includes(e.source as string) || !viewFileCodeValues.includes(e.code as string)) return null
+    errors.push({ source: e.source, code: e.code })
+  }
+  return { cwd_realpath: raw.cwd_realpath, default_model_ref: raw.default_model_ref, default_model_source: raw.default_model_source, providers, settings_file_errors: errors }
+}
+
 function project(action: Action, response: unknown) {
   if (!record(response) || response.schemaVersion !== 1 || typeof response.status !== 'string') throw new Error()
   const { status } = response
@@ -53,7 +84,7 @@ function project(action: Action, response: unknown) {
   }
   if (status !== 'ok' || !revision(response.revision) || !Array.isArray(response.providers) ||
       response.providers.length > 128 || !Array.isArray(response.roles) || response.roles.length > 16) throw new Error()
-  return {
+  const base = {
     status, revision: response.revision,
     providers: response.providers.map(p => {
       if (!record(p) || !id(p.id) || !id(p.protocol) || !models(p.models) || typeof p.hasKey !== 'boolean') throw new Error()
@@ -65,6 +96,11 @@ function project(action: Action, response: unknown) {
       return { id: r.id, configuredRef: r.configuredRef, effectiveRef: r.effectiveRef, source: r.source }
     }),
   }
+  // additive view：缺席 = 照旧形零新增（旧引擎 CS-06）；在场 = 严格投影，
+  // 违形整体弃（viewDropped 注记——禁伪空 view）。
+  if (response.view === undefined) return base
+  const view = projectView(response.view)
+  return view === null ? { ...base, viewDropped: true } : { ...base, view }
 }
 
 export function createProviderSettings(command = 'atlas', configDir?: string) {

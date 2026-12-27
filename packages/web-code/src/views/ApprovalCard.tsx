@@ -303,3 +303,47 @@ export function ApprovalCard({ approvalId, turnId, toolName, path, previewUrl, r
     </div>
   )
 }
+
+/** W45 卡 1 CS2b：Auto 分类器异常读数条目（B-form 分立——与硬拒绝块零归因
+ *  混域；n = a+b+c 恒等口径；正文零泄露——零 reason 透传）。 */
+export type AutoFailureEntry = { turnId: string; counts: { unparseable: number; timeout: number; service_error: number }; ts: number }
+
+export function AutoFailureDiagnosticsEntries({ entries }: { entries: AutoFailureEntry[] }) {
+  if (entries.length === 0) return <p data-cs2b-auto-failure-empty>本会话无 Auto 分类器异常记录。</p>
+  return (
+    <div className='webcode-approval-denials' data-cs2b-auto-failure>
+      {entries.map((entry, i) => {
+        const n = entry.counts.unparseable + entry.counts.timeout + entry.counts.service_error
+        return (
+          <div key={`${entry.ts}-${i}`} data-cs2b-auto-failure-entry>
+            <span>{`Auto 分类器异常 ${n} 次（unparseable×${entry.counts.unparseable} · timeout×${entry.counts.timeout} · service_error×${entry.counts.service_error}）`}</span>
+            <code dir='ltr'>{`${entry.turnId.slice(0, 8)}`}</code>
+            <small>{new Date(entry.ts).toLocaleTimeString()}</small>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+/** W45 卡 1 CS2b：Auto 分类器异常读面块（GET /execution/auto-failure-
+ *  diagnostics——workspace 强制限定服务端执法；details 开启拉取，同族
+ *  ApprovalDenials 形）。 */
+export function AutoFailureDiagnostics({ workspaceId, sessionId, revision }: { workspaceId: string; sessionId: string; revision: number }) {
+  const [open, setOpen] = useState(false)
+  const [entries, setEntries] = useState<AutoFailureEntry[]>()
+  useEffect(() => {
+    if (!open) return
+    const abort = new AbortController()
+    fetch('/execution/auto-failure-diagnostics?' + new URLSearchParams({ workspaceId, sessionId }), { signal: abort.signal, cache: 'no-store' })
+      .then(async res => {
+        const value = await res.json()
+        if (!abort.signal.aborted) setEntries(res.ok && Array.isArray(value.entries) ? value.entries : [])
+      }).catch(() => { if (!abort.signal.aborted) setEntries([]) })
+    return () => abort.abort()
+  }, [workspaceId, sessionId, open, revision])
+  return <details onToggle={event => setOpen(event.currentTarget.open)} data-cs2b-auto-failure-block>
+    <summary>Auto 分类器诊断</summary>
+    {entries !== undefined && <AutoFailureDiagnosticsEntries entries={entries} />}
+  </details>
+}

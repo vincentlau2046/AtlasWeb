@@ -3,7 +3,42 @@ import type { ExecutionTransport } from '../execution/executionController'
 
 type Provider = { id: string; baseUrl: string | null; protocol: string; models: string[]; hasKey: boolean }
 type Role = { id: string; configuredRef: string | null; effectiveRef: string | null; source: string | null }
-type Snapshot = { revision: string; providers: Provider[]; roles: Role[]; editable: boolean }
+type Snapshot = { revision: string; providers: Provider[]; roles: Role[]; editable: boolean; view?: Cs1View; viewDropped?: boolean }
+// W45 卡 1 CS1（0.1.171+ additive view）——宿主已严格校验，此处仅显文消费。
+export type Cs1View = {
+  cwd_realpath: string
+  default_model_ref: string | null
+  default_model_source: string | null
+  providers: Array<{ id: string; origin: string; source: string; writable_via_cli: boolean; policy_locked: boolean; baseUrl: string | null; protocol: string | null; models: string[]; hasKey: boolean }>
+  settings_file_errors: Array<{ source: string; code: string }>
+}
+
+/** 整面失败分立显文（裁 A：unavailable = 消费分立态业务形，与接口故障文案
+ * 分立 + 重试入口；禁伪空表由「不渲染表单」承担）。 */
+export function providerReadFailureMessage(data?: { status?: string } | null): string | null {
+  if (data?.status === 'unavailable') return '设置读取暂不可用（引擎无法无损投影当前配置）。请稍后点击「刷新配置」重试。'
+  if (!data) return null
+  return '无法读取模型配置。请检查 AtlasCode 是否支持设置接口。'
+}
+
+/** CS1 view 显文块——零 view（旧引擎）渲染零输出（基座守恒）；viewDropped
+ * = 宿主校验未过注记（零伪 view）。 */
+export function ProviderViewSection({ view, viewDropped }: { view: Cs1View | null; viewDropped: boolean }) {
+  if (viewDropped) return <p data-cs1-view='dropped'>引擎返回的视图数据未通过宿主校验，已按基座字段显示。</p>
+  if (!view) return null
+  return <div data-cs1-view='ok'>
+    <p>默认模型 {view.default_model_ref ?? '未配置'}{view.default_model_source ? ` · 来源 ${view.default_model_source}` : ''}</p>
+    {view.providers.length > 0 && <ul>
+      {view.providers.map(p => <li key={p.id} data-cs1-provider-origin={p.origin} data-cs1-provider-policy-locked={p.policy_locked ? 'true' : 'false'}>
+        {p.id} · 声明源 {p.origin} · 生效源 {p.source}
+        {!p.writable_via_cli && ' · 本接口只读'}
+        {p.policy_locked && ' · 策略锁定'}
+      </li>)}
+    </ul>}
+    {view.settings_file_errors.map(e => <p key={`${e.source}:${e.code}`}>{`配置文件读取异常：${e.source}: ${e.code}`}</p>)}
+  </div>
+}
+
 const empty = { id: '', baseUrl: '', protocol: 'openai-completions', models: '' }
 const messages: Record<string, string> = {
   connected: '连接测试通过', conflict: '配置已被其他进程修改。请刷新配置后核对草稿。',
@@ -31,8 +66,12 @@ export function ProviderSettingsPanel({ transport, workspaceId }: {
     setConfirm(false)
     try {
       const { status, body } = await transport.post('/execution/provider-read', { workspaceId })
-      const data = body as Snapshot & { status?: string }
-      if (status !== 200 || data?.status !== 'ok' || !Array.isArray(data.providers) || !Array.isArray(data.roles)) throw new Error()
+      const data = body as Snapshot & { status?: string; view?: Cs1View; viewDropped?: boolean }
+      if (status !== 200 || data?.status !== 'ok' || !Array.isArray(data.providers) || !Array.isArray(data.roles)) {
+        const failure = providerReadFailureMessage(data)
+        if (failure) setMessage(failure)
+        throw new Error()
+      }
       setSnapshot(data)
       setConflict(false)
       if (!afterSave && snapshot && snapshot.revision !== data.revision) {
@@ -119,6 +158,7 @@ export function ProviderSettingsPanel({ transport, workspaceId }: {
   return <section aria-label='模型与供应商' className='web-code-provider-settings'>
     <button type='button' disabled={busy} onClick={() => void read()}>刷新配置</button>
     {message && <p role='status'>{message}</p>}
+    <ProviderViewSection view={snapshot?.view ?? null} viewDropped={snapshot?.viewDropped === true} />
     {snapshot && <>
       <fieldset disabled={busy}>
         <legend>用户级供应商</legend>

@@ -52,6 +52,20 @@ export interface PermissionCapabilities {
   reason?: string
   bypass: boolean
   rules: boolean
+  /** W45 卡 1 CS2a（0.1.171+ additive）：auto_diagnostic 四键严格投影——
+   *  缺席 = 字段缺席（旧引擎 CS-06）；credential_status 闭集外（含冻结保留
+   *  位 verified|invalid）或任一键违形 = 整体弃（fail-closed 零部分采信）。 */
+  autoDiagnostic?: { configured: boolean; modelRef: string | null; credentialStatus: string; note: string }
+}
+
+/** CS2a 四键严格投影（additive 容忍 + fail-closed 整体弃）。 */
+function projectAutoDiagnostic(raw: unknown): { configured: boolean; modelRef: string | null; credentialStatus: string; note: string } | undefined {
+  if (typeof raw !== 'object' || raw === null) return undefined
+  const d = raw as Record<string, unknown>
+  if (typeof d.configured !== 'boolean' || !(d.model_ref === null || typeof d.model_ref === 'string')) return undefined
+  if (d.credential_status !== 'unverified' && d.credential_status !== 'missing') return undefined
+  if (typeof d.note !== 'string') return undefined
+  return { configured: d.configured, modelRef: d.model_ref, credentialStatus: d.credential_status, note: d.note }
 }
 
 export async function queryPermissionCapabilities(cli: string, cwd: string): Promise<PermissionCapabilities | undefined> {
@@ -59,11 +73,14 @@ export async function queryPermissionCapabilities(cli: string, cwd: string): Pro
     v?: unknown; workspace_id?: unknown; session_id?: unknown; model?: unknown
     modes?: { auto?: { available?: unknown; reason?: unknown }; bypassPermissions?: { available?: unknown } }
     rules?: { v?: unknown }
+    auto_diagnostic?: unknown
   } | undefined
   if (data?.v !== 1 || data.session_id !== null || typeof data.workspace_id !== 'string') return
   const reason = data.modes?.auto?.reason
+  const autoDiagnostic = data.auto_diagnostic === undefined ? undefined : projectAutoDiagnostic(data.auto_diagnostic)
   return { workspaceId: data.workspace_id, model: typeof data.model === 'string' ? data.model : null,
     auto: data.modes?.auto?.available === true, bypass: data.modes?.bypassPermissions?.available === true,
     rules: data.rules?.v === 1,
-    ...(typeof reason === 'string' && /^[a-z_]{1,40}$/.test(reason) ? { reason } : {}) }
+    ...(typeof reason === 'string' && /^[a-z_]{1,40}$/.test(reason) ? { reason } : {}),
+    ...(autoDiagnostic ? { autoDiagnostic } : {}) }
 }

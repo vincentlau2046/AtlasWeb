@@ -898,6 +898,7 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
               ? { workspaceId: fileApiWsId, sessionId: conversation.sessionId } : undefined}
             rulesAvailable={permissions?.rules}
             autoAvailable={permissions?.auto}
+            autoDiagnostic={permissions?.autoDiagnostic}
             autoReason={permissionReason(permissions?.reason)}
             bypassAvailable={permissions?.bypass}
             permissionStatus={permissionStatus}

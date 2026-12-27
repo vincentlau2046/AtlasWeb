@@ -103,6 +103,8 @@ export interface ExecutionRoutes {
   approvalEvidence: (workspaceId: string, filter?: { sessionId?: string; turnId?: string }) => ApprovalEvidence[]
   /** W4-S1：引擎硬拒绝记录（B 卡独立分列读面；workspace 强制限定）。 */
   approvalDenials: (workspaceId: string, sessionId?: string) => Array<{ toolName: string; reason?: string; source?: string; ts: number }>
+  /** W45 卡 1 CS2b：Auto 分类器异常读数（B-form 分立读面；workspace 强制限定）。 */
+  autoFailureDiagnostics?: (workspaceId: string, sessionId?: string) => Array<{ turnId: string; counts: { unparseable: number; timeout: number; service_error: number }; ts: number }>
   /** B2 事件回放（kernel replaySince 三态透传：baseline/delta/expired）。 */
   replay: (workspaceId: string, sessionId: string, cursor?: string) => ExecutionReplay
   /** B2 事件流订阅（单一 kernel tap 的扇出面；返回退订）。 */
@@ -640,6 +642,7 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
     },
     approvalEvidence: (workspaceId, filter) => evidence.query(workspaceId, filter),
     approvalDenials: (workspaceId, sessionId) => options.upstream.approvalDenials?.(workspaceId, sessionId ?? '') ?? [],
+    autoFailureDiagnostics: (workspaceId, sessionId) => options.upstream.autoFailureDiagnostics?.(workspaceId, sessionId ?? '') ?? [],
     replay: (workspaceId, sessionId, cursor) => options.upstream.replaySince(workspaceId, sessionId, cursor),
     subscribe: (listener) => {
       listeners.add(listener)

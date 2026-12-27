@@ -14,7 +14,8 @@ import type { PermissionSelection } from '../execution/permissionMode'
 import { useEffect, useRef, useState } from 'react'
 import { observeComposition } from '@atlasweb/web-primitives'
 import { QueueList } from './QueueList.tsx'
-import { ApprovalCard, ApprovalDenials, type ApprovalCardDecision } from './ApprovalCard.tsx'
+import { ApprovalCard, ApprovalDenials, AutoFailureDiagnostics, type ApprovalCardDecision } from './ApprovalCard.tsx'
+import { autoDiagnosticFace } from '../execution/permissionMode.ts'
 import type { ExecutionPhase, ExecutionStatusModel } from '../execution/executionController.ts'
 
 /** 上传注入契约：index.tsx 装配 /api/upload 面（workspace 解析 + cookie 同源）。 */
@@ -51,6 +52,7 @@ export interface ComposerProps {
   disconnected?: boolean
   autoAvailable?: boolean
   autoReason?: string
+  autoDiagnostic?: { configured: boolean; modelRef: string | null; credentialStatus: string }
   bypassAvailable?: boolean
   permissionStatus?: string
   rulesAvailable?: boolean
@@ -109,7 +111,7 @@ export function saveRuleFailureMessage(error: string | undefined, decision?: str
   return `${saveRuleCause(error)}本次执行状态：${state}。`
 }
 
-export function Composer({ draft, phase, queue, disconnected, autoAvailable, autoReason, bypassAvailable, permissionStatus, rulesAvailable, approvalScope, pendingApprovals, settledApprovals, planArms, planDecisions, onLoadPlanArm, modeLabel, commandError, prefill, onSubmit, onCancel, onRemove, onDecide, upload, permissionValue, bypassEnabled, permissionUnconfirmed, authorizationRevision, draftKey, onPermissionSelect, onBypassConfirm, onBypassExit }: ComposerProps) {
+export function Composer({ draft, phase, queue, disconnected, autoAvailable, autoReason, autoDiagnostic, bypassAvailable, permissionStatus, rulesAvailable, approvalScope, pendingApprovals, settledApprovals, planArms, planDecisions, onLoadPlanArm, modeLabel, commandError, prefill, onSubmit, onCancel, onRemove, onDecide, upload, permissionValue, bypassEnabled, permissionUnconfirmed, authorizationRevision, draftKey, onPermissionSelect, onBypassConfirm, onBypassExit }: ComposerProps) {
   const [ruleBusy, setRuleBusy] = useState<string>()
   const [ruleMessage, setRuleMessage] = useState('')
   const [ruleRevision, setRuleRevision] = useState(0)
@@ -146,6 +148,7 @@ export function Composer({ draft, phase, queue, disconnected, autoAvailable, aut
           onSaveRule={rulesAvailable ? scope => { void saveRule(approval.approvalId, scope) } : undefined} onDecide={onDecide} />
       ))}
       {approvalScope && <ApprovalDenials workspaceId={approvalScope.workspaceId} sessionId={approvalScope.sessionId} revision={pendingApprovals.length + settledApprovals.length} />}
+      {approvalScope && <AutoFailureDiagnostics workspaceId={approvalScope.workspaceId} sessionId={approvalScope.sessionId} revision={pendingApprovals.length + settledApprovals.length} />}
       {settledApprovals.length > 0 && <details className="approval-history">
         <summary>审批记录 · {settledApprovals.length} 项</summary>
         {settledApprovals.map(entry => (
@@ -163,7 +166,7 @@ export function Composer({ draft, phase, queue, disconnected, autoAvailable, aut
       )}
       {ruleMessage && <div role="status">{ruleMessage}</div>}
       {rulesAvailable && approvalScope && <PermissionRules workspaceId={approvalScope.workspaceId} revision={ruleRevision}/>}
-      <ComposerInput autoAvailable={autoAvailable} autoReason={autoReason} bypassAvailable={bypassAvailable} permissionStatus={permissionStatus} disabled={disconnected} draft={draft} onSubmit={onSubmit} prefill={prefill} upload={upload}
+      <ComposerInput autoAvailable={autoAvailable} autoReason={autoReason} autoDiagnostic={autoDiagnostic} bypassAvailable={bypassAvailable} permissionStatus={permissionStatus} disabled={disconnected} draft={draft} onSubmit={onSubmit} prefill={prefill} upload={upload}
         permissionValue={permissionValue} bypassEnabled={bypassEnabled} permissionUnconfirmed={permissionUnconfirmed} authorizationRevision={authorizationRevision} draftKey={draftKey} onPermissionSelect={onPermissionSelect} onBypassConfirm={onBypassConfirm} onBypassExit={onBypassExit} />
     </div>
   )
@@ -181,10 +184,11 @@ function extLabel(name: string): string {
   return (ext.length > 0 ? ext : 'file').toUpperCase().slice(0, 4)
 }
 
-export function ComposerInput({ onSubmit, prefill, upload, first = false, disabled = false, draft, autoAvailable, autoReason, bypassAvailable, permissionStatus, permissionValue = 'default', bypassEnabled = false, permissionUnconfirmed, authorizationRevision, draftKey, onPermissionSelect, onBypassConfirm, onBypassExit }: {
+export function ComposerInput({ onSubmit, prefill, upload, first = false, disabled = false, draft, autoAvailable, autoReason, autoDiagnostic, bypassAvailable, permissionStatus, permissionValue = 'default', bypassEnabled = false, permissionUnconfirmed, authorizationRevision, draftKey, onPermissionSelect, onBypassConfirm, onBypassExit }: {
   first?: boolean
   autoAvailable?: boolean
   autoReason?: string
+  autoDiagnostic?: { configured: boolean; modelRef: string | null; credentialStatus: string }
   bypassAvailable?: boolean
   permissionStatus?: string
   disabled?: boolean
@@ -443,6 +447,7 @@ export function ComposerInput({ onSubmit, prefill, upload, first = false, disabl
             <option value="bypassPermissions" disabled={!bypassAvailable || (controlled && bypassEnabled)}>Bypass</option>
           </select>
         </label>
+        {(() => { const face = autoDiagnosticFace(autoDiagnostic); return face ? <p data-cs2a-auto-diag role="status">{face}</p> : null })()}
         {permissionUnconfirmed && <span className="webcode-permission-unconfirmed" data-exec-permission-unconfirmed role="status">权限未确认 · 按审批呈现</span>}
         {controlled && bypassEnabled && (
           <span className="webcode-bypass-active" data-exec-bypass-active>

@@ -11,7 +11,7 @@ export const permissionLabels: Record<string, string> = {
 
 export function usePermissionMode(workspaceId?: string, sessionId?: string | null, turnId?: string | null, running = false) {
   const key = JSON.stringify([workspaceId, sessionId, turnId])
-  const [state, setState] = useState<{ key: string; bypass: boolean; auto?: boolean; reason?: string; model?: string; rules?: boolean; effective?: string; failure?: string; revision?: number; bypassAuthorized?: boolean }>()
+  const [state, setState] = useState<{ key: string; bypass: boolean; auto?: boolean; reason?: string; model?: string; rules?: boolean; effective?: string; failure?: string; revision?: number; bypassAuthorized?: boolean; autoDiagnostic?: { configured: boolean; modelRef: string | null; credentialStatus: string } }>()
   useEffect(() => {
     if (!workspaceId) return
     const abort = new AbortController()
@@ -33,7 +33,15 @@ export function usePermissionMode(workspaceId?: string, sessionId?: string | nul
           // W2-T7：宿主授权态字段（hydrate 版本柄——刷新续接后 bypass 提交
           // 仍携版本；零授权态字段缺席 = undefined → 载荷 fail-closed）。
           revision: typeof value.revision === 'number' ? value.revision : undefined,
-          bypassAuthorized: value.bypassAuthorized === true })
+          bypassAuthorized: value.bypassAuthorized === true,
+          // W45 卡 1 CS2a：auto_diagnostic 透传（宿主已四键校验；hook 形轻验）。
+          autoDiagnostic: value.autoDiagnostic && typeof value.autoDiagnostic === 'object'
+            && typeof (value.autoDiagnostic as Record<string, unknown>).configured === 'boolean'
+            && typeof (value.autoDiagnostic as Record<string, unknown>).credentialStatus === 'string'
+            ? { configured: (value.autoDiagnostic as { configured: boolean }).configured,
+                modelRef: typeof (value.autoDiagnostic as { modelRef?: unknown }).modelRef === 'string' ? (value.autoDiagnostic as { modelRef: string }).modelRef : null,
+                credentialStatus: (value.autoDiagnostic as { credentialStatus: string }).credentialStatus }
+            : undefined })
       } catch {
         if (!abort.signal.aborted) setState({ key, bypass: false })
       } finally {
@@ -55,4 +63,14 @@ export function permissionReason(code?: string) {
     case 'scope_denied': return '权限范围不可用'
     default: return '当前不可用'
   }
+}
+
+/** W45 卡 1 CS2a：Auto 诊断行显文（裁 D——零噪音钉：unverified 常态零显文；
+ *  configured=false / credentialStatus=missing 才显文；modelRef 经引擎披露
+ *  门原样投影，宿主零二次加解——CS-05）。 */
+export function autoDiagnosticFace(d?: { configured: boolean; modelRef: string | null; credentialStatus: string }): string | null {
+  if (!d) return null
+  if (!d.configured) return d.modelRef ? `Auto 分类器未配置（引用 ${d.modelRef} 不可用）` : 'Auto 分类器未配置'
+  if (d.credentialStatus === 'missing') return 'Auto 分类器凭证未配置（missing）'
+  return null
 }

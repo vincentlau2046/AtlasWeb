@@ -92,6 +92,7 @@ function makeHttpHost(execution: boolean, opts?: {
   sessionCreator?: (input: { workspaceId: string; text: string; forkFromSessionId?: string }) => Promise<string>
   forkTargetInDomain?: (workspaceId: string, sessionId: string) => boolean | Promise<boolean>
   taskExecutionLaunch?: { setIntent: (sessionId: string, taskId: string, expectedRevision: number) => void }
+  providerSettings?: NonNullable<Parameters<typeof createHttpHost>[0]["execution"]>["providerSettings"]
 }) {
   const sessionHost: SessionHost = createSessionHost({ productId: 'atlascode', scopes: [{ scopeId: 'main', storageDir: '/tmp/does-not-matter' }] })
   const auth = createLaunchAuth({ secret: 'test-secret-0123456789abcdef' })
@@ -112,6 +113,7 @@ function makeHttpHost(execution: boolean, opts?: {
       ...(opts?.mcpPanel ? { mcpPanel: opts.mcpPanel } : {}),
       ...(opts?.forkTargetInDomain !== undefined ? { forkTargetInDomain: opts.forkTargetInDomain } : {}),
       ...(opts?.taskExecutionLaunch !== undefined ? { taskExecutionLaunch: opts.taskExecutionLaunch } : {}),
+      ...(opts?.providerSettings !== undefined ? { providerSettings: opts.providerSettings } : {}),
     }
   }
   const server = createHttpHost({ sessionHost, auth, personal: !!opts?.mcpPanel, ...(executionOpt !== undefined ? { execution: executionOpt } : {}) })
@@ -697,5 +699,47 @@ describe('W-0144 CE2: POST /execution/task-execution-launch 意图面', () => {
     expect(r.status).toBe(200)
     expect(await r.json()).toEqual({ ok: true })
     expect(seen).toEqual([{ sessionId: 'sess-1', taskId: '7', expectedRevision: 2 }])
+  })
+})
+
+describe('W45 卡 1 CS1: POST /execution/provider-read view 透传 + 整面失败业务形', () => {
+  test('整面失败 → 200 {status:"unavailable"}（消费分立态非基础设施故障——裁 A；写面仍 503）', async () => {
+    const reject: NonNullable<Parameters<typeof createHttpHost>[0]["execution"]>["providerSettings"] = async (action) => {
+      if (action === 'read') throw new Error('Provider settings unavailable')
+      throw new Error('Provider settings unavailable')
+    }
+    const { server, port, cookie } = await makeHttpHost(true, { providerSettings: reject })
+    hosts.push({ close: () => server.close() })
+    const origin = `http://127.0.0.1:${port}`
+    const r = await fetch(`${origin}/execution/provider-read`, {
+      method: 'POST', headers: { host: `127.0.0.1:${port}`, cookie, 'content-type': 'application/json', origin },
+      body: JSON.stringify({ workspaceId: 'ws1' }),
+    })
+    expect(r.status).toBe(200)
+    expect(await r.json()).toEqual({ status: 'unavailable' })
+    const w = await fetch(`${origin}/execution/provider-update`, {
+      method: 'POST', headers: { host: `127.0.0.1:${port}`, cookie, 'content-type': 'application/json', origin },
+      body: JSON.stringify({ workspaceId: 'ws1', input: { revision: 'r1', provider: { id: 'p' } } }),
+    })
+    expect(w.status).toBe(403) // harness editable 门先行（project 态缺席）——写面 503 形属 editable=true 真件域；本 leg 钉 read(200 业务形)≠write 分立不对称
+  })
+
+  test('view 成功透传（含 view 字段 + editable）——基座守恒', async () => {
+    const stub: NonNullable<Parameters<typeof createHttpHost>[0]["execution"]>["providerSettings"] = async () => ({
+      status: 'ok', revision: 'r1', providers: [], roles: [],
+      view: { cwd_realpath: '/tmp/ws1', default_model_ref: null, default_model_source: null, providers: [], settings_file_errors: [{ source: 'user', code: 'corrupt' }] },
+    })
+    const { server, port, cookie } = await makeHttpHost(true, { providerSettings: stub })
+    hosts.push({ close: () => server.close() })
+    const origin = `http://127.0.0.1:${port}`
+    const r = await fetch(`${origin}/execution/provider-read`, {
+      method: 'POST', headers: { host: `127.0.0.1:${port}`, cookie, 'content-type': 'application/json', origin },
+      body: JSON.stringify({ workspaceId: 'ws1' }),
+    })
+    expect(r.status).toBe(200)
+    const j = await r.json() as Record<string, unknown>
+    expect(j.editable).toBe(false) // harness project 态缺席——editable 透传面由 spread 恒保证，真值腿属 UI 域
+    expect(j.status).toBe('ok')
+    expect(j.view).toEqual({ cwd_realpath: '/tmp/ws1', default_model_ref: null, default_model_source: null, providers: [], settings_file_errors: [{ source: 'user', code: 'corrupt' }] })
   })
 })

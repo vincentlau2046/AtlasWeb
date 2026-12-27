@@ -105,6 +105,9 @@ export interface ExecutionUpstream {
   observedModels?: (workspaceId: string, sessionId: string) => string[]
   /** W4-S1：引擎硬拒绝记录（per [ws, session]；展示面——B 卡独立分列源）。 */
   approvalDenials?: (workspaceId: string, sessionId: string) => Array<{ toolName: string; reason?: string; source?: string; ts: number }>
+  /** W45 卡 1 CS2b：Auto 分类器异常读数（per [ws, session]；B-form 分立读面——
+   *  与 approvalDenials 零归因混域）。 */
+  autoFailureDiagnostics?: (workspaceId: string, sessionId: string) => Array<{ turnId: string; counts: { unparseable: number; timeout: number; service_error: number }; ts: number }>
   checkCli?: () => ReturnType<typeof checkCli>
   /** 合同 §2 六命令一一对应（capability.probe 由 routes 域承载，不经 kernel）。 */
   handleCommand(command: WebExecutionCommand): Promise<ExecutionResult>
@@ -173,6 +176,9 @@ export function createSpawnCliTurnRunner(options: {
   savePermission?: (workspace: string, session: string, mode?: string, turn?: string) => void
   /** W4-S1：引擎硬拒绝注册面（宿主独立读面源——B 卡 approval_denied 分列）。 */
   saveApprovalDenied?: (workspace: string, session: string, entry: { toolName: string; reason?: string; source?: string }) => void
+  /** W45 卡 1 CS2b：permission_denials 记账面读数（B-form——auto_failure_kind
+   *  聚合三键；approval_denied 零涉守恒）。 */
+  saveAutoFailure?: (workspace: string, session: string, entry: { turnId: string; counts: { unparseable: number; timeout: number; service_error: number } }) => void
   /** W-0140 卡 1：AC-06 ask 请求转发面（载荷透传零改写——routes pending 表投影）。 */
   onAskRequest?: (workspace: string, session: string, entry: { askId: string; toolName: string; questions: ReadonlyArray<Record<string, unknown>>; sessionId?: string }) => void
   /** W-0140 卡 1：答案回写入口注册（组合根持 settle 函数——routes answer API 委派）。
@@ -494,6 +500,24 @@ export function createSpawnCliTurnRunner(options: {
           if (metadata) options.saveModels?.(deps.bind.workspaceId, deps.bind.sessionId, observedModels(result.modelMetadata))
           failedResult = result.is_error === true
           if (failedResult) issue = startupIssue(line.slice(0, 8192))
+          // W45 卡 1 CS2b：permission_denials 记账面 additive auto_failure_kind
+          // 读数（B-form——approval_denied 零涉守恒，kind 字段不入硬拒绝载荷）。
+          // 三值闭集纯分类计数（零总数——裁 C）；闭集外/无 kind 条目 = 条目级
+          // 忽略（additive 容忍——n=a+b+c 恒等入账条目数）；正文零泄露（零
+          // reason 透传——CS-04）。
+          if (Array.isArray(result.permission_denials)) {
+            const counts = { unparseable: 0, timeout: 0, service_error: 0 }
+            for (const d of result.permission_denials) {
+              if (d && typeof d === 'object') {
+                if (d.auto_failure_kind === 'unparseable') { counts.unparseable++; continue }
+                if (d.auto_failure_kind === 'timeout') { counts.timeout++; continue }
+                if (d.auto_failure_kind === 'service_error') { counts.service_error++; continue }
+              }
+            }
+            if (counts.unparseable + counts.timeout + counts.service_error > 0) {
+              options.saveAutoFailure?.(deps.bind.workspaceId, deps.bind.sessionId, { turnId: deps.bind.turnId, counts: { ...counts } })
+            }
+          }
           child.stdin?.end()
         }
         const receipt = options.savePermission ? readPermissionReceipt(line) : undefined
@@ -822,6 +846,8 @@ export function createSpawnCliSessionCreator(options: {
   savePermission?: (workspace: string, session: string, mode: string) => void
   /** W4-S1：引擎硬拒绝注册面（fork 首轮同源）。 */
   saveApprovalDenied?: (workspace: string, session: string, entry: { toolName: string; reason?: string; source?: string }) => void
+  /** W45 卡 1 CS2b：permission_denials 记账面读数（fork 首轮同源）。 */
+  saveAutoFailure?: (workspace: string, session: string, entry: { turnId: string; counts: { unparseable: number; timeout: number; service_error: number } }) => void
   /** W-0140 卡 1 修形：创建轮 ask 通道（活体 argv 取证实锤——首个 turn 走
    *  creator spawn，零 flag = 创建轮 AskUserQuestion 走审批链 → fail-closed
    *  deny 结构性死）。onAskRequest 转发 + askBridge 共享表（组合根同实例）+
@@ -1063,6 +1089,7 @@ export function createExecutionUpstream(options: ExecutionUpstreamOptions): Exec
     permissionMode: bind => queuedModes.get(modeKey(bind, bind.turnId)) ?? 'default',
     ...(!options.spawn ? { enableModelMetadata: true, saveModels, livePreviews, ruleSavers, savePermission } : {}),
     saveApprovalDenied: recordApprovalDenied,
+    saveAutoFailure: recordAutoFailure,
     // 活读闭包（同 creator 形——firstTurn/resumeTurn 在构造期 prepare 建定，
     // 快照 = routes 订阅 mutate 前的 undefined 键缺席，runner ask 转发死链）。
     onAskRequest: (ws, sid, entry) => options.onAskRequest?.(ws, sid, entry),
@@ -1093,6 +1120,16 @@ export function createExecutionUpstream(options: ExecutionUpstreamOptions): Exec
     list.push({ ...entry, ts: Date.now() })
     if (list.length > 64) list.shift()
     approvalDenials.set(key, list)
+  }
+  // W45 卡 1 CS2b：Auto 分类器异常读数注册表（per [ws, session]；帽 64——
+  // 展示面；与 approvalDenials 分立——B-form 零归因混域）。
+  const autoFailures = new Map<string, Array<{ turnId: string; counts: { unparseable: number; timeout: number; service_error: number }; ts: number }>>()
+  const recordAutoFailure = (workspaceId: string, sessionId: string, entry: { turnId: string; counts: { unparseable: number; timeout: number; service_error: number } }): void => {
+    const key = JSON.stringify([workspaceId, sessionId])
+    const list = autoFailures.get(key) ?? []
+    list.push({ ...entry, counts: { ...entry.counts }, ts: Date.now() })
+    if (list.length > 64) list.shift()
+    autoFailures.set(key, list)
   }
   // 格 5：会话创建器（缺省真体；route 层直调入口，不经 kernel 命令并型）。
   // onAskRequest 活读闭包（routes onAskRequests 订阅 mutate options 后生效——
@@ -1148,6 +1185,7 @@ export function createExecutionUpstream(options: ExecutionUpstreamOptions): Exec
   return {
     permissionCapabilities,
     approvalDenials: (workspaceId: string, sessionId: string) => (approvalDenials.get(JSON.stringify([workspaceId, sessionId])) ?? []).map(e => ({ ...e })),
+    autoFailureDiagnostics: (workspaceId: string, sessionId: string) => (autoFailures.get(JSON.stringify([workspaceId, sessionId])) ?? []).map(e => ({ turnId: e.turnId, counts: { ...e.counts }, ts: e.ts })),
     bypassAvailable: async ws => {
       if (/^(1|true|yes|on)$/i.test(process.env.ATLAS_RESTRICTED ?? '')) return false
       const version = (await checkCli(options.cliPath)).version
