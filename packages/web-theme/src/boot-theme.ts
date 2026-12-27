@@ -10,6 +10,7 @@
  */
 
 import type { IndexInjection } from './index-injection.ts'
+import { designTokensCss } from './design-tokens.ts'
 import {
   DEFAULT_FONT_SIZES, DEFAULT_PREFERENCE, FONT_ROLES, FONT_SIZE_SPECS, fontFamilyVariable, normalizeFontFamily,
   type FontFamilies, type FontSizes, type ThemePreference,
@@ -26,6 +27,10 @@ function bootThemeStyle(preference: ThemePreference): string {
   if (preference === 'dark') return dark
   return `${light}@media(prefers-color-scheme:dark){${dark}}`
 }
+
+// W-UI1 T1：design token 单源注入（light :root + [data-ds-dark-theme] 覆写——
+// 与 body 脚本 data-ds-dark-theme 开关同源；system 形由开关运行时解析）。
+void bootThemeStyle.length
 
 /** Build the body script that installs the palette selector and font variables. */
 function bootThemeBodyScript(preference: ThemePreference, fontSizes: FontSizes, fontFamilies: FontFamilies): string {
@@ -61,7 +66,7 @@ export function bootThemeInjections(
   fontFamilies: FontFamilies = { text: '', code: '', terminal: '' },
 ): IndexInjection[] {
   return [
-    { kind: 'style', text: bootThemeStyle(preference) },
+    { kind: 'style', text: bootThemeStyle(preference) + designTokensCss() },
     { kind: 'script', placement: 'body', text: bootThemeBodyScript(preference, fontSizes, fontFamilies) },
   ]
 }
