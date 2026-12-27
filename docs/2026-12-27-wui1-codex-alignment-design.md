@@ -1,4 +1,6 @@
-# W-UI1 AtlasWeb 工作台 Codex 风格对齐设计规范 v0.9（F4 设计权威稿）
+# W-UI1 AtlasWeb 工作台 Codex 风格对齐设计规范 v1.0（双签定稿）
+
+- 沿革：v0.9 → Atlasweb-review 三核放行（技能出处 ✓/红线 ✓/契约锚必改一件+待证一件）→ 行 7 订正折入 + 行 8 待证树证伪（roles.ts:52 锚）→ **v1.0 双签**（2026-12-27）
 
 - 日期：2026-12-27；起草：F4（设计/规划轴，**全程 UX/UI PRO MAX 技能驱动**——用户指令守住要求）
 - 参考物：Codex 桌面端界面截图（用户提供，2026-12-27）
@@ -50,8 +52,8 @@
 | 4 | 消息流 | 对话渲染（web-renderer） | 回合/流式事件 | 助手平铺/用户气泡二分；流式文本按 AI-Native 形（streaming 语义已在你 lane）；用时/步骤=可披露 meta 行 |
 | 5 | **审批卡（plan/工具审批）** | approvals 呈现 | **W43 三模式计划审批 + approval_request 契约（红线域）** | 样式重绘**零契约语义变更**：deny-receipt 驱动显文、拒绝≠已退回、计划全文呈现红线、bypass/通道形——全部既有判定单语义保真；视觉=卡+主次按钮层级（primary=批准次级=拒绝形按现语义） |
 | 6 | **任务卡+关联区（执行历史）** | task list+执行记录区 | **CE2 契约（task_execution/owner≡execution_id/revision）** | 状态行 tabular-nums（revision 计数器）；执行历史行=执行 id 短显+终态+时间；terminal state≠task status 观测投影语义显文保真 |
-| 7 | **Composer 访问模式 chip** | 权限模式入口 | **权限模式契约（default/acceptEdits/plan/bypass 形）** | chip 文字=当前模式名（点击切换=现功能重排为 Codex 位形）；bypass 等高危模式显文红线保真 |
-| 8 | **Composer 模型选择器** | 模型/角色选择 | **三角色模型池（premium/fast/small）+ settings schema** | 选择器=模型名+effort 级（对齐 settings schema 消费形；W45 卡 1 settings view 对表同源） |
+| 7 | **Composer 访问模式 chip** | 权限模式入口 | **权限模式契约（default/auto/bypass——capabilities modes 面，AtlasCode print.ts:1911-1922 effectiveMode 形；acceptEdits=TUI 局部名非契约面、plan=计划审批流非权限模式——review 必改订正）** | chip 文字=当前模式名（点击切换=现功能重排为 Codex 位形）；bypass 等高危模式显文红线保真 |
+| 8 | **Composer 模型选择器** | 模型/角色选择 | **三角色模型池（premium/fast/small——AtlasCode src/modelprovider/roles.ts:52 `ModelRole` 硬锚，review 待证项树证伪收档）+ settings schema** | 选择器=模型名+effort 级（对齐 settings schema 消费形；W45 卡 1 settings view 对表同源） |
 | 9 | 设置面（provider/permissions） | settings 域 | **W44 settings view schema + W-PSREAD-1 后形** | 表单重绘按 §1 令牌；error-clarity（错误信息=原因+修复路径）；read-only 与 disabled 视觉语义分立 |
 | 10 | MCP/插件面 | MCP 面板 | **MCP inventory/probe 契约** | 服务器卡列表形；状态=图标+文本双通道（color-not-only） |
 
