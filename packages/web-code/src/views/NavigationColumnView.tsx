@@ -6,7 +6,7 @@
 // 受控 props（交互态归装配面 index.tsx），视图零副作用状态。
 import { useEffect, useRef, useState } from 'react'
 // W-UI1 T2：Phosphor 具名导入（§技能出处表图标行锚——tree-shaking 形，裁 C）。
-import { ArrowUUpLeft, PencilSimple, Star, X } from '@phosphor-icons/react'
+import { ArrowUUpLeft, Check, PencilSimple, Star, X } from '@phosphor-icons/react'
 import { Input, Pill } from '@atlasweb/web-primitives'
 import type { NavSection, OpenTarget, SessionListModel, SearchResultVM, SessionRowVM } from '../controller.ts'
 
@@ -229,7 +229,7 @@ export function NavigationColumnView(props: NavigationColumnViewProps) {
             aria-label='会话标题'
             onKeyDown={event => { if (event.nativeEvent.isComposing) event.preventDefault() }}
           />
-          <button type='submit' className='web-code-session-action' data-rename-submit aria-label='保存标题'>✓</button>
+          <button type='submit' className='web-code-session-action' data-rename-submit aria-label='保存标题'><Check size={16} aria-hidden='true' /></button>
           <button type='button' className='web-code-session-action' data-rename-cancel aria-label='取消重命名' onClick={() => { props.onRenameCancel?.() }}><X size={16} aria-hidden='true' /></button>
         </form>
       )}
@@ -312,7 +312,7 @@ export function NavigationColumnView(props: NavigationColumnViewProps) {
           </div>
         )}
         {props.listStatus !== 'error' && props.sessions.length === 0 && (
-          <div data-empty-state>暂无会话记录</div>
+          <div data-empty-state>暂无会话记录。在下方输入框发起首个对话，即可开始。</div>
         )}
         {props.sections === undefined
           ? props.sessions.map(renderRow)
@@ -374,7 +374,7 @@ export function NavigationColumnView(props: NavigationColumnViewProps) {
                         aria-label='分组名称'
                         onKeyDown={event => { if (event.nativeEvent.isComposing) event.preventDefault() }}
                       />
-                      <button type='submit' className='web-code-session-action' data-group-rename-submit aria-label='保存分组名称'>✓</button>
+                      <button type='submit' className='web-code-session-action' data-group-rename-submit aria-label='保存分组名称'><Check size={16} aria-hidden='true' /></button>
                       <button type='button' className='web-code-session-action' data-group-rename-cancel aria-label='取消分组重命名' onClick={() => { setRenamingGroup(null) }}><X size={16} aria-hidden='true' /></button>
                     </form>
                   )}

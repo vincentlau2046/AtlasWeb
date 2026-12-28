@@ -16,7 +16,7 @@ export const SIDEBAR_MIN = 264
 /** Sidebar drag clamp ceiling. */
 export const SIDEBAR_MAX = 420
 /** Sidebar width before any user drag. */
-export const SIDEBAR_DEFAULT = 280
+export const SIDEBAR_DEFAULT = 300 // W-UI1 §2：Codex 对齐 ~300px（用户拖拽 264-420 不变）
 /** Closed-sidebar rail: a 24px icon column between 16px horizontal paddings. */
 export const SIDEBAR_COLLAPSED = 56
 /** Frame width below which the sidebar overlays the main content without a rail. */

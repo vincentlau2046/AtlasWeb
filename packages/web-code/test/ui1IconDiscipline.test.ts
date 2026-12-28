@@ -15,7 +15,7 @@ const TOUCHED = [
   'views/ProjectMenu.tsx',
   'views/WorkspaceListPanel.tsx',
 ]
-const GLYPHS = ['★', '✎', '✕', '↩', '⧉', '⟳', '＋']
+const GLYPHS = ['★', '✎', '✕', '↩', '⧉', '⟳', '＋', '✓']
 
 describe('W-UI1 T2 图标纪律', () => {
   test('触达面组件零字形图标（Phosphor 替换后——反模式清零）', () => {

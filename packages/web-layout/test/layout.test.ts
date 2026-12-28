@@ -39,11 +39,11 @@ describe('web-layout: layout store 动作', () => {
   test('宽帧侧栏 toggle ⟷ 合同默认宽；拖写钳位 [264, 420]', async () => {
     const inst = await newInstance()
     inst.actions.setViewportWidth(1280)
-    expect(inst.getSnapshot().layoutInfo.sidebar).toBe(280)
+    expect(inst.getSnapshot().layoutInfo.sidebar).toBe(300) // W-UI1 §2：SIDEBAR_DEFAULT 300（Codex 对齐——随 columns.ts 常量）
     inst.actions.toggleSidebar()
     expect(inst.getSnapshot().layoutInfo.sidebar).toBe(0)
     inst.actions.toggleSidebar()
-    expect(inst.getSnapshot().layoutInfo.sidebar).toBe(280)
+    expect(inst.getSnapshot().layoutInfo.sidebar).toBe(300) // W-UI1 §2：SIDEBAR_DEFAULT 300（Codex 对齐——随 columns.ts 常量）
     inst.actions.setSidebar(100)
     expect(inst.getSnapshot().layoutInfo.sidebar).toBe(264)
     inst.actions.setSidebar(5000)
@@ -55,7 +55,7 @@ describe('web-layout: layout store 动作', () => {
     inst.actions.setViewportWidth(700)
     inst.actions.toggleSidebar()
     expect(inst.getSnapshot().layoutInfo.narrowExpanded).toBe(true)
-    expect(inst.getSnapshot().layoutInfo.sidebar).toBe(280)
+    expect(inst.getSnapshot().layoutInfo.sidebar).toBe(300) // W-UI1 §2：SIDEBAR_DEFAULT 300（Codex 对齐——随 columns.ts 常量）
     inst.actions.setViewportWidth(1280)
     expect(inst.getSnapshot().layoutInfo.narrowExpanded).toBe(false)
   })

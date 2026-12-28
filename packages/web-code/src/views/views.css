@@ -442,7 +442,8 @@ body[data-ds-dark-theme] {
   flex-direction: column;
   height: 100%;
   min-height: 0;
-  font-size: 13px;
+  /* W-UI1 T3：字阶 token 消费（secondary 14——规范 §1 字阶；fallback = 旧 dsh 形）。 */
+  font-size: var(--atlas-font-size-secondary, 13px);
   color: var(--text-primary);
 }
 
@@ -505,16 +506,19 @@ body[data-ds-dark-theme] {
   gap: 2px;
   width: 100%;
   box-sizing: border-box;
-  padding: 7px 8px 7px 10px;
+  /* W-UI1 T3：36px 项高 + control radius + muted pill 几何（规范 §2——
+     token 消费 fallback 保逐面退役）。 */
+  min-height: 36px;
+  padding: 4px 8px 4px 10px;
   border: 0;
-  border-radius: var(--radius-sm);
+  border-radius: var(--atlas-radius-control, var(--radius-sm));
   background: transparent;
   color: inherit;
   text-align: left;
 }
 
 .web-code-nav-row:hover {
-  background: var(--surface-raised);
+  background: var(--atlas-color-muted, var(--surface-raised));
 }
 
 .web-code-nav-main {
@@ -665,8 +669,8 @@ body[data-ds-dark-theme] {
 }
 
 .web-code-nav-row[data-selected] {
-  background: var(--surface-active);
-  box-shadow: inset 2px 0 0 var(--accent);
+  /* 规范 §2：激活态 = muted pill 底（inset 条弃——pill 形为激活语义）。 */
+  background: var(--atlas-color-muted, var(--surface-active));
 }
 
 .web-code-nav-title {
