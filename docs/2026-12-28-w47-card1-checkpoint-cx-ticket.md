@@ -1,5 +1,6 @@
-# W47 首卡工单 · checkpoint/CX 消费（Web 0.1.51 槽）
+# W47 首卡工单 v1.0 · checkpoint/CX 消费（Web 0.1.51 槽）
 
+- **v1.0 双签（2026-12-28）**：Atlasweb-review 预审放行（五重点①冻结面双轨钉源级恒等②摘要零遗漏③裁定项四件全采认④T1 执法面齐⑤技能出处波级锚齐-必改一件）× F4 预裁四件零分歧 → 必改折入（44px 误域订正）+ **登记三件折入**：①工单 SDD 摘录逐条补节号锚（对表可回查刚性化）②T1 补 rc2 显文分立形腿（D6 三分 Web 对映三态）③扫描器常置形入册（波级扫描复用 @82c45a0 ui1OverrideScan 420 规则形——审 lane 自纠「无第三处」窄扫课同录）——**T1-T5 开工**。
 - v0.1（2026-12-28 起草）：F4 起草令（W-UI1 收官后下一开工令）；起草前置活码重核讫（§0）。
 - 地位：web-01x 五卡 SDD 群的 Web 消费卡——**CD（审查恢复交付）+ CX（项目上下文扩展）两 SDD 冻结面承接**；SDD = AtlasCode docs/2026-12-23-web-01x-review-delivery.md（CD0-CD3）+ docs/2026-12-23-web-01x-project-extensions.md（CX0-CX1）+ 线规格 docs/2026-12-23-web-01x-code-wire-v1.md（共享事实源，冲突先停登记禁单侧改写）。
 - 版本面：Web **0.1.51**（两件 hue 残项 @4bdcdb8/@dbddd94 同车——波后残项唯一随版形）；**carrier 零 pin 形**（现 pin 0.1.181 ≥ 0.1.178 = CX/CD 全家族含全部加固 rider 已在役——§0 活码核，W-UI1 零 pin 先例形）。
@@ -16,7 +17,7 @@
 - **CX 上下文面板**（T4b）：`progressive-disclosure`（八域分区）+ `field-grouping` + `read-only-distinction`（只读投影面）+ `empty-states`（null+unavailable 不伪造零值——CX-06 诚实显文）。
 - **审批卡 file_preview 臂**（T2）：`error-clarity`（content_state 四态分列如实——sensitive/unavailable 明文不伪造）+ `inline-validation`（决策期重哈希 denied 显文）。
 - **memory CAS 面板**（T5）：`inline-validation`（expected_revision 冲突就近显文）+ `confirmation-dialogs`（delete 确认）+ `read-only-distinction`（trust-gate scope_denied 分立显文）。
-- 通用：触点 ≥44px/焦点环 2px+2px 永不移除/reduced-motion 随既有 sheet/词表纪律（新 UI 文案禁表述性提法）。
+- 通用：触点 ≥24×24 CSS px（web-target-size——桌面 web 域锚，W-UI1 三核判例；~~≥44px~~ App 域值误域，Atlasweb-review 预审必改订正）/焦点环 2px+2px 永不移除/reduced-motion 随既有 sheet/词表纪律（新 UI 文案禁表述性提法）。
 
 ## §1 冻结面承接（SDD 逐字——零重开；本节=字段约束摘录，全形以两 SDD 样本为准，禁以摘录为全形装配）
 
