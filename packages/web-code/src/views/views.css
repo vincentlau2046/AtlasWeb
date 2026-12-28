@@ -1723,12 +1723,14 @@ body:has([data-sessions-toggle]):not(:has(.web-code-workspaces)) .web-code-conve
   border-radius: var(--radius-md);
 }
 .webcode-exec-approval {
+  /* W-UI1 T5：卡面 token 消费（W43 审批语义零变更——bg tint/文案/钮全原形）。 */
   background: var(--tint);
   flex-direction: column;
   align-items: stretch;
   overflow-wrap: anywhere;
   padding: 14px 16px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--atlas-color-border, var(--border));
+  border-radius: var(--atlas-radius-card, var(--radius-md));
 }
 .webcode-approval-note { color: var(--text-secondary); line-height: 1.6; }
 .webcode-approval-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
@@ -1906,11 +1908,38 @@ body:has([data-sessions-toggle]):not(:has(.web-code-workspaces)) .web-code-conve
   width: 100%;
   font: inherit;
 }
+/* W-UI1 T5：read-only 分立（read-only-distinction 锚——readOnly 属性语义既有
+ * 在位，此处补视觉分立：muted 填充 + 次级文色，异于可写态）。 */
+.web-code-provider-settings :is(input, select, textarea):read-only {
+  background: var(--atlas-color-muted, var(--surface-raised));
+  color: var(--text-secondary);
+}
 .web-code-provider-settings p {
   overflow-wrap: anywhere;
 }
+/* W-UI1 T5：MCP 卡列表（卡形 + 图标/文本双通道——color-not-only 锚：状态
+ * 图标装饰性 aria-hidden，文义仍由既有文本通道承载）。 */
+.webcode-mcp-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.webcode-mcp-list li {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--atlas-color-border, var(--border));
+  border-radius: var(--atlas-radius-card, var(--radius-md));
+  background: var(--atlas-color-surface, var(--surface));
+}
+.webcode-mcp-list li > strong { display: inline-flex; align-items: center; gap: 6px; }
+.webcode-mcp-status { display: inline-flex; color: var(--accent); }
+.webcode-mcp-status[data-enabled='false'] { color: var(--text-tertiary); }
 
-.webcode-task-list { padding: 10px 16px; overflow-wrap: anywhere; }
+/* W-UI1 T5：任务卡 tabular-nums（number-tabular 锚——#id/计数/revision 跳动抑制）。 */
+.webcode-task-list { padding: 10px 16px; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .webcode-task-list summary { cursor: pointer; font-weight: 600; }
 .webcode-task-list ul { list-style: none; margin: 8px 0 0; padding: 0; max-height: 32vh; overflow: auto; }
 .webcode-task-list li { padding: 8px 0; border-top: 1px solid var(--border); }

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Plug, PlugsConnected } from '@phosphor-icons/react'
 import type { ExecutionTransport } from '../execution/executionController'
 
 interface Server {
@@ -60,11 +61,18 @@ export function McpPanel({ transport, workspaceId }: {
     <button type='button' disabled={Boolean(running)} onClick={() => setGeneration(value => value + 1)}>刷新清单</button>
     {error ? <p role='alert'>无法读取 MCP 清单。请检查 AtlasCode 是否支持 MCP v1 接口。</p>
       : !inventory ? <p role='status'>正在读取 MCP 清单…</p>
-      : inventory.servers.length === 0 ? <p>当前工作区没有 MCP 配置。</p> : <ul>
+      : inventory.servers.length === 0 ? <p>当前工作区没有 MCP 配置。</p> : <ul className='webcode-mcp-list'>
         {inventory.servers.map(server => {
           const result = results[server.id]
           return <li key={server.id}>
-            <strong>{server.name}</strong>
+            {/* W-UI1 T5：图标/文本双通道（color-not-only）——图标装饰性
+                aria-hidden，启用/禁用文义仍由「已配置/已禁用」文本承载。 */}
+            <strong>
+              <span className='webcode-mcp-status' data-enabled={server.enabled}>
+                {server.enabled ? <PlugsConnected size={16} weight='fill' aria-hidden='true' /> : <Plug size={16} aria-hidden='true' />}
+              </span>
+              {server.name}
+            </strong>
             <p>{server.scope} · {server.transport} · {server.enabled ? '已配置' : '已禁用'}</p>
             {server.enabled && <p role='status'>{running === server.id ? '正在检测…' : labels[result?.status ?? ''] ?? '未检测'} · 当前任务可用性未知</p>}
             {result?.tools.length > 0 && <p>检测到工具 {result.tools.join('、')}</p>}
