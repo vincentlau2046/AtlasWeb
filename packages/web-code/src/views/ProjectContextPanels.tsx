@@ -82,7 +82,6 @@ export function gateMemoryList(value: Record<string, unknown>): MemoryItem[] {
   })
 }
 
-const MEMORY_MUTATE_VERBS = new Set(['create', 'update', 'delete'])
 
 export function MemoryPanel({ workspaceId }: { workspaceId: string }) {
   const [scope, setScope] = useState<'project' | 'user'>('project')
