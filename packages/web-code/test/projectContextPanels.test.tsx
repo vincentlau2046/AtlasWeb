@@ -5,7 +5,7 @@ import { describe, expect, test } from 'bun:test'
 import { renderToString } from 'react-dom/server'
 import {
   ChangesPanel, SessionContextPanel, ProjectContextPanel,
-  gateChanges, gateGoal, gateUsage, gateProjection, gateContextValue,
+  gateChanges, gateGoal, gateUsage, gateProjection, gateContextValue, gateMemoryList,
 } from '../src/views/ProjectContextPanels.tsx'
 
 describe('W47 T4 changes/CX 投影', () => {
@@ -41,6 +41,15 @@ describe('W47 T4 changes/CX 投影', () => {
     const c = gateContextValue({ used_tokens: null, budget_tokens: null, percent: null, compacted_count: null, estimation: 'unavailable' })
     expect(c.used).toBeNull()
     expect(c.estimation).toBe('unavailable')
+  })
+
+  test('gateMemoryList：sha256 revision 形门（CX0d）', () => {
+    const items = gateMemoryList({ items: [
+      { path: 'notes/a.md', revision: 'sha256:7ed206808225f02b0d48cb262e375b0eae77d5671c7881ba9c50d218c67f26f8' },
+      { path: 'bad.md', revision: 'plain' },
+    ] })
+    expect(items).toHaveLength(1)
+    expect(gateMemoryList({})).toEqual([])
   })
 
   test('渲染：changes 双源徽标 + context 诚实显文 + 投影表', () => {

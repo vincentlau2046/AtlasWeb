@@ -71,7 +71,94 @@ export function ChangesPanel({ workspaceId, revision }: { workspaceId: string; r
   )
 }
 
+// ── CX0d：memory（T5——只读 list/get + CAS 变更 create|update|delete）──
+export interface MemoryItem { path: string; revision: string }
+export function gateMemoryList(value: Record<string, unknown>): MemoryItem[] {
+  if (!Array.isArray(value.items)) return []
+  return value.items.filter((it): it is MemoryItem => {
+    if (typeof it !== 'object' || it === null) return false
+    const rec = it as Record<string, unknown>
+    return typeof rec.path === 'string' && typeof rec.revision === 'string' && rec.revision.startsWith('sha256:')
+  })
+}
+
+const MEMORY_MUTATE_VERBS = new Set(['create', 'update', 'delete'])
+
+export function MemoryPanel({ workspaceId }: { workspaceId: string }) {
+  const [scope, setScope] = useState<'project' | 'user'>('project')
+  const [items, setItems] = useState<MemoryItem[] | undefined>()
+  const [error, setError] = useState<string>()
+  const [notice, setNotice] = useState<string>()
+  const [busy, setBusy] = useState(false)
+  const [form, setForm] = useState<{ verb: 'create' | 'update' | 'delete'; path: string; content: string; revision: string | null }>()
+  const reload = (signal: AbortController): void => {
+    postCli(workspaceId, { domain: 'memory', verb: 'list', scope })
+      .then(value => { if (!signal.signal.aborted) setItems(gateMemoryList(value)) })
+      .catch((e: Error) => { if (!signal.signal.aborted) setError(e.message) })
+  }
+  useEffect(() => {
+    const abort = new AbortController()
+    setItems(undefined); setError(undefined); setForm(undefined); setNotice(undefined)
+    reload(abort)
+    return () => abort.abort()
+  }, [workspaceId, scope])
+  async function submit(): Promise<void> {
+    if (!form) return
+    setBusy(true); setError(undefined); setNotice(undefined)
+    try {
+      const input: Record<string, unknown> = { path: form.path, confirmed: true, expected_revision: form.revision }
+      if (form.verb !== 'delete') input.content = form.content
+      await postCli(workspaceId, { domain: 'memory', verb: form.verb, scope, input })
+      setNotice(`${form.verb} 完成。`)
+      setForm(undefined)
+      reload(new AbortController())
+    } catch (e) {
+      // D6 业务形（rc0 error 字段）= CAS 冲突/路径校验失败显文——就近就地。
+      setError((e as Error).message)
+    } finally { setBusy(false) }
+  }
+  return (
+    <section data-context-memory>
+      <strong>记忆（CAS 变更）</strong>
+      <div data-memory-scope-toggle>
+        <button type='button' data-memory-scope='project' aria-pressed={scope === 'project'} onClick={() => setScope('project')}>项目</button>
+        <button type='button' data-memory-scope='user' aria-pressed={scope === 'user'} onClick={() => setScope('user')}>用户</button>
+      </div>
+      {error !== undefined && <p role='alert' data-memory-error>{error}</p>}
+      {notice !== undefined && <p role='status' data-memory-notice>{notice}</p>}
+      {items !== undefined && items.length === 0 && <p data-memory-empty>此范围暂无记忆文件。</p>}
+      {items !== undefined && items.length > 0 && <ul data-memory-list>
+        {items.map(item => (
+          <li key={item.path} data-memory-item={item.path}>
+            <code dir='ltr'>{item.path}</code>
+            <button type='button' disabled={busy} data-memory-edit={item.path}
+              onClick={() => setForm({ verb: 'update', path: item.path, content: '', revision: item.revision })}>编辑</button>
+            <button type='button' disabled={busy} data-memory-delete={item.path}
+              onClick={() => setForm({ verb: 'delete', path: item.path, content: '', revision: item.revision })}>删除</button>
+          </li>
+        ))}
+      </ul>}
+      {form !== undefined && (
+        <form data-memory-form={form.verb} onSubmit={event => { event.preventDefault(); void submit() }}>
+          <strong>{{ create: '新建记忆', update: '更新记忆', delete: '删除记忆' }[form.verb]}</strong>
+          {form.verb === 'create' && <label>路径<input data-memory-input-path value={form.path} onChange={e => setForm({ ...form, path: e.currentTarget.value })} required /></label>}
+          {form.verb !== 'delete' && <label>内容（markdown）<textarea data-memory-input-content value={form.content} onChange={e => setForm({ ...form, content: e.currentTarget.value })} rows={6} /></label>}
+          <small>{`CAS 提交：expected_revision = ${form.revision ?? 'null（新建要求文件不存在）'}`}</small>
+          <div className='webcode-approval-actions'>
+            <button type='button' data-memory-form-cancel disabled={busy} onClick={() => setForm(undefined)}>取消</button>
+            <button type='submit' data-memory-submit disabled={busy || form.verb !== 'delete' && form.content.length === 0}>
+              {form.verb === 'create' ? '创建' : form.verb === 'update' ? '更新' : '确认删除'}
+            </button>
+          </div>
+        </form>
+      )}
+      <button type='button' data-memory-new disabled={busy || form !== undefined} onClick={() => setForm({ verb: 'create', path: '', content: '', revision: null })}>新建记忆</button>
+    </section>
+  )
+}
+
 // ── CX0a/c：goal + usage（会话域块族——sessionId 系）──────────
+const MEMORY_MUTATE_VERBS = new Set(['create', 'update', 'delete'])
 export interface GoalView { state?: string; condition?: string; session_id?: string }
 export interface UsageView {
   input_tokens?: number | null; output_tokens?: number | null
@@ -225,6 +312,7 @@ export function ProjectContextPanel({ workspaceId, transport }: { workspaceId: s
       <ProjectionTable title='插件' domain='plugins' rows={projections?.plugins?.rows ?? []} partial={projections?.plugins?.partial ?? []} />
       <ProjectionTable title='技能' domain='skills' rows={projections?.skills?.rows ?? []} partial={projections?.skills?.partial ?? []} />
       <ProjectionTable title='Hooks' domain='hooks' rows={projections?.hooks?.rows ?? []} partial={projections?.hooks?.partial ?? []} />
+      <MemoryPanel workspaceId={workspaceId} />
       <p data-context-unsupported>插件安装/市场、goal 变更、Hook 开关：本面板为只读投影，相关操作请使用 AtlasCode CLI。</p>
     </section>
   )
