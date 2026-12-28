@@ -1,0 +1,29 @@
+/* W-UI1 T2：motion 消费面（T1 Ruling 承接——boot 头排零 media 不变量保，
+ * reduced-motion 守卫落客户端 sheet；duration/easing 全走 --atlas-motion-*
+ * tokens（design-tokens.ts 单源）——§4 MEDIUM：transform/opacity only +
+ * reduced-motion 全遵守 + 150–250ms 一族）。 */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* 动效 token 消费形（easing 一族——transform/opacity/color 专项，150ms fast）。 */
+:root {
+  --atlas-motion-ease: cubic-bezier(0.2, 0, 0, 1);
+}
+
+[class*='web-code-session-action'],
+.web-code-copy-btn,
+[data-regenerate],
+[data-edit-prefill] {
+  transition:
+    color var(--atlas-motion-fast) var(--atlas-motion-ease),
+    background-color var(--atlas-motion-fast) var(--atlas-motion-ease),
+    opacity var(--atlas-motion-fast) var(--atlas-motion-ease);
+}

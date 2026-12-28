@@ -1,3 +1,4 @@
+import { Plus } from '@phosphor-icons/react'
 import { ProjectMenu } from './ProjectMenu'
 // B3 收尾波工单增量①——workspace 发现列表选择 UI（纯投影）。
 // 数据 = 组合根经 discovery 端点（GET /execution/workspaces）预取的已授权集
@@ -35,7 +36,7 @@ export function WorkspaceListPanel({ workspaces, selectedId, onSelect, onNew, pe
         </button>
       ))}
       {onNew && <button type="button" className="web-code-new-task" data-new-task onClick={onNew}>
-        <span aria-hidden="true">＋</span> 新建任务
+        <Plus size={14} aria-hidden='true' /> 新建任务
       </button>}
     </div>
   )

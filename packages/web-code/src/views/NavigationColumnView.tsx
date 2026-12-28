@@ -5,6 +5,8 @@
 // （role=dialog + aria-modal + Esc + 焦点入框）+ 行内重命名表单——全部
 // 受控 props（交互态归装配面 index.tsx），视图零副作用状态。
 import { useEffect, useRef, useState } from 'react'
+// W-UI1 T2：Phosphor 具名导入（§技能出处表图标行锚——tree-shaking 形，裁 C）。
+import { ArrowUUpLeft, PencilSimple, Star, X } from '@phosphor-icons/react'
 import { Input, Pill } from '@atlasweb/web-primitives'
 import type { NavSection, OpenTarget, SessionListModel, SearchResultVM, SessionRowVM } from '../controller.ts'
 
@@ -138,7 +140,7 @@ export function NavigationColumnView(props: NavigationColumnViewProps) {
               aria-label={pinnedIds.has(session.id) ? '取消置顶' : '置顶会话'}
               onClick={() => { props.onTogglePin?.(session.id, !pinnedIds.has(session.id)) }}
             >
-              ★
+              <Star size={16} weight={pinnedIds.has(session.id) ? 'fill' : 'regular'} aria-hidden='true' />
             </button>
           )}
           {props.onRequestRename !== undefined && (
@@ -149,7 +151,7 @@ export function NavigationColumnView(props: NavigationColumnViewProps) {
               aria-label='重命名会话'
               onClick={() => { props.onRequestRename?.(session.id) }}
             >
-              ✎
+              <PencilSimple size={16} aria-hidden='true' />
             </button>
           )}
           {props.onRequestDelete !== undefined && (
@@ -160,7 +162,7 @@ export function NavigationColumnView(props: NavigationColumnViewProps) {
               aria-label='移除会话'
               onClick={() => { props.onRequestDelete?.(session.id) }}
             >
-              ✕
+              <X size={16} aria-hidden='true' />
             </button>
           )}
         </span>
@@ -188,7 +190,7 @@ export function NavigationColumnView(props: NavigationColumnViewProps) {
               aria-label='移出分组'
               onClick={() => { props.onSetGroup?.(session.id, null) }}
             >
-              ↩
+              <ArrowUUpLeft size={16} aria-hidden='true' />
             </button>
           )}
           {props.onCreateGroup !== undefined && (
@@ -228,7 +230,7 @@ export function NavigationColumnView(props: NavigationColumnViewProps) {
             onKeyDown={event => { if (event.nativeEvent.isComposing) event.preventDefault() }}
           />
           <button type='submit' className='web-code-session-action' data-rename-submit aria-label='保存标题'>✓</button>
-          <button type='button' className='web-code-session-action' data-rename-cancel aria-label='取消重命名' onClick={() => { props.onRenameCancel?.() }}>✕</button>
+          <button type='button' className='web-code-session-action' data-rename-cancel aria-label='取消重命名' onClick={() => { props.onRenameCancel?.() }}><X size={16} aria-hidden='true' /></button>
         </form>
       )}
       {/* W-FILE-1 T3：「新建分组并移入」行内输入（window.prompt 拆除形——
@@ -337,7 +339,7 @@ export function NavigationColumnView(props: NavigationColumnViewProps) {
                         aria-label='重命名分组'
                         onClick={() => { setRenamingGroup(section.key) }}
                       >
-                        ✎
+                        <PencilSimple size={16} aria-hidden='true' />
                       </button>
                     )}
                     {props.onDeleteGroup !== undefined && (
@@ -348,7 +350,7 @@ export function NavigationColumnView(props: NavigationColumnViewProps) {
                         aria-label='删除分组'
                         onClick={() => { props.onDeleteGroup?.(section.key) }}
                       >
-                        ✕
+                        <X size={16} aria-hidden='true' />
                       </button>
                     )}
                   </div>
@@ -373,7 +375,7 @@ export function NavigationColumnView(props: NavigationColumnViewProps) {
                         onKeyDown={event => { if (event.nativeEvent.isComposing) event.preventDefault() }}
                       />
                       <button type='submit' className='web-code-session-action' data-group-rename-submit aria-label='保存分组名称'>✓</button>
-                      <button type='button' className='web-code-session-action' data-group-rename-cancel aria-label='取消分组重命名' onClick={() => { setRenamingGroup(null) }}>✕</button>
+                      <button type='button' className='web-code-session-action' data-group-rename-cancel aria-label='取消分组重命名' onClick={() => { setRenamingGroup(null) }}><X size={16} aria-hidden='true' /></button>
                     </form>
                   )}
                   {collapsedGroups.has(section.key) ? null : section.rows.map(renderRow)}

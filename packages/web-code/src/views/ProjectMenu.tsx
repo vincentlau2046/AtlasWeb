@@ -1,3 +1,4 @@
+import { Plus } from '@phosphor-icons/react'
 import { useEffect, useRef, useState } from 'react'
 
 /** 加密随机 id（安全复审核 1：逐值独立调用 crypto.randomUUID；无 randomUUID
@@ -174,7 +175,7 @@ export function ProjectMenu({onNew, fallback}: { onNew?: () => void; fallback: R
           {data.vscode && <button onClick={() => void action('vscode')}>使用 VS Code 打开</button>}
           {data.terminal && <button onClick={() => void action('terminal')}>在终端中打开</button>}
           <hr />
-          {data.picker ? <button className="project-pick" onClick={() => void action('pick')}>＋ 打开文件夹…</button>
+          {data.picker ? <button className="project-pick" onClick={() => void action('pick')}><Plus size={14} aria-hidden='true' /> 打开文件夹…</button>
             : <small>在终端运行 atlasweb --workdir 目录路径 打开其他项目。</small>}
           {recent.length > 0 && <small>最近打开</small>}
           {recent.map(row => <div key={row.path} className="project-row">

@@ -1,3 +1,4 @@
+import { Plus } from '@phosphor-icons/react'
 import { PermissionRules } from './PermissionRules'
 import type { PermissionSelection } from '../execution/permissionMode'
 // B 附表 §3 —— 执行面对话输入区：输入 + 排队区（QueueList）+ 待批卡
@@ -396,7 +397,7 @@ export function ComposerInput({ onSubmit, prefill, upload, first = false, disabl
             aria-label='附加文件'
             onClick={() => fileRef.current?.click()}
           >
-            ＋
+            <Plus size={16} aria-hidden='true' />
           </button>
           <input
             ref={fileRef}

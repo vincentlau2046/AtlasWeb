@@ -5,6 +5,8 @@
 // windowing 自算切片，冻结清单白名单域、仅 web-code 声明）。RF3：annotation
 // 块/消息可见渲染。A2：目标消息定位（未挂载 → 滚到索引 → 测高后对齐）+
 // data-search-target 标记与稳定 data-message-id 同行绑定。
+// W-UI1 T2：Phosphor 具名导入（§技能出处表图标行锚）。
+import { ArrowClockwise, Copy, PencilSimple } from '@phosphor-icons/react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { DisclosureRow, IconThinkOutlineRegular, MarkdownText, Pill, TextShimmer, Tooltip, writeClipboard } from '@atlasweb/web-primitives'
@@ -128,7 +130,7 @@ function CopyButton({ text }: { text: string }) {
           aria-label={copied ? '已复制' : '复制消息'}
           onClick={onCopy}
         >
-          ⧉
+          <Copy size={16} aria-hidden='true' />
         </button>
       </Tooltip>
       {copied && <span className='web-code-copy-feedback' data-copy-feedback role='status'>已复制</span>}
@@ -153,7 +155,7 @@ function RegenerateButton({ text, disabled, onRegenerate }: { text: string; disa
         aria-disabled={disabled || undefined}
         onClick={() => { if (!disabled) onRegenerate(text) }}
       >
-        ⟳
+        <ArrowClockwise size={16} aria-hidden='true' />
       </button>
     </Tooltip>
   )
@@ -186,7 +188,7 @@ function EditButton({ text, onEditPrefill }: { text: string; onEditPrefill: (tex
         aria-label='编辑：历史保留，将追加新回合'
         onClick={() => onEditPrefill(text)}
       >
-        ✎
+        <PencilSimple size={16} aria-hidden='true' />
       </button>
     </Tooltip>
   )
