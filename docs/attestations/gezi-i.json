@@ -3,7 +3,7 @@
   "kind": "pairing-rollback-attestation",
   "verdict": "closed",
   "date": "2026-12-28",
-  "reportCommit": "f892c9e90f42afe7f64ef771bc47091222e49e9f",
+  "reportCommit": "930dd149db5ecb40e7b8878f107db4b0aa1e2d94",
   "carrier": {
     "packageName": "@atlaswork/atlascode",
     "upgradeVersion": "0.1.181",
@@ -12,7 +12,7 @@
     "downgradeSha256Prefix": "8c5932422650b375"
   },
   "suites": {
-    "hostPass": 1412,
+    "hostPass": 1414,
     "hostFail": 0,
     "e2ePass": 139,
     "e2eFail": 0
