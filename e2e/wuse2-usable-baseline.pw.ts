@@ -289,6 +289,7 @@ test('new session: Enter submits; IME composition Enter does not', async ({ page
     // IME composition 期间 Enter 不误发（compositionstart→Enter→compositionend）。
     const cdp = await page.context().newCDPSession(page)
     await page.locator('[data-new-task]').click()
+    await expect(submitBtn).toBeEnabled({ timeout: 30_000 })
     await input.click()
     await input.fill('')
     const rowsBeforeComposition = await rowCount()
@@ -305,6 +306,7 @@ test('new session: Enter submits; IME composition Enter does not', async ({ page
     await page.waitForTimeout(800)
     expect(await rowCount(), 'closing-edge Enter after compositionend must not create a session').toBe(rowsBeforeComposition)
     await input.fill('Committed after composition')
+    await expect(submitBtn).toBeEnabled()
     await input.press('Enter')
     await expect.poll(rowCount, { timeout: 180_000 }).toBe(rowsBeforeComposition + 1)
     await expect(freshSelected).toBeVisible({ timeout: 90_000 })
