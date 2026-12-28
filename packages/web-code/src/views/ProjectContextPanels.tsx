@@ -188,6 +188,23 @@ export function gateUsage(value: Record<string, unknown>): UsageView {
   }
 }
 
+// 用量卡渲染面（纯组件 seam——fetched 形与失败 fallback 形同路渲染，
+// 输入恒经 gateUsage；裸 {} 不得崩——live 0.1.51 ④实测课）。
+export function UsageFace({ usage }: { usage: UsageView }) {
+  return (
+    <div data-context-usage>
+      <strong>用量</strong>
+      <span data-usage-estimated={usage.estimated ? 'true' : 'false'}>
+        {usage.estimated ? '估算值' : '未知（不伪造数值）'}
+      </span>
+      <span data-usage-source={usage.source ?? 'unknown'}>{usage.source ?? '来源未报告'}</span>
+      {usage.input_tokens != null && <span data-usage-input>{`输入 ${usage.input_tokens}`}</span>}
+      {usage.output_tokens != null && <span data-usage-output>{`输出 ${usage.output_tokens}`}</span>}
+      {usage.cost_usd != null && <span data-usage-cost>{`费用约 $${usage.cost_usd.toFixed(4)}`}</span>}
+    </div>
+  )
+}
+
 export function SessionContextPanel({ workspaceId, sessionId, revision }: { workspaceId: string; sessionId: string; revision: number }) {
   const [open, setOpen] = useState(false)
   const [goal, setGoal] = useState<GoalView | undefined>()
@@ -199,10 +216,10 @@ export function SessionContextPanel({ workspaceId, sessionId, revision }: { work
     setGoal(undefined); setUsage(undefined); setError(undefined)
     postCli(workspaceId, { domain: 'goal', verb: 'read', sessionId })
       .then(value => { if (!abort.signal.aborted) setGoal(gateGoal(value)) })
-      .catch(() => { if (!abort.signal.aborted) setGoal({ state: undefined }) })
+      .catch(() => { if (!abort.signal.aborted) setGoal(gateGoal({})) }) // fallback 恒经 gate（live 课：裸形穿守卫崩 slot）
     postCli(workspaceId, { domain: 'usage', verb: 'read', sessionId })
       .then(value => { if (!abort.signal.aborted) setUsage(gateUsage(value)) })
-      .catch(() => { if (!abort.signal.aborted) setUsage({}) })
+      .catch(() => { if (!abort.signal.aborted) setUsage(gateUsage({})) }) // fallback 恒经 gate（live 课：裸形穿守卫崩 slot）
     return () => abort.abort()
   }, [workspaceId, sessionId, open, revision])
   const goalFace = goal?.state === 'armed' ? '进行中' : goal?.state === 'cleared' ? '已完成' : goal?.state === 'none' ? '无目标' : '未知'
@@ -217,18 +234,7 @@ export function SessionContextPanel({ workspaceId, sessionId, revision }: { work
           {goal.condition !== undefined && <p data-goal-condition>{goal.condition}</p>}
         </div>
       )}
-      {open && usage !== undefined && (
-        <div data-context-usage>
-          <strong>用量</strong>
-          <span data-usage-estimated={usage.estimated ? 'true' : 'false'}>
-            {usage.estimated ? '估算值' : '未知（不伪造数值）'}
-          </span>
-          <span data-usage-source={usage.source ?? 'unknown'}>{usage.source ?? '来源未报告'}</span>
-          {usage.input_tokens !== null && <span data-usage-input>{`输入 ${usage.input_tokens}`}</span>}
-          {usage.output_tokens !== null && <span data-usage-output>{`输出 ${usage.output_tokens}`}</span>}
-          {usage.cost_usd !== null && <span data-usage-cost>{`费用约 $${usage.cost_usd.toFixed(4)}`}</span>}
-        </div>
-      )}
+      {open && usage !== undefined && <UsageFace usage={usage} />}
     </details>
   )
 }

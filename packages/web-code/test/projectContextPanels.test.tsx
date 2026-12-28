@@ -4,7 +4,7 @@
 import { describe, expect, test } from 'bun:test'
 import { renderToString } from 'react-dom/server'
 import {
-  ChangesPanel, SessionContextPanel, ProjectContextPanel,
+  ChangesPanel, SessionContextPanel, ProjectContextPanel, UsageFace,
   gateChanges, gateGoal, gateUsage, gateProjection, gateContextValue, gateMemoryList,
 } from '../src/views/ProjectContextPanels.tsx'
 
@@ -60,5 +60,26 @@ describe('W47 T4 changes/CX 投影', () => {
     const panel = renderToString(<ProjectContextPanel workspaceId='main' transport={{ post: async () => ({ status: 200, body: { v: 1, items: [], partial_errors: [] } }) }} />)
     expect(panel).toContain('data-context-projection="plugins"')
     expect(panel).toContain('data-context-unsupported')
+  })
+})
+
+describe('W47 T4 修：usage fallback 形不变式（live 0.1.51 ④实测课）', () => {
+  test('UsageFace：裸 {} 形（catch 路径绕 gate 面）渲染零崩零 undefined 显文', () => {
+    // 引擎 0.1.181 usage read 400 → catch 路径曾直 setUsage({}) 裸对象：
+    // cost_usd undefined 穿 !== null 守卫 → .toFixed 崩 main slot。
+    // seam 不变式：无论输入（gated 或裸形），渲染面零崩、零 "undefined" 文。
+    const html = renderToString(<UsageFace usage={{} as UsageView} />)
+    expect(html).toContain('data-context-usage')
+    expect(html).toContain('来源未报告')
+    expect(html).not.toContain('undefined')
+  })
+
+  test('gateUsage({}) fallback 形：四数值字段全 null（CX-06 禁伪造）', () => {
+    const fallback = gateUsage({})
+    expect(fallback.input_tokens).toBeNull()
+    expect(fallback.output_tokens).toBeNull()
+    expect(fallback.cache_read_tokens).toBeNull()
+    expect(fallback.cost_usd).toBeNull()
+    expect(fallback.estimated).toBe(false)
   })
 })
