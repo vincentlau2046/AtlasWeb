@@ -755,7 +755,7 @@ export async function launchInstalledBinExecution(app: InstalledApp, opts?: {
         process.stderr.write(`[diag] exec root preserved: ${root}\n`)
         return
       }
-      rmSync(root, { recursive: true, force: true })
+      rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 })
     },
   }
 }

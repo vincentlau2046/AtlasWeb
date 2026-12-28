@@ -82,8 +82,9 @@ for (const approve of [true, false]) {
       await page.keyboard.press('Escape')
       await expect(latest).toBeFocused()
       await expect(input).toHaveValue('草稿保留')
-      if (!approve) {
-        // The current write completes, but only historical captures are available.
+      if (approve) {
+        // Hide the follow-up capture. The previous write remains in history
+        // and must not be presented as the follow-up's result.
         await page.route('**/execution/delivery?*', async route => {
           const response = await route.fetch()
           const body = await response.json()
@@ -94,15 +95,14 @@ for (const approve of [true, false]) {
         })
         await input.fill('w47-write-preview 请创建 hello-w47.txt')
         await input.press('Enter')
-        await expect(jump).toBeVisible({ timeout: 60_000 })
-        await page.locator('[data-exec-approve]').press('Enter')
+        await expect(page.getByText('W47-WRITE-DONE', { exact: true })).toHaveCount(2, { timeout: 60_000 })
         await expect(latest).toBeVisible({ timeout: 60_000 })
         expect(readFileSync(result, 'utf8')).toBe('wui1-liveness')
         await latest.press('Enter')
         await expect(panel.getByText('未找到可归属到本轮的差异记录。')).toBeVisible()
         await expect(panel.locator('.delivery-turn')).toHaveCount(0)
         await panel.getByRole('combobox', { name: '选择轮次' }).selectOption({ index: 1 })
-        await expect(panel.locator('.delivery-turn')).toContainText('本轮未检测到')
+        await expect(panel.locator('.delivery-turn')).toContainText('hello-w47.txt')
         await page.keyboard.press('Escape')
       }
       await page.locator('[data-sessions-toggle]').press('Enter')
@@ -113,7 +113,7 @@ for (const approve of [true, false]) {
       await page.locator('[data-new-task]').click()
       await expect(page.locator('[data-sessions-toggle]')).toBeVisible()
       await expect(page.locator('[data-new-session-input]')).toBeVisible()
-      expect(readFileSync(env.mockCountFile, 'utf8').trim().split('\n')).toHaveLength(approve ? 2 : 4)
+      expect(readFileSync(env.mockCountFile, 'utf8').trim().split('\n')).toHaveLength(approve ? 3 : 2)
     } finally {
       await env.close()
     }

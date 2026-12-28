@@ -51,7 +51,7 @@ async function launchWithSessions(): Promise<{
     mainDir,
     close: host.close,
     cleanup(): void {
-      rmSync(baseDir, { recursive: true, force: true })
+      rmSync(baseDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 })
     },
   }
 }
