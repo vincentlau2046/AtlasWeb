@@ -68,9 +68,11 @@ test('personal launch link opens the workbench without a second navigation', asy
       const toggle = page.locator('[data-sessions-toggle]')
       await expect(toggle).toBeVisible()
       const workspace = page.locator('[data-workspace-option="main"]')
-      await expect(workspace).toBeVisible()
-      const buttonBox = (await toggle.boundingBox())!
-      expect((await workspace.boundingBox())!.x).toBeGreaterThan(buttonBox.x + buttonBox.width)
+      await expect(workspace).not.toBeInViewport()
+      await toggle.press('Enter')
+      await expect(workspace).toBeInViewport()
+      await workspace.press('Escape')
+      await expect(toggle).toBeFocused()
       await expect(input).toBeInViewport()
       const upload = page.waitForResponse(r => new URL(r.url()).pathname === '/api/upload')
       await page.locator('[data-exec-file-input]').setInputFiles({
