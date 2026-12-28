@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdtemp, mkdir, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { readTurns, withTurnDiff } from '../src/execution/turnDiff'
+import { readDeliveryTurns, readTurns, withTurnDiff } from '../src/execution/turnDiff'
 import type { ExecutionTurnRunner } from '../src/execution/upstream'
 
 for (const git of [true, false]) {
@@ -34,10 +34,11 @@ for (const git of [true, false]) {
         await symlink(join(root, 'other.txt'), join(root, 'link.txt'))
         if (git) await write('ignored.txt', 'ignored')
         return 'completed'
-      }, dir, () => root)
-      const deps = { bind: { workspaceId: 'w', sessionId: 's' }, signal: new AbortController().signal } as Parameters<ExecutionTurnRunner>[0]
+      }, dir, () => root, 'first-instance')
+      const deps = { bind: { workspaceId: 'w', sessionId: 's', turnId: 'turn-1' }, signal: new AbortController().signal } as Parameters<ExecutionTurnRunner>[0]
       expect(await runner(deps)).toBe('completed')
       const report = readTurns(dir, root, 's')[0]!
+      expect(report.turnId).toBe('turn-1')
       expect(report.changes.map(change => change.kind).sort()).toEqual(['added', 'deleted', 'modified'])
       const patch = report.changes.find(change => change.kind === 'modified')!.patch!
       expect(patch.match(/^@@/gm)).toHaveLength(2)
@@ -51,10 +52,14 @@ for (const git of [true, false]) {
       const next = withTurnDiff(async () => {
         await write('other.txt', 'x'.repeat(1024 * 1024 + 1))
         return 'completed'
-      }, dir, () => root)
+      }, dir, () => root, 'second-instance')
       await next(deps)
       const history = readTurns(dir, root, 's')
       expect(history).toHaveLength(2)
+      expect(history.map(turn => turn.turnId)).toEqual(['turn-1', 'turn-1'])
+      const delivery = readDeliveryTurns(dir, root, 's', 'second-instance')
+      expect(delivery.map(turn => turn.turnId)).toEqual(['turn-1', undefined])
+      expect(delivery[0]).not.toHaveProperty('executionInstance')
       expect(history[0]?.changes).toEqual([])
       expect(history[0]?.limited).toBe(true)
     } finally { await rm(dir, { recursive: true, force: true }) }

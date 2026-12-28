@@ -89,6 +89,8 @@ async function openPanel(page: import('@playwright/test').Page, env: W0138Handle
     return m ? decodeURIComponent(m[1]!) : null
   }, { timeout: 30_000 }).toBeTruthy()
   // 项目节就绪（w0142 先例形）。
+  await page.locator('.web-code-deliverables-title').click()
+  await page.locator('[data-panel-tab="tasks"]').click()
   await expect(page.locator('[data-project-tasks]'), '项目节在场').toBeVisible({ timeout: 60_000 })
 }
 

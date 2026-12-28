@@ -77,7 +77,10 @@ async function openPanel(page: import('@playwright/test').Page, env: W0138Handle
     const m = page.url().match(/[?&]session=([^&]+)/)
     return m ? decodeURIComponent(m[1]!) : null
   }, { timeout: 30_000 }).toBeTruthy()
+  await page.locator('.web-code-deliverables-title').click()
+  await page.locator('[data-panel-tab="tasks"]').click()
   await expect(page.locator('[data-project-tasks]'), '项目节在场').toBeVisible({ timeout: 60_000 })
+  await page.locator('[data-details-close]').click()
 }
 
 async function openProviderSettings(page: import('@playwright/test').Page): Promise<void> {

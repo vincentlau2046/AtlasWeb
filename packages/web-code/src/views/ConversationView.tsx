@@ -16,7 +16,7 @@ import { AskCard } from './AskCard.tsx'
 import type { BlockVM, ConversationModel, MessageVM } from '../projection.ts'
 import { writeAnchor, type ReadingAnchor } from '../readingAnchor.ts'
 import { computeVisibleRange, REPLAY_OVERSCAN, REPLAY_WINDOW_SIZE, type WindowRange } from '../windowing.ts'
-import { LightConeMark } from './brandMark.tsx'
+import { AtlasWorkMark } from './brandMark.tsx'
 import { ShareMenu } from './ShareMenu.tsx'
 
 /** Read-only Code view markdown chrome. */
@@ -28,6 +28,11 @@ const MARKDOWN_LABELS: MarkdownLabels = {
 /** Presentation props for the conversation view. */
 export interface ConversationViewProps {
   sessionTitle?: string
+  pendingAsks?: PendingAskEntry[]
+  onAskAnswer?: (id: string, answers: Record<string, string>, annotations?: Record<string, Record<string, unknown>>) => void
+  workspaceLabel?: string
+  headerActions?: React.ReactNode
+  resultAction?: React.ReactNode
   startPanel?: React.ReactNode
   conversation: ConversationModel
   sentGeneration?: number
@@ -284,12 +289,12 @@ function BlockRow({ block, remoteImages }: { block: BlockVM; remoteImages?: bool
   )
 }
 
-/** The empty-conversation face (RF2；W-UI-1 T4 品牌化——光锥徽标 + 标题 +
+/** The empty-conversation face (RF2；W-UI-1 T4 品牌化——AtlasWork 徽标 + 标题 +
  * 引导文案；标题句逐字保留，纯文本态无腿依赖。徽标呼吸 2s 归 CSS）。 */
 function EmptyState({ status, startPanel }: { status: ConversationModel['status']; startPanel?: React.ReactNode }) {
   return (
     <div className='web-code-empty' data-empty-state data-start={startPanel ? '' : undefined}>
-      <LightConeMark className='web-code-empty-mark' />
+      <AtlasWorkMark className='web-code-empty-mark' />
       <div className='web-code-empty-title'>
         {startPanel ? '今天想完成什么任务？' : status === 'idle' ? '选择会话' : '此会话暂无消息'}
       </div>
@@ -477,15 +482,11 @@ export function ConversationView(props: ConversationViewProps) {
   )
   return (
     <div className='web-code-conversation' data-conversation>
-      {(props.pendingAsks?.length ?? 0) > 0 && (
-        <div data-ask-cards>
-          {props.pendingAsks!.map(entry => (
-            <AskCard key={entry.askId} entry={entry} onAnswer={(answers, annotations) => props.onAskAnswer?.(entry.askId, answers, annotations)} />
-          ))}
-        </div>
-      )}
       <div className='web-code-conversation-header' data-conversation-header>
-        <strong className="web-code-session-title">{props.sessionTitle || props.pendingTask?.text || (conversation.status === 'idle' ? '会话记录' : '未命名会话')}</strong>
+        <div className="session-identity">
+          {props.workspaceLabel && <small>{props.workspaceLabel}</small>}
+          <strong className="web-code-session-title">{props.sessionTitle || props.pendingTask?.text || (conversation.status === 'idle' ? (props.startPanel ? '新会话' : '会话记录') : '未命名会话')}</strong>
+        </div>
         {props.sessionModelRef !== undefined && <span className='web-code-session-model' data-session-model={props.sessionModelRef}>{props.sessionModelRef}</span>}
         <span data-conn-status={conversation.status}>{{
           idle: '待选择', live: '已连接', replay: props.pendingTask ? '任务已提交' : '正在加载', 'paging-walk': '加载历史',
@@ -534,7 +535,8 @@ export function ConversationView(props: ConversationViewProps) {
         )}
         {/* W-SHARE-1 T3：header share 入口（自足零 handler 形——组件自持
             conversation；禁用形内蕴：空会话 ∥ paging-walk ∥ replay）。 */}
-        <ShareMenu conversation={conversation} />
+        {props.headerActions}
+        {!props.startPanel && <ShareMenu conversation={conversation} />}
       </div>
       <div
         ref={scrollRef}
@@ -600,7 +602,15 @@ export function ConversationView(props: ConversationViewProps) {
             </div>
           </div>
         )}
+        {props.resultAction}
       </div>
+      {(props.pendingAsks?.length ?? 0) > 0 && (
+        <div data-ask-cards>
+          {props.pendingAsks!.map(entry => (
+            <AskCard key={entry.askId} entry={entry} onAnswer={(answers, annotations) => props.onAskAnswer?.(entry.askId, answers, annotations)} />
+          ))}
+        </div>
+      )}
       {awayFromTail && total > 0 && (
         <button className="jump-latest" type="button" onClick={() => {
           const element = scrollRef.current

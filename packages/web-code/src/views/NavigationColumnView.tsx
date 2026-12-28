@@ -120,7 +120,7 @@ export function NavigationColumnView(props: NavigationColumnViewProps) {
     >
       <button
         type='button'
-        className='web-code-nav-main'
+        className='web-code-nav-main' data-close-sidebar
         onClick={() => { props.onOpenSession({ sessionId: session.id }) }}
       >
         <span className='web-code-nav-title'>{session.title ?? '未命名会话'}</span>
@@ -289,7 +289,7 @@ export function NavigationColumnView(props: NavigationColumnViewProps) {
                 key={`${result.sessionId}:${result.messageId}`}
                 type='button'
                 className='web-code-nav-row'
-                data-search-hit
+                data-close-sidebar data-search-hit
                 onClick={() => { props.onOpenSession({ sessionId: result.sessionId, messageId: result.messageId }) }}
               >
                 <span className='web-code-nav-snippet'>{result.snippet}</span>

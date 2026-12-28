@@ -23,7 +23,7 @@ export function deliveryPath(path: string) {
 
 type Snapshot = { skipped: Set<string>; files: Map<string, Buffer>; limited: boolean; git: boolean }
 type Change = { path: string; kind: 'added' | 'deleted' | 'modified'; patch?: string }
-type Report = { started: number; ended: number; changes: Change[]; limited: boolean; unavailable?: boolean }
+type Report = { executionInstance?: string; turnId?: string; started: number; ended: number; changes: Change[]; limited: boolean; unavailable?: boolean }
 
 async function hasRepository(root: string) {
   for (let dir = root; ; dir = dirname(dir)) {
@@ -167,7 +167,14 @@ export function readTurns(storage: string, root: string, id: string): Report[] {
   return Array.isArray(rows) ? rows.filter(row => row && Array.isArray(row.changes)) : []
 }
 
-export function withTurnDiff(run: ExecutionTurnRunner, storage: string, workspace: (id: string) => string | undefined): ExecutionTurnRunner {
+/** Kernel turn IDs restart at 1. Expose them only for the live instance
+ * so an older capture cannot be attributed to a new turn with the same ID. */
+export function readDeliveryTurns(storage: string, root: string, id: string, currentInstance?: string) {
+  return readTurns(storage, root, id).map(({ executionInstance, turnId, ...record }) =>
+    currentInstance && executionInstance === currentInstance ? { ...record, turnId } : record)
+}
+
+export function withTurnDiff(run: ExecutionTurnRunner, storage: string, workspace: (id: string) => string | undefined, executionInstance?: string): ExecutionTurnRunner {
   return async deps => {
     const { workspaceId, sessionId } = deps.bind
     const dir = workspace(workspaceId)
@@ -179,7 +186,7 @@ export function withTurnDiff(run: ExecutionTurnRunner, storage: string, workspac
     try {
       return await run(deps)
     } finally {
-      const report: Report = { started, ended: Date.now(), changes: [], limited: false }
+      const report: Report = { executionInstance, turnId: deps.bind.turnId, started, ended: Date.now(), changes: [], limited: false }
       try {
         if (!before || await realpath(dir) !== root) throw new Error('missing baseline')
         await compare(root, before, await snapshot(root), report)

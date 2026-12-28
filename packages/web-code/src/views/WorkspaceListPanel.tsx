@@ -21,22 +21,22 @@ export function WorkspaceListPanel({ workspaces, selectedId, onSelect, onNew, pe
         <path d="M3 7V5a1 1 0 0 1 1-1h6l3 3h7a1 1 0 0 1 1 1v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
       </svg>工作区</div>
       {personal && workspaces.length === 1 && workspaces[0]?.workspaceId === 'main'
-        ? <ProjectMenu onNew={onNew} fallback={<button type="button" className="web-code-workspaces-option" data-workspace-option="main" onClick={() => onSelect('main')}>主工作区</button>} />
+        ? <ProjectMenu onNew={onNew} fallback={<button type="button" className="web-code-workspaces-option" data-close-sidebar data-workspace-option="main" onClick={() => onSelect('main')}>主工作区</button>} />
         : workspaces.map(({ workspaceId }) => (
         <button
           key={workspaceId}
           type='button'
           className='web-code-workspaces-option'
           aria-pressed={selectedId === workspaceId || workspaces.length === 1}
-          data-workspace-option={workspaceId}
+          data-close-sidebar data-workspace-option={workspaceId}
           {...(selectedId === workspaceId ? { 'data-workspace-selected': workspaceId } : {})}
           onClick={() => onSelect(workspaceId)}
         >
           {workspaceId === 'main' ? '主工作区' : workspaceId}
         </button>
       ))}
-      {onNew && <button type="button" className="web-code-new-task" data-new-task onClick={onNew}>
-        <Plus size={14} aria-hidden='true' /> 新建任务
+      {onNew && <button type="button" className="web-code-new-task" data-close-sidebar data-new-task onClick={onNew}>
+        <Plus size={14} aria-hidden='true' /> 新会话
       </button>}
     </div>
   )

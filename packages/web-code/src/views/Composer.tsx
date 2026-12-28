@@ -16,8 +16,6 @@ import { useEffect, useRef, useState } from 'react'
 import { observeComposition } from '@atlasweb/web-primitives'
 import { QueueList } from './QueueList.tsx'
 import { ApprovalCard, ApprovalDenials, AutoFailureDiagnostics, type ApprovalCardDecision } from './ApprovalCard.tsx'
-import { CheckpointPanel } from './CheckpointPanel.tsx'
-import { ChangesPanel, SessionContextPanel } from './ProjectContextPanels.tsx'
 import { autoDiagnosticFace } from '../execution/permissionMode.ts'
 import type { ExecutionPhase, ExecutionStatusModel } from '../execution/executionController.ts'
 
@@ -48,6 +46,10 @@ export interface TaskDraft {
   attachments?: Pick<Chip, "key" | "name" | "size" | "rel">[]
 }
 
+export const approvalLabels = {
+  approved: '已允许执行', denied: '已拒绝', expired: '已过期', voidedByCancel: '已取消',
+} as const
+
 export interface ComposerProps {
   draft?: TaskDraft
   phase: ExecutionPhase
@@ -77,7 +79,7 @@ export interface ComposerProps {
   prefill?: { text: string; generation: number }
   /** W-UPLOAD-1 T3：附件随回合提交（ready rels；无附件 = 二参不传，wire 原形）。 */
   onSubmit: (text: string, attachments?: string[], permission?: PermissionSelection) => void | Promise<void>
-  onCancel: (turnId: string) => void
+  onCancel?: (turnId: string) => void
   onRemove: (turnId: string) => void
   onDecide: (approvalId: string, decision: ApprovalCardDecision) => void
   /** W-UPLOAD-1 T3：上传注入；缺省 = 附件面零渲染（只读宿主）。 */
@@ -142,7 +144,7 @@ export function Composer({ draft, phase, queue, disconnected, autoAvailable, aut
   if (phase !== 'ready') return null
   return (
     <div className='webcode-exec-composer' data-exec-composer>
-      <QueueList runningTurnId={queue.runningTurnId} queuedTurnIds={queue.queuedTurnIds} onCancel={onCancel} onRemove={onRemove} />
+      <QueueList runningTurnId={onCancel ? queue.runningTurnId : null} onCancel={onCancel} queuedTurnIds={queue.queuedTurnIds} onRemove={onRemove} />
       {pendingApprovals.map(approval => (
         <ApprovalCard key={approval.approvalId} approvalId={approval.approvalId} turnId={approval.turnId} toolName={approval.toolName} path={approval.path} previewUrl={approvalScope && !approval.path ? '/execution/approval-preview?' + new URLSearchParams({ ...approvalScope, approvalId: approval.approvalId }) : undefined} disabled={disconnected} ruleBusy={ruleBusy === approval.approvalId}
           planArm={planArms?.[approval.approvalId]} planDecision={planDecisions?.[approval.approvalId]} onLoadPlanArm={onLoadPlanArm} modeLabel={modeLabel}
@@ -150,28 +152,27 @@ export function Composer({ draft, phase, queue, disconnected, autoAvailable, aut
           settledDecision={settledApprovals.find(entry => entry.approvalId === approval.approvalId && (entry.decision === 'approved' || entry.decision === 'denied'))?.decision as 'approved' | 'denied' | undefined}
           onSaveRule={rulesAvailable ? scope => { void saveRule(approval.approvalId, scope) } : undefined} onDecide={onDecide} />
       ))}
-      {approvalScope && <ApprovalDenials workspaceId={approvalScope.workspaceId} sessionId={approvalScope.sessionId} revision={pendingApprovals.length + settledApprovals.length} />}
-      {approvalScope && <AutoFailureDiagnostics workspaceId={approvalScope.workspaceId} sessionId={approvalScope.sessionId} revision={pendingApprovals.length + settledApprovals.length} />}
-      {approvalScope && <CheckpointPanel workspaceId={approvalScope.workspaceId} revision={pendingApprovals.length + settledApprovals.length} />}
-      {approvalScope && <ChangesPanel workspaceId={approvalScope.workspaceId} revision={pendingApprovals.length + settledApprovals.length} />}
-      {approvalScope && <SessionContextPanel workspaceId={approvalScope.workspaceId} sessionId={approvalScope.sessionId} revision={pendingApprovals.length + settledApprovals.length} />}
-      {settledApprovals.length > 0 && <details className="approval-history">
-        <summary>审批记录 · {settledApprovals.length} 项</summary>
-        {settledApprovals.map(entry => (
-        <div className='webcode-exec-settled' key={entry.approvalId} data-exec-settled={entry.approvalId}>
-          {entry.toolName && <>{entry.toolName} · </>}{entry.path && <><code>{entry.path}</code> · </>}
-          {{ approved: '已允许执行', denied: '已拒绝', expired: '已过期', voidedByCancel: '已取消' }[entry.decision]}
-          <small> · {entry.actorId} · {new Date(entry.timestamp).toLocaleTimeString()}</small>
-        </div>
-        ))}
-      </details>}
+      <div className="session-tools">
+        {approvalScope && <ApprovalDenials workspaceId={approvalScope.workspaceId} sessionId={approvalScope.sessionId} revision={pendingApprovals.length + settledApprovals.length} />}
+        {approvalScope && <AutoFailureDiagnostics workspaceId={approvalScope.workspaceId} sessionId={approvalScope.sessionId} revision={pendingApprovals.length + settledApprovals.length} />}
+        {settledApprovals.length > 0 && <details className="approval-history">
+          <summary>审批记录 · {settledApprovals.length} 项</summary>
+          {settledApprovals.map(entry => (
+          <div className='webcode-exec-settled' key={entry.approvalId} data-exec-settled={entry.approvalId}>
+            {entry.toolName && <>{entry.toolName} · </>}{entry.path && <><code>{entry.path}</code> · </>}
+            {approvalLabels[entry.decision]}
+            <small> · {entry.actorId} · {new Date(entry.timestamp).toLocaleTimeString()}</small>
+          </div>
+          ))}
+        </details>}
+        {rulesAvailable && approvalScope && <PermissionRules workspaceId={approvalScope.workspaceId} revision={ruleRevision}/>}
+      </div>
       {commandError !== undefined && (
         <div className='webcode-exec-command-error' data-exec-error role='alert'>操作失败，请检查连接后重试。
           <details><summary>错误详情</summary>{commandError.message}</details>
         </div>
       )}
       {ruleMessage && <div role="status">{ruleMessage}</div>}
-      {rulesAvailable && approvalScope && <PermissionRules workspaceId={approvalScope.workspaceId} revision={ruleRevision}/>}
       <ComposerInput autoAvailable={autoAvailable} autoReason={autoReason} autoDiagnostic={autoDiagnostic} bypassAvailable={bypassAvailable} permissionStatus={permissionStatus} disabled={disconnected} draft={draft} onSubmit={onSubmit} prefill={prefill} upload={upload}
         permissionValue={permissionValue} bypassEnabled={bypassEnabled} permissionUnconfirmed={permissionUnconfirmed} authorizationRevision={authorizationRevision} draftKey={draftKey} onPermissionSelect={onPermissionSelect} onBypassConfirm={onBypassConfirm} onBypassExit={onBypassExit} />
     </div>
@@ -392,6 +393,29 @@ export function ComposerInput({ onSubmit, prefill, upload, first = false, disabl
           ))}
         </div>
       )}
+      <textarea
+        ref={inputRef}
+        rows={first ? 3 : 2}
+        className={first ? 'webcode-new-session-input' : undefined}
+        data-new-session-input={first || undefined}
+        data-exec-input={!first || undefined}
+        aria-label={first ? '首条消息' : '发送消息'}
+        value={text}
+        readOnly={pending}
+        onChange={event => setText(event.target.value)}
+        onPaste={event => { if (!pending && !disabled) onPaste(event) }}
+        onKeyDown={event => {
+          if (event.key !== 'Enter') return
+          if (composition.current?.guards(event.nativeEvent)) {
+            event.preventDefault()
+            return
+          }
+          if (event.shiftKey) return
+          event.preventDefault()
+          if (!event.repeat) event.currentTarget.form?.requestSubmit()
+        }}
+        placeholder={first ? '与 Atlas 协作：描述任务，或粘贴代码和日志…' : '继续对话，或补充任务要求…'}
+      />
       {upload !== undefined && (
         <>
           <button
@@ -417,29 +441,6 @@ export function ComposerInput({ onSubmit, prefill, upload, first = false, disabl
           />
         </>
       )}
-      <textarea
-        ref={inputRef}
-        rows={first ? 3 : 2}
-        className={first ? 'webcode-new-session-input' : undefined}
-        data-new-session-input={first || undefined}
-        data-exec-input={!first || undefined}
-        aria-label={first ? '首条消息' : '发送消息'}
-        value={text}
-        readOnly={pending}
-        onChange={event => setText(event.target.value)}
-        onPaste={event => { if (!pending && !disabled) onPaste(event) }}
-        onKeyDown={event => {
-          if (event.key !== 'Enter') return
-          if (composition.current?.guards(event.nativeEvent)) {
-            event.preventDefault()
-            return
-          }
-          if (event.shiftKey) return
-          event.preventDefault()
-          if (!event.repeat) event.currentTarget.form?.requestSubmit()
-        }}
-        placeholder={first ? '与 Atlas 协作：描述任务，或粘贴代码和日志…' : '继续对话，或补充任务要求…'}
-      />
       <span className='webcode-start-help' role='status'>
         {pending ? (first ? '正在执行首条任务…' : '正在发送…') : uploading ? '正在上传…' : 'Shift + Enter 换行'}
       </span>

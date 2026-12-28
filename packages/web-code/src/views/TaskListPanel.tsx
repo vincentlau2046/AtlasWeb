@@ -351,7 +351,7 @@ export function TaskListPanel({ snapshot, sessionId, projectList, executions, on
   return <>
     {projectSection}
     <details className="webcode-task-list" open>
-      <summary>本会话工作任务 · 已完成 {done}/{tasks.length} · revision 快照</summary>
+      <summary>本会话工作任务（只读） · 已完成 {done}/{tasks.length} · revision 快照</summary>
       <ul>
         {tasks.map(task => <li key={task.id}>
           <strong>#{task.id} {task.subject}</strong>

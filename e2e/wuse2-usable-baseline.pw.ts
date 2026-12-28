@@ -17,7 +17,7 @@
  * 3. S4 消息复制：hover 显钮（aria-label）→ clipboard ≡ 消息原文 + Copied 反馈。
  * 4. S7 高亮：含 ``` 围栏消息渲染 shiki span > 0（惰性装载后）+ CodeBlock Copy 钮可用。
  * 5. S5 Enter 提交：新建面板 Enter 建会话；IME composition 期间 Enter 不误发。
- * 6. S6 三修形：设置钮在侧栏 header 带；输入区 boundingBox 全程在视口内且
+ * 6. S6 三修形：设置钮在侧栏 footer 带；输入区 boundingBox 全程在视口内且
  *    不与 status strip 相交；strip 独立全宽行。
  * 7. S1 流式上屏：首 delta 帧到达后 ≤500ms 首段文本可见（非整段等待）；
  *    completed 后文本恰一次、无重复、流式行清零。
@@ -320,14 +320,14 @@ interface Rect { x: number; y: number; width: number; height: number }
 const intersects = (a: Rect, b: Rect): boolean =>
   a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
 
-test('layout bands: settings in header, composer above strip and in viewport, strip full-width', async ({ page }) => {
+test('layout bands: settings in footer, composer above strip and in viewport, strip full-width', async ({ page }) => {
   const host = await launchInstalledBinExecution(installed)
   const assertInvariants = async (label: string): Promise<void> => {
     const vp = page.viewportSize() ?? { width: 1280, height: 720 }
     const inputBox = await page.locator('[data-exec-input]').boundingBox()
     const stripBox = await page.locator('[data-status-strip]').boundingBox()
     const toggleBox = await page.locator('[data-settings-toggle]').boundingBox()
-    const headerBox = await page.locator('[data-sidebar-header]').boundingBox()
+    const footerBox = await page.locator('[data-sidebar-footer]').boundingBox()
     const panelBox = await page.locator('[data-new-task]').boundingBox()
     expect(inputBox, `${label}: composer input has a box`).not.toBeNull()
     expect(stripBox, `${label}: status strip has a box`).not.toBeNull()
@@ -339,9 +339,9 @@ test('layout bands: settings in header, composer above strip and in viewport, st
     // S6③：strip 独立全宽行（跨满视口宽）。
     expect(Math.abs(stripBox!.x) <= 2, `${label}: strip starts at viewport left`).toBe(true)
     expect(Math.abs(stripBox!.width - vp.width) <= 2, `${label}: strip spans full viewport width`).toBe(true)
-    // S6②：设置钮在侧栏 header 带内（不遮内容）。
-    expect(toggleBox!.y >= headerBox!.y - 1 && toggleBox!.y + toggleBox!.height <= headerBox!.y + headerBox!.height + 1,
-      `${label}: settings toggle inside sidebar header band`).toBe(true)
+    // S6②：设置钮在侧栏 footer 带内（不遮内容）。
+    expect(toggleBox!.y >= footerBox!.y - 1 && toggleBox!.y + toggleBox!.height <= footerBox!.y + footerBox!.height + 1,
+      `${label}: settings toggle inside sidebar footer band`).toBe(true)
     // 顶部新建任务入口也在 strip 之上。
     expect(panelBox!.y + panelBox!.height <= stripBox!.y + 1, `${label}: new-session panel above the strip`).toBe(true)
   }

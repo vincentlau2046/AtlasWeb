@@ -1,3 +1,5 @@
+import { CheckpointPanel } from './CheckpointPanel'
+import { ChangesPanel, SessionContextPanel } from './ProjectContextPanels'
 import { PatchView } from './PatchView'
 import { WorkspaceFiles, WorkspaceGit } from './WorkspaceFiles'
 import { useEffect, useRef, useState } from 'react'
@@ -7,6 +9,10 @@ export interface DeliverablesCardProps {
   conversation: ConversationModel
   workspace?: string | null
   revision?: string
+  tasks?: React.ReactNode
+  contextRevision?: number
+  request?: { source: HTMLButtonElement; turn?: { turnId?: string } }
+  onClose?: () => void
   openFile?: (path: string) => void
 }
 
@@ -15,6 +21,7 @@ const SUMMARY_TAIL_CHARS = 240
 
 const labels = { added: '新建', modified: '修改', deleted: '删除' }
 type Turn = {
+  turnId?: string
   started: number
   ended: number
   changes: { path: string; kind: keyof typeof labels; patch?: string }[]
@@ -51,37 +58,53 @@ type Delivery = {
   limited: boolean
 }
 
-export function DeliverablesCard({ conversation, workspace, revision, openFile }: DeliverablesCardProps) {
-  const panel = useRef<HTMLDetailsElement>(null)
-  const [expanded, setExpanded] = useState(false)
-  const [tab, setTab] = useState<'files' | 'delivery' | 'git' | 'attachments'>('delivery')
+// Measure the workbench after the sidebar takes its share. Resizing must
+// never overwrite the user's preferred width or remount an in-progress edit.
+export function detailLayout(available: number, preferred: number, wide: boolean) {
+  const room = available - 480
+  return { overlay: wide || room < 340, width: Math.max(340, Math.min(preferred, room)) }
+}
+
+export function DeliverablesCard({ conversation, workspace, revision, openFile, request, onClose, tasks, contextRevision }: DeliverablesCardProps) {
+  const panel = useRef<HTMLDialogElement>(null)
+  const [available, setAvailable] = useState(0)
+  const expanded = !!request
+  const [tab, setTab] = useState<'tasks' | 'files' | 'delivery' | 'git' | 'attachments'>('delivery')
   const [attachments, setAttachments] = useState<{ id: string; files: { name: string; path: string; size: number; state: string }[] }[]>()
   const [attachmentError, setAttachmentError] = useState(false)
-  const [selectedTurn, setSelectedTurn] = useState(0)
+  const [selectedTurn, setSelectedTurn] = useState<number>()
   const [wide, setWide] = useState(false)
-  const [width, setWidth] = useState(420)
+  const [preferred, setPreferred] = useState(420)
+  const { overlay, width } = detailLayout(available, preferred, wide)
+  const present = conversation.messages.length > 0 || !!workspace
+  useEffect(() => {
+    const parent = panel.current?.parentElement
+    if (!parent) return
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry) setAvailable(entry.contentRect.width)
+    })
+    observer.observe(parent)
+    return () => observer.disconnect()
+  }, [present])
+  useEffect(() => {
+    if (request?.turn) {
+      setTab('delivery')
+      setSelectedTurn(undefined)
+      panel.current?.scrollTo(0, 0)
+    }
+    if (!request) setWide(false)
+  }, [request])
   useEffect(() => {
     const element = panel.current
-    if (!expanded || !element) return
-    const thread = element.previousElementSibling
-    const narrow = window.matchMedia('(max-width: 1099px)')
-    function syncDrawer() {
-      thread?.toggleAttribute('inert', narrow.matches)
-    }
-    function closeOnEscape(event: KeyboardEvent) {
-      if (event.key !== 'Escape' || document.querySelector('[role="dialog"]')) return
-      if (panel.current) panel.current.open = false
-      panel.current?.querySelector('summary')?.focus()
-    }
-    syncDrawer()
-    narrow.addEventListener('change', syncDrawer)
-    document.addEventListener('keydown', closeOnEscape)
+    if (!element || !request || !available) return
+    if (overlay) element.showModal()
+    else element.show()
+    element.querySelector<HTMLButtonElement>('[data-details-close]')?.focus({ preventScroll: true })
     return () => {
-      thread?.removeAttribute('inert')
-      narrow.removeEventListener('change', syncDrawer)
-      document.removeEventListener('keydown', closeOnEscape)
+      element.close()
+      if (request.source.isConnected) request.source.focus({ preventScroll: true })
     }
-  }, [expanded, conversation.messages.length > 0])
+  }, [request, overlay, available > 0, present])
   const [report, setReport] = useState<Delivery>()
   const [failed, setFailed] = useState(false)
   const [retry, setRetry] = useState(0)
@@ -115,7 +138,7 @@ export function DeliverablesCard({ conversation, workspace, revision, openFile }
       }).catch(() => { if (!abort.signal.aborted) setAttachmentError(true) })
     return () => abort.abort()
   }, [id, workspace, expanded, tab, revision, retry])
-  if (conversation.messages.length === 0 && !workspace) return null
+  if (!present) return null
   let activityCount = 0
   let lastAssistantText: string | null = null
   for (const message of conversation.messages) {
@@ -133,22 +156,51 @@ export function DeliverablesCard({ conversation, workspace, revision, openFile }
       : lastAssistantText
   const paths = new Set(report?.edits.map(e => e.path))
   const turns = report?.turns ?? []
-  const files = turns[0]?.changes.length ?? paths.size
   const latest = report?.checks.at(-1)
+  const targetTurn = request?.turn
+  const matchingTurn = targetTurn?.turnId ? turns.find(turn => turn.turnId === targetTurn.turnId) : undefined
+  const historySelection = turns.find(turn => turn.started === selectedTurn)
+  const currentTurn = historySelection ?? (targetTurn ? matchingTurn : turns[0])
+  const worktree = tab === 'files' || tab === 'git'
+  const delivery = tab === 'delivery' || tab === 'attachments'
   return (
-    <details ref={panel} onToggle={event => setExpanded(event.currentTarget.open)}
-      className='web-code-deliverables' data-wide={wide || undefined} style={{ '--file-panel-width': width + 'px' } as React.CSSProperties} data-deliverables data-session-id={conversation.sessionId}>
-      <summary className='web-code-deliverables-title'>
-        <strong>{turns.length || paths.size || latest ? '任务交付' : workspace ? '文件与交付' : '会话摘要'}</strong>
-        {files > 0 && <span> · {turns.length ? '本轮 ' : ''}{files} 个文件</span>}
-        {latest && <span> · 最近测试{latest.exitCode === 0 ? '通过' : '失败'}</span>}
-        <span className="delivery-toggle">{expanded ? '收起' : '查看'}</span>
-      </summary>
-      {workspace && <div className="file-actions" aria-label="工作台视图">
-        {([['files', '文件'], ['delivery', '本轮与历史'], ['git', 'Git 状态'], ['attachments', '附件']] as const).map(([id, label]) =>
-          <button key={id} aria-pressed={tab === id} onClick={() => setTab(id)}>{label}</button>)}
-        <button onClick={() => setWide(value => !value)}>{wide ? '还原' : '最大化'}</button>
-        <input className="file-panel-width" type="range" aria-label="文件面板宽度" min="340" max="720" value={width} onChange={event => setWidth(Number(event.target.value))} />
+    <dialog ref={panel} id="workbench-details" aria-label={workspace ? '任务与交付' : '会话摘要'}
+      className="web-code-deliverables" data-overlay={overlay || undefined} data-wide={wide || undefined}
+      style={{ '--file-panel-width': width + 'px' } as React.CSSProperties} data-deliverables data-session-id={id}
+      onCancel={event => { event.preventDefault(); onClose?.() }}
+      onKeyDown={event => {
+        if (!overlay && event.key === 'Escape' && !event.defaultPrevented) {
+          event.preventDefault()
+          onClose?.()
+        }
+      }}>
+      <header className="detail-header">
+        <div>
+          <strong>{workspace ? '任务与交付' : '会话摘要'}</strong>
+          {available >= 820 && <button type="button" onClick={() => setWide(value => !value)}>{wide ? '还原' : '最大化'}</button>}
+          <button type="button" data-details-close onClick={onClose}>返回会话</button>
+        </div>
+        {workspace && <div role="group" aria-label="工作台视图" className="detail-tabs">
+          <button data-panel-tab="tasks" aria-pressed={tab === 'tasks'} onClick={() => setTab('tasks')}>任务</button>
+          <button data-panel-tab="delivery" aria-pressed={delivery} onClick={() => setTab('delivery')}>交付</button>
+          <button data-panel-tab="workspace" aria-pressed={worktree} onClick={() => setTab('files')}>工作区</button>
+        </div>}
+      </header>
+      <div hidden={tab !== 'tasks'}>
+        {tasks || <p>{id ? '暂无可显示的任务。' : '发起会话后可查看任务。'}</p>}
+      </div>
+      {workspace && delivery && <div className="file-actions">
+        <button aria-pressed={tab === 'delivery'} onClick={() => setTab('delivery')}>本轮与历史</button>
+        <button aria-pressed={tab === 'attachments'} onClick={() => setTab('attachments')}>附件</button>
+      </div>}
+      {workspace && worktree && <div className="file-actions">
+        <button aria-pressed={tab === 'files'} onClick={() => setTab('files')}>文件</button>
+        <button aria-pressed={tab === 'git'} onClick={() => setTab('git')}>Git 状态</button>
+      </div>}
+      {workspace && id && contextRevision !== undefined && <div hidden={!worktree} className="workspace-tools">
+        <ChangesPanel workspaceId={workspace} revision={contextRevision} />
+        <CheckpointPanel workspaceId={workspace} revision={contextRevision} />
+        <SessionContextPanel workspaceId={workspace} sessionId={id} revision={contextRevision} />
       </div>}
       {expanded && workspace && tab === 'files' && <WorkspaceFiles workspace={workspace} revision={revision} openFile={openFile} />}
       {expanded && workspace && tab === 'git' && <WorkspaceGit workspace={workspace} revision={revision} openFile={openFile} />}
@@ -160,6 +212,14 @@ export function DeliverablesCard({ conversation, workspace, revision, openFile }
           !attachments ? <li>正在读取附件…</li> : null}
       </ul>}
       {tab === 'delivery' && <div>
+      {workspace && !failed && <p>
+        {!ready ? '尚无交付记录。' : !report ? '正在读取交付记录…' :
+          targetTurn && !currentTurn ? '未找到可归属到本轮的差异记录。' :
+          currentTurn?.unavailable ? '本轮差异不可用' :
+          <>{currentTurn ? (currentTurn === turns[0] ? '最近一轮' : '所选轮次') : '会话编辑'} · {currentTurn?.changes.length ?? paths.size} 个文件</>}
+        {latest ? <span> · 会话最近测试{latest.exitCode === 0 ? '通过' : '失败'}</span> :
+          report && <span> · 未见测试记录</span>}
+      </p>}
       {failed && <div>交付记录暂时无法读取。<button onClick={() => setRetry(n => n + 1)}>重试</button></div>}
       {report?.limited && <p>记录过长，部分内容未显示。</p>}
       {!!report?.tools?.length && <details className="delivery-tools">
@@ -170,11 +230,12 @@ export function DeliverablesCard({ conversation, workspace, revision, openFile }
       </details>}
       {turns.length > 0 && <>
         <p>工作区文本差异 · 最近 {turns.length} 轮，按执行前后比较，可能包含同期其他写入。</p>
-        <select aria-label="选择轮次" value={Math.min(selectedTurn, turns.length - 1)}
-          onChange={event => setSelectedTurn(Number(event.target.value))}>
-          {turns.map((turn, index) => <option key={index} value={index}>{index === 0 ? '最近一轮 · ' : ''}{new Date(turn.started).toLocaleString('zh-CN')}</option>)}
+        <select aria-label="选择轮次" value={currentTurn?.started ?? ''}
+          onChange={event => setSelectedTurn(event.target.value === '' ? undefined : Number(event.target.value))}>
+          {targetTurn && !matchingTurn && <option value="">选择历史记录</option>}
+          {turns.map((turn, index) => <option key={turn.started} value={turn.started}>{index === 0 ? '最近一轮 · ' : ''}{new Date(turn.started).toLocaleString('zh-CN')}</option>)}
         </select>
-        <TurnChanges key={turns[Math.min(selectedTurn, turns.length - 1)]!.started} turn={turns[Math.min(selectedTurn, turns.length - 1)]!} openFile={openFile} />
+        {currentTurn && <TurnChanges key={currentTurn.started} turn={currentTurn} openFile={openFile} />}
         {paths.size > 0 && <strong>会话编辑片段</strong>}
       </>}
       {report?.edits.map((edit, index) => (
@@ -198,9 +259,13 @@ export function DeliverablesCard({ conversation, workspace, revision, openFile }
         <div className='web-code-deliverables-summary' data-deliverables-summary>{summary}</div>
       )}
       <div className='web-code-deliverables-note' data-deliverables-derived>
-        摘自本次会话的最后一条助手回复
+        {summary !== null ? '摘自本次会话的最后一条助手回复' : '暂无助手回复摘要'}
       </div>
       </div>}
-    </details>
+      {!overlay && <label className="file-panel-width">面板宽度
+        <input type="range" aria-label="文件面板宽度" min="340" max={Math.min(720, Math.floor(available - 480))}
+          value={width} onChange={event => setPreferred(Number(event.target.value))} />
+      </label>}
+    </dialog>
   )
 }

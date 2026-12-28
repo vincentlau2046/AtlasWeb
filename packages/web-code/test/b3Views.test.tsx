@@ -5,7 +5,7 @@
 import { describe, expect, test } from 'bun:test'
 import { renderToString } from 'react-dom/server'
 import { StatusStrip, type StatusStripProps } from '../src/views/StatusStrip.tsx'
-import { DeliverablesCard } from '../src/views/DeliverablesCard.tsx'
+import { DeliverablesCard, detailLayout } from '../src/views/DeliverablesCard.tsx'
 import { SettingsPanel, type ThemeSettingsLike } from '../src/settings/settingsPanel.tsx'
 import type { ExecutionStatusModel } from '../src/execution/executionController.ts'
 import { emptyConversation, type ConversationModel } from '../src/projection.ts'
@@ -161,5 +161,19 @@ describe('B3 WorkspaceListPanel（增量① 发现列表）', () => {
     expect(none).toContain('data-workspace-option="ws-a"')
     expect(none).not.toContain('data-workspace-selected')
     expect(renderToString(<WorkspaceListPanel workspaces={[]} selectedId={null} onSelect={() => {}} />)).toBe('')
+  })
+})
+
+describe('workbench detail layout', () => {
+  test('uses the remaining workbench width, including the exact docking boundary', () => {
+    expect(detailLayout(819, 420, false).overlay).toBe(true)
+    expect(detailLayout(820, 420, false)).toEqual({ overlay: false, width: 340 })
+    expect(detailLayout(980, 420, false)).toEqual({ overlay: false, width: 420 })
+  })
+
+  test('a larger preference yields to the conversation and returns after widening', () => {
+    expect(detailLayout(980, 720, false).width).toBe(500)
+    expect(detailLayout(1200, 720, false).width).toBe(720)
+    expect(detailLayout(1200, 720, true).overlay).toBe(true)
   })
 })

@@ -371,7 +371,7 @@ test('composer readability: text vs effective surface composite contrast both pa
 
     const readGlass = (): Promise<{
       backdrop: string; bg: string; before: string
-      containerRadius: string; btnRadius: string
+      containerRadius: string; btnRadius: string; btnBack: string
       containerColor: string; ancestorBg: string
     }> => page.evaluate(() => {
       const el = document.querySelector('[data-exec-composer]')
@@ -393,7 +393,7 @@ test('composer readability: text vs effective surface composite contrast both pa
         before: el !== null ? getComputedStyle(el, '::before').backgroundImage : '',
         containerRadius: cs?.borderRadius ?? '',
         btnRadius: btn !== null ? getComputedStyle(btn).borderRadius : '',
-        btnBack: btn !== null ? getComputedStyle(btn).backgroundImage : '',
+        btnBack: btn !== null ? getComputedStyle(btn).backgroundColor : '',
         containerColor: cs?.color ?? '',
         ancestorBg,
       }
@@ -460,11 +460,10 @@ test('composer readability: text vs effective surface composite contrast both pa
       // incidental 小件消费（名实漂移记设计系统债清单，后续 UI 波统一
       // 整）。F4 ③「半透底保留」前提随实探消解（无半透面可保）。refit =
       // 可读性守卫改形：composer 文本 vs 有效合成底 ≥4.5 双主题（护栏本
-      // 体——透明面更须守）+ submit CTA 渐变 + radius 现行形。
+      // 体——透明面更须守）+ submit CTA 纯色 + radius 现行形。
       expect(face.bg, `composer transparent over page surface ${scheme}`).toBe('rgba(0, 0, 0, 0)')
-      expect(face.btnRadius, `submit radius ${scheme}`).toBe('12px')
-      // T4：submit CTA 渐变（token 族同源——渐变端点白字钉归 L14 逐端断）。
-      expect(face.btnBack, `submit gradient ${scheme}`).toContain('linear-gradient')
+      expect(face.btnRadius, `submit radius ${scheme}`).toBe('999px')
+      expect(face.btnBack).toBe(scheme === 'light' ? 'rgb(37, 99, 235)' : 'rgb(94, 139, 255)')
       // 有效合成底对比度钉（护栏本体：composer 文本可读性，透明面直paint
       // 页面底色——合成对比度即真实对比度）。
       const ratio = await compositeContrast()
@@ -561,7 +560,7 @@ test('press scale: action button computed transform under held pointer', async (
 
 // ——— L11 reduce-motion（W-UI-1 T3）：入场/按压/光标全关 computed 面 ———
 
-test('reduce motion: entrance duration 0s + press transform off under emulation', async ({ page }) => {
+test('reduce motion: no entrance animation under emulation', async ({ page }) => {
   const host = await launchInstalledBin(installed, `${sessionsRoot}/main`)
   try {
     await page.emulateMedia({ reducedMotion: 'reduce' })
@@ -576,10 +575,11 @@ test('reduce motion: entrance duration 0s + press transform off under emulation'
         duration: cs?.animationDuration ?? '',
       }
     })
-    // reduce 仿真：入场 animation none → duration '0s'（§2 动效钉——
-    // 静置面零动效；光标/菜单/copy 既有组件级 guard 并存不重复断）。
+    // motion.css caps all animations at 0.01ms. Computed seconds may be exponential.
     expect(face.name).toBe('none')
-    expect(face.duration).toBe('0s')
+    expect(face.duration).toMatch(/s$/)
+    const ms = parseFloat(face.duration) * (face.duration.endsWith('ms') ? 1 : 1000)
+    expect(ms).toBeLessThanOrEqual(0.01)
   } finally {
     await host.close()
   }
@@ -611,9 +611,9 @@ test('tabular numerals: meta + code faces use tabular-nums', async ({ page }) =>
   }
 })
 
-// ——— L13 空态光锥徽标（W-UI-1 T4）：品牌识别 + 呼吸动效 + reduce 静帧 ———
+// ——— L13 空态 AtlasWork 徽标（W-UI-1 T4）：品牌识别 + 呼吸动效 + reduce 静帧 ———
 
-test('empty state: brand light-cone mark + breathing animation + reduce static', async ({ page }) => {
+test('empty state: AtlasWork mark + breathing animation + reduce static', async ({ page }) => {
   const host = await launchInstalledBin(installed, `${sessionsRoot}/main`)
   try {
     // 无 ?session → idle 空态面（transcript 区）。
@@ -623,6 +623,8 @@ test('empty state: brand light-cone mark + breathing animation + reduce static',
     const mark = page.locator('[data-empty-state] [data-brand-mark]')
     // T4 前基线：空态纯文本零徽标 → 计数 0 = 预注册红处。
     await expect(mark).toHaveCount(1)
+    await expect(mark).toHaveAttribute('data-brand-mark', 'AtlasWork')
+    await expect(page.locator('[data-sidebar-header]')).toContainText('@AtlasWork')
     const face = await page.evaluate(() => {
       const el = document.querySelector('[data-empty-state] [data-brand-mark]')
       const cs = el !== null ? getComputedStyle(el) : null
@@ -640,9 +642,8 @@ test('empty state: brand light-cone mark + breathing animation + reduce static',
   }
 })
 
-// ——— L14 CTA 渐变（W-UI-1 T4）：token 渐变 + 白字双端点对比钉 ———
-
-test('CTA gradient: token gradient on composer submit + white text contrast vs both endpoints', async ({ page }) => {
+// L14 检查实色发送按钮与图标的对比度。
+test('composer submit: solid primary surface and high contrast icon', async ({ page }) => {
   test.setTimeout(120_000)
   // CTA 实体 = composer submit（NewSessionPanel exec 门控——readonly 零 CTA
   // 实体，index.tsx:291-293；恢复屏 Redeem 渐变归 L15）。
@@ -651,16 +652,11 @@ test('CTA gradient: token gradient on composer submit + white text contrast vs b
     await page.goto(host.redeemUrl)
     await page.goto(`${host.baseUrl}/?workspace=${encodeURIComponent(host.workspaceId)}&session=short-0001`)
     await expect(page.locator('[data-exec-composer]')).toBeVisible({ timeout: 20_000 })
-    const grad = await page.evaluate(() => {
-      const el = document.querySelector('[data-exec-submit]')
-      const cs = el !== null ? getComputedStyle(el) : null
-      return { image: cs?.backgroundImage ?? '', color: cs?.color ?? '' }
+    const face = await page.locator('[data-exec-submit]').evaluate(el => {
+      const cs = getComputedStyle(el)
+      return { image: cs.backgroundImage, bg: cs.backgroundColor, color: cs.color }
     })
-    // T4 前基线：纯色底 → 渐变缺席 = 预注册红处。
-    expect(grad.image).toContain('linear-gradient')
-    // 白字对渐变双端点各自 ≥4.5（v1.1 补钉①——较亮端点钉，非均值）。
-    const stops = grad.image.match(/rgba?\([^)]+\)/g) ?? []
-    expect(stops.length).toBeGreaterThanOrEqual(2)
+    expect(face.image).toBe('none')
     const lum = (c: string): number => {
       const m = c.match(/rgba?\(([^)]+)\)/)
       if (m === null) return -1
@@ -668,13 +664,8 @@ test('CTA gradient: token gradient on composer submit + white text contrast vs b
       const lin = (v: number): number => (v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4))
       return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
     }
-    for (const stop of stops) {
-      const l1 = lum(stop)
-      const l2 = lum('rgb(255, 255, 255)')
-      const ratio = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05)
-      expect(ratio, `gradient stop ${stop} vs white`).toBeGreaterThanOrEqual(4.5)
-    }
-    expect(grad.color).toBe('rgb(255, 255, 255)')
+    expect(face.color).toBe('rgb(255, 255, 255)')
+    expect((lum(face.color) + 0.05) / (lum(face.bg) + 0.05)).toBeGreaterThanOrEqual(4.5)
   } finally {
     await host.close()
   }
@@ -826,6 +817,26 @@ test('mobile 375: composer touch targets ≥44px + no horizontal overflow', asyn
     expect(face.ih, 'composer input height').toBeGreaterThanOrEqual(TOUCH_FLOOR)
     expect(face.sh, 'composer submit height').toBeGreaterThanOrEqual(TOUCH_FLOOR)
     expect(face.doc, 'document horizontal overflow').toBeLessThanOrEqual(0)
+  } finally {
+    await host.close()
+  }
+})
+
+test('readonly summary keeps the conversation available and exposes no task or approval commands', async ({ page }) => {
+  const host = await launchInstalledBin(installed, sessionsRoot + '/main')
+  try {
+    await openReadonlyApp(page, host)
+    const entry = page.getByRole('button', { name: '会话摘要' })
+    await entry.press('Enter')
+    const summary = page.getByRole('dialog', { name: '会话摘要' })
+    await expect(summary).toBeVisible()
+    await expect(summary.locator('[data-deliverables-derived]')).toBeVisible()
+    await expect(page.locator('[data-exec-composer], [data-panel-tab], [data-pending-jump], [data-exec-approve]')).toHaveCount(0)
+    await page.setViewportSize({ width: 640, height: 360 })
+    await expect.poll(() => summary.evaluate(el => el.matches(':modal'))).toBe(true)
+    await page.keyboard.press('Escape')
+    await expect(entry).toBeFocused()
+    await expect(page.locator('[data-transcript]')).toBeVisible()
   } finally {
     await host.close()
   }

@@ -1,7 +1,7 @@
 import { constants } from 'node:fs'
 import { open, realpath } from 'node:fs/promises'
 import { join, relative, resolve, sep } from 'node:path'
-import { deliveryPath, readTurns } from './turnDiff'
+import { deliveryPath, readDeliveryTurns } from './turnDiff'
 
 type Change = { path: string; before: string; after: string; truncated: boolean }
 type Check = { command: string; exitCode: number }
@@ -9,7 +9,7 @@ const toolNames = new Set(['Read', 'Write', 'Edit', 'MultiEdit', 'Bash', 'Glob',
 type ToolRecord = { name: string; outcome: 'reported' | 'error' | 'unknown' }
 const testCommand = /^(?:node --test|bun test|npm test|pnpm test|yarn test|pytest|python3? -m pytest|go test|cargo test|npx (?:vitest run|jest))(?: [\w./-]+)*$/
 
-export async function readDelivery(storage: string, workspace: string, id: string) {
+export async function readDelivery(storage: string, workspace: string, id: string, executionInstance?: string) {
   if (!/^[a-zA-Z0-9][\w.-]{0,127}$/.test(id)) throw new Error('invalid session')
   const root = await realpath(workspace)
   const workspacePaths = new Set([root, resolve(workspace)])
@@ -79,7 +79,7 @@ export async function readDelivery(storage: string, workspace: string, id: strin
       }
     }
     if (!matchesWorkspace) throw new Error('transcript does not belong to workspace')
-    const turns = readTurns(storage, root, id)
+    const turns = readDeliveryTurns(storage, root, id, executionInstance)
     return { edits, checks, ...(tools.size ? { tools: [...tools.values()] } : {}), limited, ...(turns.length ? { turns } : {}) }
   } finally { await file.close() }
 }

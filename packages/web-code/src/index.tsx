@@ -2,7 +2,7 @@ import { permissionReason, permissionLabels, usePermissionMode, type PermissionS
 import { launchFailedFace } from './execution/taskExecutionFace'
 import { ModeSlot, modeDraftKey, type ModeSlotProps } from './views/ModeSlot.tsx'
 import { FilePreviewDialog } from './views/WorkspaceFiles'
-import { LightConeMark } from './views/brandMark.tsx'
+import { AtlasWorkMark } from './views/brandMark.tsx'
 // T6-A Task 8: web-code entry 模块面——loader entry（apply 插件形）+ 接线。
 // 职责：① 连接引导（config.connection → AtlasConnection）；② 根 runtime 供给
 // （provideRoot hooks.sessions = SessionTitleState 源——web-layout 的
@@ -13,7 +13,10 @@ import { LightConeMark } from './views/brandMark.tsx'
 // 注入时挂 ExecutionController + Composer（排队区/待批卡/输入面），probe=off
 // 或未注入 → 执行面零渲染（纯只读回归腿保持）。
 // W-UI-V G-B：web-code-* 视图类样式表（dsh token 词汇）——此前 0 样式命中。
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { createPortal } from 'react-dom'
+import { createSnapshotStore } from '@atlasweb/web-store'
+import { QueueList } from './views/QueueList.tsx'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import './views/views.css'
 import type { ThemeSettingsLike } from './settings/settingsPanel.tsx'
 import type { ObservableSnapshot } from '@atlasweb/web-store'
@@ -33,7 +36,7 @@ import { displayStream, ExecutionController,
 import { NavigationColumnView } from './views/NavigationColumnView.tsx'
 import { SidebarColumnView } from './views/SidebarColumnView.tsx'
 import { ConversationView } from './views/ConversationView.tsx'
-import { Composer, type TaskDraft } from './views/Composer.tsx'
+import { Composer, type TaskDraft, approvalLabels } from './views/Composer.tsx'
 import { StatusStrip } from './views/StatusStrip.tsx'
 import { TaskListPanel } from './views/TaskListPanel'
 import { DeliverablesCard } from './views/DeliverablesCard.tsx'
@@ -219,6 +222,8 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
     // web-host readCredential cookie 优先序兜住）。真无凭据面原样抛。
     connection = await connect({ ...config.connection, launchToken: undefined, credential: '', fetch: fetchImpl })
   }
+  // Keep workspace actions bound to the live conversation (draft, fork, selection).
+  const workspaceSlot = createSnapshotStore<HTMLDivElement | null>(null)
   const controller = new WebCodeController(connection)
   await controller.refreshSessions()
 
@@ -406,11 +411,12 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
     return (
       <SidebarColumnView
         header={<>
-          <span className='web-code-sidebar-brand'><LightConeMark />AtlasWeb</span>
+          <span className='web-code-sidebar-brand'><AtlasWorkMark /><span>AtlasWeb<small>@AtlasWork</small></span></span>
           {config.settings?.mode && <ModeSlot {...config.settings.mode} />}
-          <SettingsPanel themeHost={config.settings?.themeHost ?? null} transport={config.execution?.transport} workspaceId={mcpWorkspaceId} />
         </>}
+        footer={<SettingsPanel themeHost={config.settings?.themeHost ?? null} transport={config.execution?.transport} workspaceId={mcpWorkspaceId} />}
       >
+        <div ref={workspaceSlot.set} className="workspace-slot" />
         <NavigationColumnView
           sessions={list.rows}
           sections={hasSidebarState ? controller.sections() : undefined}
@@ -774,17 +780,40 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
     }, [fileApiWsId])
     // 目标与会话绑定：只把属于当前会话的定位锚传给视图（不跨会话泄露）。
     const bound = target !== null && target.sessionId === conversation.sessionId
+    const workspaceTarget = useSyncExternalStore(workspaceSlot.subscribe, workspaceSlot.getSnapshot)
+    const thread = useRef<HTMLDivElement>(null)
+    const [details, setDetails] = useState<{ key: string; source: HTMLButtonElement; turn?: NonNullable<typeof exec>['terminal'] }>()
+    useEffect(() => setDetails(undefined), [draftKey])
+    const pendingCount = asks.length + (exec?.phase === 'ready' ? exec.pendingApprovals.length : 0)
+    // Restore keyboard focus only when a focused card was removed. A user
+    // already typing or reading elsewhere keeps their current position.
+    const wasPending = useRef(false)
+    useEffect(() => {
+      if (wasPending.current && !pendingCount && document.activeElement === document.body) {
+        thread.current?.querySelector<HTMLElement>('[data-exec-input]')?.focus()
+      }
+      if (!pendingCount) wasPending.current = false
+    }, [pendingCount])
+    const jumpToPending = () => {
+      const card = thread.current?.querySelector<HTMLElement>('[data-ask-card], [data-exec-approval]')
+      card?.focus({ preventScroll: true })
+      card?.scrollIntoView({ block: 'nearest' })
+    }
+    const finishedTurn = exec?.terminal?.turnId
+    const decisions = exec && finishedTurn ? exec.settledApprovals.filter(item => item.turnId === finishedTurn) : []
     // A3 锚缺席明示：恢复目标（绑定了消息）在已加载消息中不存在 → 提示
     // 面（不静默跳位、不跳其他会话）。搜索命中目标同样适用（应不存在）。
     const anchorMissed = bound && conversation.messages.length > 0
       && !conversation.messages.some(message => message.id === target.messageId)
     return (
       <div className="atlas-workbench">
-        <div className="atlas-thread">
+        <div className="atlas-thread" ref={thread} onFocusCapture={event => {
+          wasPending.current = !!event.target.closest('[data-ask-card], [data-exec-approval]')
+        }}>
         {/* B3 增量①：workspace 发现列表选择面——仅列表在场时渲染（无列表
             回归腿 = 零渲染）；选择 ≠ 授权（服务端逐命令对表 E1）。 */}
         {workspaceSelection !== null && config.execution?.workspaces !== undefined
-          && config.execution.workspaces.length > 0 && (
+          && config.execution.workspaces.length > 0 && workspaceTarget && createPortal(
           <WorkspaceListPanel
             workspaces={config.execution.workspaces}
             personal={!!projectId}
@@ -802,7 +831,7 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
               setFileText(null)
               controller.startNewSession()
             }}
-          />
+          />, workspaceTarget
         )}
         {/* W-USE-3 T3（S3）：重新生成 = 既有 POST turn 同路（onCancel 家规
             同形——吞 rejection，错误面归 status.error）；执行通道缺席 = 零钮
@@ -822,6 +851,30 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
             sentGeneration={sent?.key === draftKey ? sent.generation : 0}
             pendingTask={conversation.sessionId ? firstTurns.get(conversation.sessionId) : undefined}
             sessionTitle={title ?? undefined}
+            workspaceLabel={fileApiWsId === 'main' ? '主工作区' : fileApiWsId ?? undefined}
+            headerActions={<>
+              {exec?.phase === 'ready' && <QueueList runningTurnId={exec.queue.runningTurnId}
+                queuedTurnIds={[]} onCancel={turnId => { void execution?.cancel(turnId).catch(() => {}) }} />}
+              {pendingCount > 0 && <button type="button" data-pending-jump onClick={jumpToPending}>
+                待处理 {pendingCount} 项
+              </button>}
+              {(fileApiWsId || conversation.messages.length > 0) && (
+                <button type="button" className="web-code-deliverables-title" aria-expanded={!!details}
+                  aria-controls="workbench-details" onClick={event => setDetails(details ? undefined : { key: draftKey, source: event.currentTarget })}>
+                  {fileApiWsId ? '任务与交付' : '会话摘要'}
+                </button>
+              )}
+            </>}
+            resultAction={exec?.terminal?.type === 'turn.completed' && fileApiWsId && (
+              <div className="turn-receipt">
+                {decisions.length > 0 && <span data-turn-decisions>
+                  本轮审批 · {decisions.map(item => approvalLabels[item.decision]).join('、')}
+                </span>}
+                <button type="button" data-latest-delivery onClick={event => setDetails({ key: draftKey, source: event.currentTarget, turn: exec.terminal })}>
+                  查看本轮交付
+                </button>
+              </div>
+            )}
             startPanel={conversation.status === 'idle' && exec && config.execution?.workspaces?.length
               ? <NewSessionPanel
                   key={draftKey}
@@ -878,7 +931,7 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
           }}>{path} ×</button>)}
         </div>}
         {exec?.streamError && <div role="alert">执行连接已断开。<button type="button" disabled={exec.reconnecting} onClick={() => execution?.reconnect()}>{exec.reconnecting ? '正在重新连接…' : '重新连接'}</button></div>}
-        {observed?.key === draftKey && observed.models.length > 0 && <div role='status'>实际模型 {observed.models.join('、')}</div>}
+        {observed?.key === draftKey && observed.models.length > 0 && <div className="atlas-model-status" role="status">实际模型 {observed.models.join('、')}</div>}
         {exec?.terminal?.type === 'turn.cancelled' && <div role="status">任务已取消</div>}
         {exec?.streamError?.code === 'workspaceUnauthorized' && (
           <div className="webcode-exec-command-error" data-exec-workspace-unauthorized role="alert">
@@ -917,7 +970,6 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
               draft.references = []
               setSent(prev => ({ key: draftKey, generation: (prev?.generation ?? 0) + 1 }))
             }}
-            onCancel={turnId => { void execution!.cancel(turnId).catch(() => {}) }}
             onRemove={turnId => { void execution!.remove(turnId).catch(() => {}) }}
             onDecide={(approvalId, decision) => { void execution!.decide(approvalId, decision).catch(() => {}) }}
             upload={uploadAttachment}
@@ -932,7 +984,11 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
           />
         )}
         </div>
-        {taskView?.key === draftKey && conversation.sessionId &&
+        <DeliverablesCard key={'delivery:' + draftKey} conversation={conversation} workspace={fileApiWsId}
+          revision={exec?.terminal?.id} openFile={openFile}
+          request={details?.key === draftKey ? details : undefined} onClose={() => setDetails(undefined)}
+          contextRevision={exec?.phase === 'ready' ? exec.pendingApprovals.length + exec.settledApprovals.length : undefined}
+          tasks={taskView?.key === draftKey && conversation.sessionId &&
           <TaskListPanel sessionId={conversation.sessionId} snapshot={taskView.snapshot} projectList={projectTasks} executions={taskExecutions}
             {...(fileApiWsId !== null && execution !== null ? {
               // W-0144 CE2 卡 4 前置：任务执行发起链（意图 POST → 回合提交——
@@ -953,8 +1009,7 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
                 refresh: () => { void controller.pollProjectTasks(fileApiWsId!) },
               },
             } : {})} />}
-        <DeliverablesCard key={'delivery:' + draftKey} conversation={conversation} workspace={fileApiWsId}
-          revision={exec?.terminal?.id} openFile={openFile} />
+        />
       </div>
     )
   })

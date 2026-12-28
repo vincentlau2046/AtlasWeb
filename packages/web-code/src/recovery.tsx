@@ -7,10 +7,10 @@
 // 族连续：role=alert + AtlasWeb 措辞（A1 'expired link explains recovery'
 // 腿与 NavigationColumnView 会话 401 指引同族）；零自动授权显文。
 // W-UI-1 T4 刷面：inline style 全撤 → views.css token 类（卡片 elevation-3
-// + 光锥徽标 + 渐变 Redeem CTA）；词汇/data 属性/文案逐字保留（A1 :77/:102
+// + AtlasWork 徽标 + 渐变 Redeem CTA）；词汇/data 属性/文案逐字保留（A1 :77/:102
 // 两腿在押）。
 import { useState, type FormEvent } from 'react'
-import { LightConeMark } from './views/brandMark.tsx'
+import { AtlasWorkMark } from './views/brandMark.tsx'
 
 export interface LaunchRecoveryScreenProps {
   /** boot 失败 detail（error message 原文；说明面）。 */
@@ -41,7 +41,7 @@ export function LaunchRecoveryScreen({ detail, redeem }: LaunchRecoveryScreenPro
   }
   return (
     <div className='web-code-recovery' role='alert' data-recovery-notice=''>
-      <LightConeMark className='web-code-recovery-mark' />
+      <AtlasWorkMark className='web-code-recovery-mark' />
       <h1>重新连接 AtlasWeb</h1>
       <p>启动链接仅可使用一次。链接已失效或登录状态已过期，请使用新的链接或启动令牌。</p>
       {invalid && <p data-recovery-invalid=''>令牌无效或已被使用，请换一个新令牌。</p>}

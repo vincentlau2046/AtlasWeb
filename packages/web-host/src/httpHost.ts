@@ -1011,7 +1011,8 @@ export function createHttpHost(options: HttpHostOptions): Server {
             try {
               if (root && storage && /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(id)
                 && await options.execution!.forkTargetInDomain?.(ws, id)) {
-                sendJson(res, 200, sub === 'attachments' ? await readAttachments(storage, root, id) : await readDelivery(storage, root, id))
+                sendJson(res, 200, sub === 'attachments' ? await readAttachments(storage, root, id)
+                  : await readDelivery(storage, root, id, options.execution!.upstream.deliveryInstance))
                 return
               }
             } catch { /* Missing or inaccessible transcript. */ }

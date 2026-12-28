@@ -234,7 +234,7 @@ export function PlanCard({ approvalId, turnId, workspaceId, sessionId, planArm, 
     : undefined
   const reasonFace = view?.reason !== undefined ? planReasonFace[view.reason] ?? '计划形态无法核对。' : '计划形态无法核对。'
   return (
-    <div className='webcode-exec-approval webcode-plan-card' data-exec-approval={approvalId} data-exec-approval-turn={turnId} data-plan-card>
+    <div tabIndex={-1} role='group' aria-label='计划审阅' className='webcode-exec-approval webcode-plan-card' data-exec-approval={approvalId} data-exec-approval-turn={turnId} data-plan-card>
       <span className='webcode-exec-approval-label'>计划审阅</span>
       {planArm?.approvalChannel !== undefined && (
         <div className='webcode-plan-channel' data-plan-channel={planArm.approvalChannel.kind} data-plan-mode={modeLabel ?? ''}>
@@ -319,7 +319,7 @@ export function ApprovalCard({ approvalId, turnId, toolName, path, previewUrl, r
       ? '无法核对完整命令，已禁用批准。请拒绝后让 Atlas 提供可审阅的命令。'
       : '无法核对操作目标，已禁用批准。请拒绝并要求补充操作详情。'
   return (
-    <div className='webcode-exec-approval' data-exec-approval={approvalId} data-exec-approval-turn={turnId}>
+    <div tabIndex={-1} role='group' aria-label='操作审批' className='webcode-exec-approval' data-exec-approval={approvalId} data-exec-approval-turn={turnId}>
       <span
         className='webcode-exec-approval-label'
         {...(named ? { 'data-exec-approval-tool': toolName } : {})}

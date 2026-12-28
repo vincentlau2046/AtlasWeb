@@ -80,7 +80,7 @@ export function AskCard(props: AskCardProps) {
   const [notes, setNotes] = useState<Map<string, string>>(() => new Map())
   const { answers, annotations } = buildAskAnswer(props.entry, selections, notes)
   return (
-    <div className='web-code-ask-card' data-ask-card data-ask-id={props.entry.askId}>
+    <div tabIndex={-1} role='group' aria-label='待回答的问题' className='web-code-ask-card' data-ask-card data-ask-id={props.entry.askId}>
       {props.entry.questions.map(q => {
         const text = typeof q.question === 'string' ? q.question : ''
         const header = typeof (q as { header?: unknown }).header === 'string' ? (q as { header: string }).header : ''

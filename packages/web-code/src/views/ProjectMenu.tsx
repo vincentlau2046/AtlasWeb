@@ -170,7 +170,7 @@ export function ProjectMenu({onNew, fallback}: { onNew?: () => void; fallback: R
             <button onClick={() => setEditing(true)}>修改显示名称</button>
             <button onClick={() => void navigator.clipboard.writeText(current.path).then(() => setNotice('路径已复制'), () => setNotice('请手动复制上方路径'))}>复制路径</button>
           </div>}
-          {onNew && <button onClick={() => {dialog.current?.close(); onNew()}}>新建任务</button>}
+          {onNew && <button data-close-sidebar onClick={() => {dialog.current?.close(); onNew()}}>新会话</button>}
           {data.manager && <button onClick={() => void action('manager')}>{platform === 'darwin' ? '在 Finder 中打开' : platform === 'win32' ? '在文件资源管理器中打开' : '在文件管理器中打开'}</button>}
           {data.vscode && <button onClick={() => void action('vscode')}>使用 VS Code 打开</button>}
           {data.terminal && <button onClick={() => void action('terminal')}>在终端中打开</button>}
