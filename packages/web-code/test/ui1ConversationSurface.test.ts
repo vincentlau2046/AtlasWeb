@@ -73,4 +73,12 @@ describe('W-UI1 T4 会话面', () => {
     const body = c.slice(c.indexOf('{', i) + 1, c.indexOf('}', i))
     expect(body).toContain('var(--atlas-radius-input')
   })
+
+  test('thread-era 无引号覆盖块 token 消费（④活体二巡漏网第二处——flat 形几何保，muted 填充归一）', () => {
+    const c = css()
+    const i = c.indexOf('.web-code-message[data-role=user] {')
+    expect(i, 'thread-era 覆盖块在场').toBeGreaterThanOrEqual(0)
+    const body = c.slice(c.indexOf('{', i) + 1, c.indexOf('}', i))
+    expect(body).toContain('var(--atlas-color-muted')
+  })
 })

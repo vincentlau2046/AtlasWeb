@@ -1679,8 +1679,11 @@ body:has([data-sessions-toggle]):not(:has(.web-code-workspaces)) .web-code-conve
 .atlas-thread .webcode-exec-composer { padding: 4px; box-sizing: border-box; }
 .atlas-thread .webcode-exec-attach { border-radius: 50%; background: var(--surface-raised); }
 .atlas-thread .webcode-exec-attach:hover { background: var(--surface-active); }
+/* thread-era flat 面（0.1.44 css 裁定 refit 形——border 0/shadow none/padding
+ * 几何保）；填充归一 W-UI1 §2 muted（④活体二巡漏网第二处——无引号选择器
+ * 同特异性后位覆盖，T4 首勘仅及 852 引号块）。 */
 .web-code-message[data-role=user] {
-  background: var(--tint);
+  background: var(--atlas-color-muted, var(--tint));
   border: 0;
   box-shadow: none;
   padding: 14px 18px;
