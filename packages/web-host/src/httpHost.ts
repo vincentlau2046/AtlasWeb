@@ -1,5 +1,6 @@
 import { getProviderInput, type createProviderSettings } from './execution/providerSettings'
 import { validMcpId, type createMcpPanel } from './execution/mcpPanel'
+import type { createCliGateway } from './execution/cliGateway'
 import { projectAction } from './projectActions'
 import { projectKey } from './projectRegistry'
 import { readAttachments } from './workspaceAttachments'
@@ -70,6 +71,7 @@ export interface HttpHostOptions {
   execution?: {
     providerSettings?: ReturnType<typeof createProviderSettings>
     mcpPanel?: ReturnType<typeof createMcpPanel>
+    cliGateway?: ReturnType<typeof createCliGateway>
     upstream: import('./execution/upstream').ExecutionUpstream
     deliveryStorage?: string
     workspaceAuth: import('./execution/workspaceAuth').WorkspaceAuthorizer
@@ -493,6 +495,57 @@ export function createHttpHost(options: HttpHostOptions): Server {
                 sendJson(res, 200, await mcpPanel.probe(cwd, body.id, body.revision))
               } else sendJson(res, 400, { error: 'mcpProbeConfirmationRequired' })
             } catch { sendJson(res, 503, { error: 'mcpInterfaceUnavailable' }) }
+            return
+          }
+          if (sub === 'projcli') {
+            // W47 首卡 T1：CD/CX Web 消费网关路由（工单 v1.0 §2）——
+            // 读面 workspace 门；变更族（restore/memory mutate）loopback origin
+            // 门（provider/mcp-probe editable 同族）；outcome 四态映射
+            // （ok/business-error 200 / invalid 400 / cli-error 503·400）。
+            const body = await readJsonBody(req) as {
+              workspaceId?: unknown; domain?: unknown; verb?: unknown
+              checkpointId?: unknown; sessionId?: unknown; scope?: unknown; path?: unknown; input?: unknown
+            } | null
+            const { workspaceAuth, cliGateway } = options.execution!
+            const ws = body?.workspaceId
+            const cwd = typeof ws === 'string' && workspaceAuth.isGranted(ws) ? workspaceAuth.workspaceDir(ws) : undefined
+            if (!cwd) {
+              sendJson(res, 403, { error: 'workspaceNotGranted' })
+              return
+            }
+            if (!cliGateway) {
+              sendJson(res, 503, { error: 'cliInterfaceUnavailable' })
+              return
+            }
+            const mutable = (body?.domain === 'checkpoints' && body?.verb === 'restore')
+              || (body?.domain === 'memory' && typeof body?.verb === 'string' && ['create', 'update', 'delete'].includes(body.verb))
+            // 变更门 = loopback origin 同源（CSRF 面）——workspace 授权已系 cwd
+            // （personal project 限定不适用：projcli 变更系 workspace 域非 personal 域）。
+            const editable = Boolean(origin && origin === 'http://' + req.headers.host &&
+              isLoopbackRequest({ host: req.headers.host, origin }))
+            if (mutable && !editable) {
+              sendJson(res, 403, { error: 'cliMutationForbidden' })
+              return
+            }
+            const outcome = await cliGateway.call({
+              cwd,
+              domain: body?.domain as never,
+              verb: body?.verb as never,
+              checkpointId: body?.checkpointId,
+              sessionId: body?.sessionId,
+              scope: body?.scope,
+              path: body?.path,
+              input: body?.input,
+            })
+            if (outcome.kind === 'ok' || outcome.kind === 'business-error') {
+              sendJson(res, 200, outcome.value)
+            } else if (outcome.kind === 'invalid-request') {
+              sendJson(res, 400, { error: 'invalidCliRequest', message: outcome.message })
+            } else if (outcome.retryable) {
+              sendJson(res, 503, { error: 'cliUnavailable', message: outcome.message, retryable: true })
+            } else {
+              sendJson(res, 400, { error: 'cliInvocationUnsupported', message: outcome.message, retryable: false })
+            }
             return
           }
           if (sub === 'models' || sub === 'observed-models') {

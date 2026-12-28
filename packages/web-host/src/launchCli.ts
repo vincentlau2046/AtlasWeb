@@ -1,5 +1,6 @@
 import { createProviderSettings } from './execution/providerSettings'
 import { createMcpPanel } from './execution/mcpPanel'
+import { createCliGateway } from './execution/cliGateway'
 import { PermissionStateStore } from './execution/permissionState'
 /**
  * Host 启动入口（E2E seam，裁定 ③）。
@@ -279,6 +280,7 @@ export async function main(argv: string[]): Promise<void> {
       permissionState: new PermissionStateStore(process.env.ATLAS_CONFIG_DIR ?? join(process.env.HOME ?? '', '.atlas')),
       actorId: () => args.actorId!,
       mcpPanel: createMcpPanel(args.cliPath),
+      cliGateway: createCliGateway(args.cliPath),
       providerSettings: createProviderSettings(args.cliPath, personal && process.env.HOME ? join(process.env.HOME, '.atlas') : undefined),
       workspaceAuth,
       // W-0144 CE2 卡 4 前置：意图写面（同源 Map——POST task-execution-launch

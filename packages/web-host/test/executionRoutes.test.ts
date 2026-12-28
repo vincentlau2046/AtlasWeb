@@ -89,6 +89,7 @@ describe('executionRoutes · E1/E2 host 侧预校验', () => {
 // HTTP 面（E1 引擎零启动 + probe 连接级鉴权 + fence 生效）——真 server 腿。
 function makeHttpHost(execution: boolean, opts?: {
   mcpPanel?: NonNullable<Parameters<typeof createHttpHost>[0]["execution"]>["mcpPanel"]
+  cliGateway?: NonNullable<Parameters<typeof createHttpHost>[0]["execution"]>["cliGateway"]
   sessionCreator?: (input: { workspaceId: string; text: string; forkFromSessionId?: string }) => Promise<string>
   forkTargetInDomain?: (workspaceId: string, sessionId: string) => boolean | Promise<boolean>
   taskExecutionLaunch?: { setIntent: (sessionId: string, taskId: string, expectedRevision: number) => void }
@@ -101,6 +102,7 @@ function makeHttpHost(execution: boolean, opts?: {
     const ws = createWorkspaceAuthorizer()
     ws.grantWorkspace('ws1', '/tmp/ws1')
     if (opts?.mcpPanel) ws.grantWorkspace('main', '/tmp/main')
+    if (opts?.cliGateway) ws.grantWorkspace('main', '/tmp/main')
     const upstream = fixtureUpstream({
       actorId: () => 'conn-1',
       workspaceDir: (id) => ws.workspaceDir(id),
@@ -111,6 +113,7 @@ function makeHttpHost(execution: boolean, opts?: {
       upstream,
       workspaceAuth: ws,
       ...(opts?.mcpPanel ? { mcpPanel: opts.mcpPanel } : {}),
+      ...(opts?.cliGateway ? { cliGateway: opts.cliGateway } : {}),
       ...(opts?.forkTargetInDomain !== undefined ? { forkTargetInDomain: opts.forkTargetInDomain } : {}),
       ...(opts?.taskExecutionLaunch !== undefined ? { taskExecutionLaunch: opts.taskExecutionLaunch } : {}),
       ...(opts?.providerSettings !== undefined ? { providerSettings: opts.providerSettings } : {}),
@@ -742,4 +745,49 @@ describe('W45 卡 1 CS1: POST /execution/provider-read view 透传 + 整面失�
     expect(j.status).toBe('ok')
     expect(j.view).toEqual({ cwd_realpath: '/tmp/ws1', default_model_ref: null, default_model_source: null, providers: [], settings_file_errors: [{ source: 'user', code: 'corrupt' }] })
   })
+})
+
+test('W47 T1 projcli 网关路由：workspace 门/变更 origin 门/outcome 映射/零旁路', async () => {
+  const calls: unknown[][] = []
+  const { server, cookie, port } = await makeHttpHost(true, { cliGateway: {
+    async call(req) {
+      calls.push([req.domain, req.verb, req.cwd])
+      if (req.domain === 'changes') return { kind: 'business-error', value: { v: 1, error: 'not_git_repo' } }
+      if (req.domain === 'context') return { kind: 'cli-error', retryable: true, message: 'CLI unavailable' }
+      if (req.domain === 'goal') return { kind: 'cli-error', retryable: false, message: 'unsupported' }
+      if (req.domain === 'memory') return { kind: 'invalid-request', message: 'bad input' }
+      return { kind: 'ok', value: { v: 1, items: [] } }
+    },
+  } as never })
+  hosts.push(server)
+  const origin = 'http://127.0.0.1:' + port
+  const post = (body: object, authorizedOrigin = true): Promise<Response> => fetch(origin + '/execution/projcli', {
+    method: 'POST',
+    headers: { cookie, 'Content-Type': 'application/json', ...(authorizedOrigin ? { origin } : {}) },
+    body: JSON.stringify(body),
+  })
+  // 未授权 workspace → 403 零触达
+  expect((await post({ workspaceId: 'nope', domain: 'changes', verb: 'list' })).status).toBe(403)
+  expect(calls).toHaveLength(0)
+  // 读面 ok → 200 透传
+  const ok = await post({ workspaceId: 'main', domain: 'checkpoints', verb: 'list' })
+  expect(ok.status).toBe(200)
+  expect(await ok.json()).toEqual({ v: 1, items: [] })
+  // 业务错误（rc0 error 字段）→ 200 结构化（D6 业务形）
+  const biz = await post({ workspaceId: 'main', domain: 'changes', verb: 'list' })
+  expect(biz.status).toBe(200)
+  expect(await biz.json()).toEqual({ v: 1, error: 'not_git_repo' })
+  // rc1 → 503 retryable；rc2 → 400 硬错
+  expect((await post({ workspaceId: 'main', domain: 'context', verb: 'read' })).status).toBe(503)
+  expect((await post({ workspaceId: 'main', domain: 'goal', verb: 'read', sessionId: '11111111-1111-4111-8111-111111111111' })).status).toBe(400)
+  // invalid-request → 400
+  expect((await post({ workspaceId: 'main', domain: 'memory', verb: 'create', scope: 'project' })).status).toBe(400)
+  // 变更族（restore/memory mutate）origin 门：非 loopback origin → 403 零触达
+  const before = calls.length
+  expect((await post({ workspaceId: 'main', domain: 'checkpoints', verb: 'restore', checkpointId: '11111111-1111-4111-8111-111111111111', input: { confirmed: true, expected_current_sha256: {} } }, false)).status).toBe(403)
+  expect((await post({ workspaceId: 'main', domain: 'memory', verb: 'create', scope: 'project', input: { path: 'a.md', content: 'x', confirmed: true } }, false)).status).toBe(403)
+  expect(calls.length).toBe(before)
+  // 变更族 loopback 内 → 触达
+  expect((await post({ workspaceId: 'main', domain: 'memory', verb: 'create', scope: 'project', input: { path: 'a.md', content: 'x', confirmed: true } })).status).toBe(400)
+  expect(calls.length).toBe(before + 1)
 })
