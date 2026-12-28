@@ -149,7 +149,7 @@ export function MemoryPanel({ workspaceId }: { workspaceId: string }) {
           {form.verb === 'create' && <label>路径<input data-memory-input-path value={form.path} onChange={e => setForm({ ...form, path: e.currentTarget.value })} required /></label>}
           {form.verb !== 'delete' && <label>内容（markdown）<textarea data-memory-input-content value={form.content} onChange={e => setForm({ ...form, content: e.currentTarget.value })} rows={6} /></label>}
           <small>{`CAS 提交：expected_revision = ${form.revision ?? 'null（新建要求文件不存在）'}`}</small>
-          <div className='webcode-approval-actions'>
+          <div className='webcode-context-actions'>
             <button type='button' data-memory-form-cancel disabled={busy} onClick={() => setForm(undefined)}>取消</button>
             <button type='submit' data-memory-submit disabled={busy || form.verb !== 'delete' && form.content.length === 0}>
               {form.verb === 'create' ? '创建' : form.verb === 'update' ? '更新' : '确认删除'}

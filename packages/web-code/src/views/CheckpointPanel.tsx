@@ -151,7 +151,7 @@ export function CheckpointPanel({ workspaceId, revision }: { workspaceId: string
             <input type='checkbox' checked={removeCreated} onChange={event => setRemoveCreated(event.currentTarget.checked)} />
             同时删除本轮新建的文件（仅对内容与检查点后态完全一致的文件生效）
           </label>
-          <div className='webcode-approval-actions'>
+          <div className='webcode-checkpoint-actions'>
             <button type='button' disabled={busy} data-checkpoint-cancel onClick={() => { setPreview(undefined); setRemoveCreated(false) }}>取消（零写入）</button>
             <button type='button' disabled={busy} data-checkpoint-restore onClick={() => { void restore() }}>确认恢复</button>
           </div>
