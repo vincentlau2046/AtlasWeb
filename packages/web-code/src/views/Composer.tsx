@@ -17,6 +17,7 @@ import { observeComposition } from '@atlasweb/web-primitives'
 import { QueueList } from './QueueList.tsx'
 import { ApprovalCard, ApprovalDenials, AutoFailureDiagnostics, type ApprovalCardDecision } from './ApprovalCard.tsx'
 import { CheckpointPanel } from './CheckpointPanel.tsx'
+import { ChangesPanel, SessionContextPanel } from './ProjectContextPanels.tsx'
 import { autoDiagnosticFace } from '../execution/permissionMode.ts'
 import type { ExecutionPhase, ExecutionStatusModel } from '../execution/executionController.ts'
 
@@ -152,6 +153,8 @@ export function Composer({ draft, phase, queue, disconnected, autoAvailable, aut
       {approvalScope && <ApprovalDenials workspaceId={approvalScope.workspaceId} sessionId={approvalScope.sessionId} revision={pendingApprovals.length + settledApprovals.length} />}
       {approvalScope && <AutoFailureDiagnostics workspaceId={approvalScope.workspaceId} sessionId={approvalScope.sessionId} revision={pendingApprovals.length + settledApprovals.length} />}
       {approvalScope && <CheckpointPanel workspaceId={approvalScope.workspaceId} revision={pendingApprovals.length + settledApprovals.length} />}
+      {approvalScope && <ChangesPanel workspaceId={approvalScope.workspaceId} revision={pendingApprovals.length + settledApprovals.length} />}
+      {approvalScope && <SessionContextPanel workspaceId={approvalScope.workspaceId} sessionId={approvalScope.sessionId} revision={pendingApprovals.length + settledApprovals.length} />}
       {settledApprovals.length > 0 && <details className="approval-history">
         <summary>审批记录 · {settledApprovals.length} 项</summary>
         {settledApprovals.map(entry => (
