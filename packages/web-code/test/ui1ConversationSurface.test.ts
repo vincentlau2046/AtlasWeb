@@ -81,4 +81,14 @@ describe('W-UI1 T4 会话面', () => {
     const body = c.slice(c.indexOf('{', i) + 1, c.indexOf('}', i))
     expect(body).toContain('var(--atlas-color-muted')
   })
+
+  test('nav 激活 pill thread-era 覆盖块 token 消费（收官勘察 finding——T3 muted pill 审定形归一）', () => {
+    const c = css()
+    const i = c.indexOf('.web-code-nav-row[data-selected] { background:')
+    expect(i, 'thread-era nav 覆盖块在场').toBeGreaterThanOrEqual(0)
+    const body = c.slice(c.indexOf('{', i) + 1, c.indexOf('}', i))
+    expect(body).toContain('var(--atlas-color-muted')
+    // T3 审定形：inset 条弃（pill 形为激活语义）。
+    expect(body).not.toContain('inset')
+  })
 })

@@ -1647,7 +1647,9 @@ body:has([data-sessions-toggle]):not(:has(.web-code-workspaces)) .web-code-conve
 .web-code-nav > form { padding: 4px 14px 14px; }
 .web-code-nav > form input { padding-block: 9px; }
 .web-code-nav-list { padding-inline: 12px; }
-.web-code-nav-row[data-selected] { background: var(--tint); box-shadow: inset 0 0 0 1px var(--line); }
+/* thread-era nav 覆盖块归一（收官勘察 finding——T3 审定形：muted pill +
+ * inset 条弃；原 tint+inset 为 0.1.44 era 残留后位覆盖）。 */
+.web-code-nav-row[data-selected] { background: var(--atlas-color-muted, var(--tint)); box-shadow: none; }
 .web-code-nav-row[data-selected] .web-code-nav-title { font-weight: 600; }
 .web-code-nav-list > [data-empty-state] { text-align: center; padding-block: 28px; }
 .atlas-thread .web-code-workspaces { gap: 4px; min-height: 60px; padding-block: 8px; border-bottom: 1px solid var(--border); }
