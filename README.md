@@ -53,6 +53,11 @@ listener and extends the fence allow-list by that exact literal value only
 launch tokens and session cookies can be sniffed on the network. For production
 use an SSH tunnel or terminate TLS at a reverse proxy in front of AtlasWeb.
 
+## Implementation status
+
+See the [implementation index](docs/implementation-index.md) for the current
+release baseline, follow-up work, and archived plans.
+
 ## Governance
 
 - Independent Git history, branches, tags, and CI. Platform versioning starts

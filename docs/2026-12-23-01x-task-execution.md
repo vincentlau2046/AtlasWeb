@@ -1,5 +1,7 @@
 # W45-E · CE2 指定任务执行的宿主消费 SDD
 
+> 本文保留为能力与验收参考。文中的计划版本和卡序属于历史背景，当前工作见[实施入口](implementation-index.md)。既有任务执行协议和验收判据继续参考本文，发布配对按现行正式件核对。
+
 [返回总表](2026-12-23-01x-index.md) · Web **0.1.45 / W45g** 子卡。主责为 AtlasWeb 实施组，前置为 W44 验收发布。Code **0.1.170** 已发布 `task_execution_version=1`，本卡只实施宿主消费，不重开协议设计，不修改 W43 的 Plan 范围。
 
 权威契约为 Code 的 [CE2 契约卡](https://github.com/vincentlau2046/AtlasCode/blob/master/docs/2026-12-23-ce2-task-execution-binding.md) 和 [schema v1](https://github.com/vincentlau2046/AtlasCode/blob/master/docs/2026-12-23-ce2-task-execution-schema-v1.md)。旧版 CE0–CE4 文档保留提案演进记录，字段冲突时以已发布 CE2 和正式包实测为准。
