@@ -94,11 +94,20 @@ const EXPECTED = {
   // npm 安装、回退和回升记录见 docs/2026-12-26-gezi-i-0181-pairing.md
   // （W46 卡 0 pin bump 重签：降级 Web 0.1.46/0.1.180 前次 upgrade 态真 registry →
   // 回升 Web 0.1.47 候选/0.1.181，升→降→升回双向探针闭环）。
-  upgradeVersion: '0.1.181',
+  // W48 T2 单源化（裁定②）：upgradeVersion 派生自 repo pin（carrierPin()）
+  // ——pin bump 双源改单源；attestation 对表语义不变（对 repo 现值的
+  // staleness 检查本体：pin bump 未重签 → 版本失配 gap fail-closed）。
+  // sha256 前缀/降级锚 = registry 配对事实，随格I 重签人工更新（pairing doc 锚）。
+  upgradeVersion: carrierPin(),
   upgradeSha256Prefix: 'c06773f6299f27f2',
   downgradeVersion: '0.1.180',
   downgradeSha256Prefix: '8c5932422650b375',
 } as const
+
+/** H2 单源化腿消费面：upgradeVersion 期望 ≡ repo pin（测试钉）。 */
+export function expectedUpgradeVersion(): string {
+  return EXPECTED.upgradeVersion
+}
 
 function isHex(s: string, len: number): boolean {
   return new RegExp(`^[0-9a-f]{${len}}$`).test(s)
