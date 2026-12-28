@@ -78,6 +78,21 @@ describe('W-UI1 T1 design token 单源契约', () => {
     expect(head && 'text' in head && head.text.includes('--atlas-color-primary:#2563eb')).toBe(true)
   })
 
+  test('token 注入活体通路：STYLES registry 注册 designTokensCss（installThemeStyles 挂 head 实通路——motion.css 同通路先例）', async () => {
+    // ④活体首验揭出（2026-12-28 live :8940）：bootThemeInjections 自 dsh 移植起
+    // 零消费方（repo-wide grep 实证）——T1 接线错靶，token 定义串全 bundle 零在，
+    // 全部 var(--atlas-*) 落 fallback。活体通路 = STYLES registry（9 sheet 实挂）。
+    const src = await import('../src/client/styles.ts')
+    const sheets = (src as { STYLES?: readonly unknown[] }).STYLES
+      ?? Object.values(src).find(v => Array.isArray(v)) as readonly unknown[] | undefined
+    expect(Array.isArray(sheets), 'STYLES 导出在场').toBe(true)
+    const names = (sheets as readonly [string, string][]).map(([name]) => name)
+    expect(names).toContain('design-tokens.css')
+    const entry = (sheets as readonly [string, string][]).find(([name]) => name === 'design-tokens.css')
+    expect(entry![1]).toContain('--atlas-color-primary:#2563eb')
+    expect(entry![1]).toContain('--atlas-radius-input:16px')
+  })
+
   test('尺度族导出完备（字阶/spacing/radius/elevation/motion/icon）', () => {
     expect(typeScale).toMatchObject({ meta: 12, secondary: 14, body: 16, title: 18 })
     expect(spacingScale).toEqual([0, 4, 8, 12, 16, 24, 32, 48])

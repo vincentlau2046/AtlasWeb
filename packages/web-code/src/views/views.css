@@ -1666,7 +1666,9 @@ body:has([data-sessions-toggle]):not(:has(.web-code-workspaces)) .web-code-conve
   border-color: var(--line);
   box-shadow: 0 5px 24px color-mix(in srgb, var(--text-primary) 6%, transparent);
   padding: 14px;
-  border-radius: 18px;
+  /* W-UI1 ④活体修复：thread-face 高优先级覆盖随 T4 token 化（规范 §2 16px——
+   * 原 18px 值留 fallback 形，token 活体后归一）。 */
+  border-radius: var(--atlas-radius-input, 18px);
 }
 .atlas-thread .webcode-exec-composer-input:focus-within {
   border-color: var(--accent);

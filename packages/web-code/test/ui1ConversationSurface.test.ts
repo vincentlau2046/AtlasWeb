@@ -61,8 +61,16 @@ describe('W-UI1 T4 会话面', () => {
     const userBody = rule(c, ".web-code-message[data-role='user'] {")
     expect(userBody).toContain('var(--atlas-color-muted')
     expect(userBody).toContain('var(--atlas-color-border')
-    // meta 双规则块统一 12px token（双源消歧——863 行 11px 旧值废除）。
+    // meta 双规则块统一 12px token（双源消歧——旧值废除）。
     expect(rule(c, '.web-code-message-meta {')).toContain('var(--atlas-font-size-meta, 12px)')
     expect(c).not.toMatch(/\.web-code-message-meta \{[^}]*11px/)
+  })
+
+  test('thread-face composer 卡 token 消费（.atlas-thread 高优先级覆盖随行——④活体漏网修）', () => {
+    const c = css()
+    const i = c.indexOf('.atlas-thread .webcode-exec-composer-input {')
+    expect(i, 'thread-face 覆盖规则在场').toBeGreaterThanOrEqual(0)
+    const body = c.slice(c.indexOf('{', i) + 1, c.indexOf('}', i))
+    expect(body).toContain('var(--atlas-radius-input')
   })
 })

@@ -11,11 +11,13 @@ import scrollbar from '../styles/scrollbar.css?inline'
 import gradientShadowText from '../styles/gradient-shadow-text.css?inline'
 import motion from '../styles/motion.css?inline'
 import shiki from '../styles/shiki.css?inline'
+import { designTokensCss } from '../design-tokens.ts'
 
 const PLUGIN_ID = '@deepseek-ai/dsh-client-ui-theme'
 const HAIRLINE_WIDTH = '--dsh-hairline-width'
 
-const STYLES = [
+// 导出面（④活体修复随行）：registry 契约可查（designTokens.test 活体通路腿）。
+export const STYLES = [
   ['base.css', base],
   ['corner-shape.css', cornerShape],
   ['design-platform.css', designPlatform],
@@ -25,6 +27,12 @@ const STYLES = [
   ['gradient-shadow-text.css', gradientShadowText],
   ['motion.css', motion],
   ['shiki.css', shiki],
+  // W-UI1 ④活体修复（2026-12-28 live :8940 首验揭出）：--atlas-* token 定义面
+  // 走 STYLES 实通路（installThemeStyles 挂 head——motion.css 同通路先例）。
+  // 原形 = T1 接入 bootThemeInjections，但其自 dsh 移植起零消费方（repo-wide
+  // grep 实证）——定义串全 bundle 零在，全部 var(--atlas-*) 落 fallback（裁 B
+  // 形兜底未破面，规范形未活）。light :root + dark [data-ds-dark-theme] 同源。
+  ['design-tokens.css', designTokensCss()],
 ] as const
 
 /**
