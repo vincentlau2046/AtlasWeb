@@ -344,7 +344,7 @@ export function createSpawnCliTurnRunner(options: {
       const modern = supportsTaskAndApprovalWire(version)
       const ref = modern && req.v2?.session === deps.bind.sessionId && options.livePreviews ? randomUUID() : undefined
       const key = ref ? JSON.stringify([deps.bind.workspaceId, deps.bind.sessionId, deps.bind.turnId, ref]) : undefined
-      const preview = key && req.v2 ? readApprovalPreview(req.toolName, req.v2.kind, req.inputDigest, req.v2.purpose, req.reason, req.v2.plan) : undefined
+      const preview = key && req.v2 ? readApprovalPreview(req.toolName, req.v2.kind, req.inputDigest, req.v2.purpose, req.reason, req.v2.plan, req.filePreview) : undefined
       const offer = selectedPermission === 'default' && caps?.rules && preview?.canApprove && req.toolName === 'WebSearch'
         ? readRuleOffer(req.v2?.ruleOffer) : undefined
       if (key && preview) {
@@ -602,6 +602,9 @@ export interface StreamJsonApprovalRequest {
    *  undefined → 客户端「未报告」面，禁杜撰）。 */
   reason?: 'ordinary_ask' | 'explicit_ask' | 'safety_check' | 'unknown'
   v2?: { session: string; operation: string; kind: unknown; purpose: unknown; ruleOffer: unknown; plan?: unknown }
+  /** W47 T2：CD0 file_preview 臂（engine 0.1.177 在役 wire 顶层 additive 键
+   *  ——Write/Edit 形；形校验归 approvalPreview.readFilePreviewArm）。 */
+  filePreview?: unknown
 }
 
 const APPROVAL_REASONS: ReadonlySet<string> = new Set(['ordinary_ask', 'explicit_ask', 'safety_check', 'unknown'])
@@ -737,6 +740,9 @@ export function streamJsonApprovalRequest(line: string): StreamJsonApprovalReque
     toolName: typeof rec.tool_name === 'string' ? rec.tool_name : 'unknown',
     inputDigest,
     reason: readWireReason(rec.reason),
+    // W47 T2：CD0 file_preview 臂（wire 顶层 additive 键——plan 同位；
+    // 形校验归 approvalPreview 域 readFilePreviewArm，此处原样透传）。
+    ...(rec.file_preview !== undefined ? { filePreview: rec.file_preview } : {}),
     ...(typeof rec.operation_id === 'string' && rec.operation_id.length > 0 && typeof rec.session_id === 'string'
       ? { v2: { session: rec.session_id, operation: rec.operation_id, kind: rec.kind, purpose: rec.purpose, ruleOffer: rec.rule_offer, ...(rec.plan !== undefined ? { plan: rec.plan } : {}) } } : {}),
   }

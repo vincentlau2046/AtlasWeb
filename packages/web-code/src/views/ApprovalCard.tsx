@@ -2,6 +2,53 @@ import { useEffect, useState } from 'react'
 
 export type ApprovalCardDecision = 'approved' | 'denied'
 
+/** W47 T2：CD0 file_preview 臂卡面视图（宿主 filePreviewArm.ts 契约镜像）。
+ *  材料分界同源：不可批形（sensitive/too_large/unavailable/unknown_form）
+ *  零内容材料（post/diff 恒 undefined），身份材料 path/pre 保留显文。 */
+export interface FilePreviewCardView {
+  kind: 'file_preview'
+  operation: 'write' | 'edit'
+  pathDisplay: string
+  preSha256: string
+  postSha256?: string
+  contentState: 'complete' | 'too_large' | 'sensitive' | 'unavailable' | 'unknown_form'
+  diff?: string
+  canApprove: boolean
+  reason?: string
+}
+
+/** 客户端形状门（宿主校验族镜像——违形零渲染 fail-closed）。 */
+export function readFilePreviewCardView(value: unknown): FilePreviewCardView | undefined {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined
+  const rec = value as Record<string, unknown>
+  if (rec.kind !== 'file_preview' || (rec.operation !== 'write' && rec.operation !== 'edit')) return undefined
+  if (typeof rec.pathDisplay !== 'string' || typeof rec.preSha256 !== 'string') return undefined
+  if (!(['complete', 'too_large', 'sensitive', 'unavailable', 'unknown_form'] as const).includes(rec.contentState as never)) return undefined
+  const complete = rec.contentState === 'complete' && rec.canApprove === true
+  return {
+    kind: 'file_preview',
+    operation: rec.operation,
+    pathDisplay: rec.pathDisplay,
+    preSha256: rec.preSha256,
+    ...(complete && typeof rec.postSha256 === 'string' ? { postSha256: rec.postSha256 } : {}),
+    contentState: rec.contentState as FilePreviewCardView['contentState'],
+    ...(complete && typeof rec.diff === 'string' ? { diff: rec.diff } : {}),
+    canApprove: complete,
+    ...(typeof rec.reason === 'string' ? { reason: rec.reason } : {}),
+  }
+}
+
+/** 不可批/状态人读显文（宿主 reason 闭集镜像——诚实形，禁杜撰细节）。 */
+export function filePreviewStateFace(view: FilePreviewCardView): string {
+  switch (view.contentState) {
+    case 'complete': return '内容完整可预览'
+    case 'too_large': return '文件过大——内容不预览'
+    case 'sensitive': return '敏感路径——内容不预览'
+    case 'unavailable': return '内容不可用'
+    default: return '形态无法核对'
+  }
+}
+
 /** W43a 校验族视图（宿主 planArm.ts 契约镜像——面板消费面）。 */
 export interface PlanCardView {
   kind: 'plan'
@@ -237,7 +284,7 @@ export function ApprovalCard({ approvalId, turnId, toolName, path, previewUrl, r
   }
   const named = typeof toolName === 'string' && toolName.length > 0 && toolName !== 'unknown'
   const action = named ? approvalActions.get(toolName) ?? '使用 ' + toolName : '执行操作'
-  const [detail, setDetail] = useState<{ url: string; command?: string; target?: string; purpose?: string; reason?: string; canApprove: boolean; offer?: { preview: string; scopes: string[] } }>()
+  const [detail, setDetail] = useState<{ url: string; command?: string; target?: string; purpose?: string; reason?: string; canApprove: boolean; offer?: { preview: string; scopes: string[] }; filePreview?: FilePreviewCardView }>()
   const [confirmWorkspace, setConfirmWorkspace] = useState(false)
   useEffect(() => {
     setDetail(undefined)
@@ -255,7 +302,11 @@ export function ApprovalCard({ approvalId, turnId, toolName, path, previewUrl, r
           reason: (['ordinary_ask', 'explicit_ask', 'safety_check', 'unknown'] as const).includes(data.reason) ? data.reason : undefined,
           target: typeof data.target === 'string' ? data.target : undefined,
           offer: data.offer && Array.isArray(data.offer.scopes) && typeof data.offer.preview === 'string' ? data.offer : undefined,
-          canApprove: data.canApprove === true && (typeof data.command === 'string' || typeof data.target === 'string'),
+          // W47 T2：CD0 file_preview 臂视图（宿主 readFilePreviewArm 校验族
+          // 输出透传——客户端形状门镜像，违形零渲染）。
+          filePreview: readFilePreviewCardView(data.filePreview),
+          canApprove: data.canApprove === true && (typeof data.command === 'string' || typeof data.target === 'string'
+            || data.filePreview?.canApprove === true),
         })
       }).catch(() => {})
     return () => abort.abort()
@@ -278,6 +329,7 @@ export function ApprovalCard({ approvalId, turnId, toolName, path, previewUrl, r
       {preview?.target && <code>{preview.target}</code>}
       {preview?.command && <pre className="webcode-approval-command" dir="ltr">{preview.command}</pre>}
       {canApprove && path && <code dir="ltr" className="webcode-approval-path">{path}</code>}
+      {preview?.filePreview && <FilePreviewSection view={preview.filePreview} />}
       <div className="webcode-approval-note" role="status">
         <div>{preview?.purpose ? '模型提供的用途（未经验证） · ' + preview.purpose : '申请理由未提供'}</div>
         <ApprovalReasonLine reason={preview?.reason} />
@@ -300,6 +352,35 @@ export function ApprovalCard({ approvalId, turnId, toolName, path, previewUrl, r
         <button disabled={disabled || ruleBusy} type="button" data-exec-deny={approvalId} onClick={() => onDecide(approvalId, 'denied')}>拒绝</button>
         <button disabled={disabled || ruleBusy || !canApprove} type="button" data-exec-approve={approvalId} onClick={() => onDecide(approvalId, 'approved')}>仅允许本次</button>
       </div>
+    </div>
+  )
+}
+
+/** W47 T2：CD0 file_preview 臂区块（planArm 镜像形渲染面）——路径/操作/
+ *  content_state 分列如实 + diff 可展开（complete 形）+ 不可批形显文
+ *  （sensitive/too_large/unavailable 人读 + 零内容材料）。技能锚：error-clarity
+ *  （四态分列如实禁伪造）+ progressive-disclosure（diff 折叠）。 */
+export function FilePreviewSection({ view }: { view: FilePreviewCardView }) {
+  return (
+    <div className='webcode-file-preview' data-file-preview-arm data-file-content-state={view.contentState}>
+      <dl className='webcode-file-preview-meta'>
+        <div><dt>文件</dt><dd><code dir='ltr' data-file-path={view.pathDisplay}>{view.pathDisplay}</code></dd></div>
+        <div><dt>操作</dt><dd>{view.operation === 'write' ? '写入新文件' : '编辑现有文件'}</dd></div>
+        <div><dt>内容状态</dt><dd data-file-state-face>{filePreviewStateFace(view)}</dd></div>
+        {view.preSha256 !== 'absent' && <div><dt>批准前摘要</dt><dd><code dir='ltr'>{view.preSha256.slice(0, 16)}</code></dd></div>}
+        {view.postSha256 !== undefined && <div><dt>批准后摘要</dt><dd><code dir='ltr'>{view.postSha256.slice(0, 16)}</code></dd></div>}
+      </dl>
+      {view.canApprove && view.diff !== undefined && view.diff.length > 0 && (
+        <details className='webcode-file-preview-diff' data-file-diff>
+          <summary>查看变更差异</summary>
+          <pre dir='ltr'>{view.diff}</pre>
+        </details>
+      )}
+      {!view.canApprove && view.reason !== undefined && (
+        <p className='webcode-file-preview-note' data-file-reason={view.reason}>
+          {filePreviewStateFace(view)}——批准已禁用，仅可拒绝或要求 Atlas 补充说明。
+        </p>
+      )}
     </div>
   )
 }
