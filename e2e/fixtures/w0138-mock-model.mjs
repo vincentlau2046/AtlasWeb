@@ -144,6 +144,20 @@ function respond(res, body) {
     const enterCall = { id: 'call_plan0', type: 'function', function: { name: 'EnterPlanMode', arguments: JSON.stringify({}) } }
     message = { role: 'assistant', content: null, tool_calls: [kind === 'plan_proof_exit' ? planCall : enterCall] }
     finish = 'tool_calls'
+  } else if (userText.includes('w47-write-preview')) {
+    // W47 T5b：CD0 file_preview 臂活体源——Write tool_use（engine 0.1.177+
+    // file_preview 臂装配 → Web 卡面消费判据源；0.1.156 落钉 c 的「Write
+    // 结构性不可批」已被 CD0 wire 内容扩展解除——头注规则 4 注记沿袭史）。
+    // 两态链：首发 Write tool_use；tool 结果后续点 = 终局文本。
+    if (toolResults === 0) {
+      kind = 'w47_write'
+      message = { role: 'assistant', content: null, tool_calls: [toolCall('call_w47w1', 'Write', { file_path: 'hello-w47.txt', content: 'wui1-liveness' }, 'w47 file preview liveness')] }
+      finish = 'tool_calls'
+    } else {
+      kind = 'w47_final'
+      message = { role: 'assistant', content: 'W47-WRITE-DONE' }
+      finish = 'stop'
+    }
   } else if (toolResults > 0 && messages[messages.length - 1]?.role !== 'user') {
     // 规则 3：工具结果后终局（02 卡原形）——续点判据：末条为 tool 结果
     // （回合续点）。末条 = 新 user prompt（多轮族新回合首发）不入本规则。

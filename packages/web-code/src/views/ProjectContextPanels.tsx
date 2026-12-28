@@ -39,21 +39,27 @@ export function ChangesPanel({ workspaceId, revision }: { workspaceId: string; r
   const [open, setOpen] = useState(false)
   const [items, setItems] = useState<ChangeItem[] | undefined>()
   const [error, setError] = useState<string>()
+  const [businessError, setBusinessError] = useState<string>()
   useEffect(() => {
     if (!open) return
     const abort = new AbortController()
-    setItems(undefined); setError(undefined)
+    setItems(undefined); setError(undefined); setBusinessError(undefined)
     postCli(workspaceId, { domain: 'changes', verb: 'list' })
-      .then(value => { if (!abort.signal.aborted) setItems(gateChanges(value)) })
+      .then(value => {
+        if (abort.signal.aborted) return
+        // D6 业务形（rc0 error 字段——非 Git not_git_repo 闭集）→ 专面显文。
+        if (typeof value.error === 'string') { setItems([]); setBusinessError(value.error); return }
+        setItems(gateChanges(value))
+      })
       .catch((e: Error) => { if (!abort.signal.aborted) setError(e.message) })
     return () => abort.abort()
   }, [workspaceId, open, revision])
-  const notGit = error === undefined && items !== undefined && items.length === 0
   return (
     <details className='webcode-changes-panel' data-exec-changes-block onToggle={event => setOpen(event.currentTarget.open)}>
       <summary>工作区变更</summary>
       {error !== undefined && <p role='alert' data-changes-error>{error}</p>}
-      {items !== undefined && error === undefined && items.length === 0 && <p data-changes-empty>本工作区暂无变更记录。</p>}
+      {businessError !== undefined && <p data-changes-business={businessError}>变更读取：{businessError === 'not_git_repo' ? '本工作区不是 Git 仓库，无法列出工作树变更。' : businessError}</p>}
+      {items !== undefined && businessError === undefined && items.length === 0 && <p data-changes-empty>本工作区暂无变更记录。</p>}
       {items !== undefined && items.length > 0 && (
         <ul data-changes-list>
           {items.map((item, i) => {
