@@ -87,6 +87,7 @@ import { readTaskSnapshot, supportsAskChannel, supportsTaskAndApprovalWire, task
 import { observedModels, queryModels, supportsModelContract } from './modelChoices'
 
 export interface ExecutionUpstream {
+  deliveryInstance?: string
   startSession?(workspaceId: string, text: string, model?: string, mode?: PermissionMode, forkFromSessionId?: string): Promise<{ sessionId: string }>
   taskSnapshot?: (workspace: string, session: string) => ReturnType<typeof readTaskSnapshot>
   queryModels?: (workspaceId: string, ref?: string) => ReturnType<typeof queryModels>
@@ -1152,9 +1153,10 @@ export function createExecutionUpstream(options: ExecutionUpstreamOptions): Exec
     ...(options.pdeathsig !== undefined ? { pdeathsig: options.pdeathsig } : {}),
     reapRider,
   })
+  const deliveryInstance = options.deliveryStorage ? randomUUID() : undefined
   const prepare = (first: boolean) => {
     const runner = options.runTurn ?? makeRunner(first)
-    return options.deliveryStorage ? withTurnDiff(runner, options.deliveryStorage, options.workspaceDir) : runner
+    return options.deliveryStorage ? withTurnDiff(runner, options.deliveryStorage, options.workspaceDir, deliveryInstance) : runner
   }
   const firstTurn = prepare(true)
   const resumeTurn = prepare(false)
@@ -1189,6 +1191,7 @@ export function createExecutionUpstream(options: ExecutionUpstreamOptions): Exec
     finally { submitting.delete(key) }
   }
   return {
+    deliveryInstance,
     permissionCapabilities,
     approvalDenials: (workspaceId: string, sessionId: string) => (approvalDenials.get(JSON.stringify([workspaceId, sessionId])) ?? []).map(e => ({ ...e })),
     autoFailureDiagnostics: (workspaceId: string, sessionId: string) => (autoFailures.get(JSON.stringify([workspaceId, sessionId])) ?? []).map(e => ({ turnId: e.turnId, counts: { ...e.counts }, ts: e.ts })),

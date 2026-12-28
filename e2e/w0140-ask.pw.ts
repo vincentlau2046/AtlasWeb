@@ -60,6 +60,8 @@ test('AC-06 答案通道活体：ask 卡片渲染（载荷透传）→ 提交 �
   await expect(page.locator('[data-ask-option-preview="甲方案"]')).toContainText('cfg-A')
   // 独立通道分立：零审批卡面字段（⑤反向分集）。
   await expect(page.locator('[data-exec-approval]')).toHaveCount(0)
+  await page.locator('[data-pending-jump]').click()
+  await expect(card).toBeFocused()
   // askId 提前抓（提交后 cards 消失——一次性腿的 wire 取证锚）。
   const askId = await card.first().getAttribute('data-ask-id')
 

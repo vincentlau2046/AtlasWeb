@@ -21,12 +21,21 @@
  * 硬崩溃不在保证面（被杀进程的钩子不可能运行）。
  */
 import { describe, expect, test } from 'bun:test'
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { readdirSync, readFileSync } from 'node:fs'
 import { launchHost, makeSeedDir, rmDir } from '../../apps/atlasweb/test/e2e/helpers'
 
 /** own-run 外部观察：cmdline 含标记的存活 pid 列表。 */
 function pidsWithMarker(marker: string): number[] {
+  if (process.platform === 'darwin') {
+    // macOS exposes process arguments through ps. Keep the same per-run
+    // marker and positive/negative controls as the Linux observer.
+    const processes = execFileSync('/bin/ps', ['-axww', '-o', 'pid=', '-o', 'command='], { encoding: 'utf8' })
+    return processes.split('\n').flatMap(line => {
+      const match = /^\s*(\d+)\s+(.*)$/.exec(line)
+      return match?.[2]?.includes(marker) ? [Number(match[1])] : []
+    })
+  }
   const out: number[] = []
   for (const ent of readdirSync('/proc')) {
     if (!/^\d+$/.test(ent)) continue

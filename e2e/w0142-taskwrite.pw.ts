@@ -84,6 +84,8 @@ test('W-0142 活体：UI 写 → CLI list 可见（写后读反向闭合）+ 迁
   }, { timeout: 30_000 }).toBeTruthy()
 
   // 项目节就绪（virgin 写形——空列表「新建任务」入口）。
+  await page.locator('.web-code-deliverables-title').click()
+  await page.locator('[data-panel-tab="tasks"]').click()
   const project = page.locator('[data-project-tasks]')
   await expect(project, '项目节在场（virgin 写形）').toBeVisible({ timeout: 60_000 })
   const newBtn = page.locator('[data-project-new]')

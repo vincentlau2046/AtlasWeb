@@ -83,6 +83,8 @@ test('W47-CD-7：changes 非 Git 工作区 → not_git_repo 业务形专面显�
   test.setTimeout(300_000)
   const env = envChanges!
   await openPanel(page, env, 'hello')
+  await page.locator('.web-code-deliverables-title').click()
+  await page.locator('[data-panel-tab="workspace"]').click()
   const block = page.locator('[data-exec-changes-block]')
   await block.locator('summary').click()
   await expect(block.locator('[data-changes-business="not_git_repo"]'), '非 Git 闭集显文').toBeVisible({ timeout: 30_000 })
@@ -93,6 +95,8 @@ test('W47-CD-5 前段：checkpoint 块渲染 + list/empty 形（D5 前段）', a
   test.setTimeout(300_000)
   const env = envCp!
   await openPanel(page, env, 'hello')
+  await page.locator('.web-code-deliverables-title').click()
+  await page.locator('[data-panel-tab="workspace"]').click()
   const block = page.locator('[data-exec-checkpoint-block]')
   await block.locator('summary').click()
   await expect(block.locator('[data-checkpoint-empty], [data-checkpoint-list]'), 'empty/list 二形其一').toBeVisible({ timeout: 30_000 })

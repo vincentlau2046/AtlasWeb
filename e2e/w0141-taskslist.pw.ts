@@ -100,6 +100,8 @@ test('W-0141 活体：CLI 写项目列 → 宿主面板项目节可见（写后�
   }, { timeout: 30_000 }).toBeTruthy()
 
   // 项目节可见 + CLI 写入任务透传（写后读可见性闭合直证）。
+  await page.locator('.web-code-deliverables-title').click()
+  await page.locator('[data-panel-tab="tasks"]').click()
   const project = page.locator('[data-project-tasks]')
   await expect(project, '项目节在场（CLI 写 → 面板可见）').toBeVisible({ timeout: 60_000 })
   await expect(project).toContainText('项目列（CLI/TUI 共列）') // 源标签（C3-(a) 分列显文）

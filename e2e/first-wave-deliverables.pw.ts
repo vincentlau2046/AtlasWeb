@@ -81,10 +81,10 @@ test('installed app completes and reopens an isolated coding task', async ({ pag
     // R-B3-2：DeliverablesCard 随种子会话在场（种子 4 条纯文本 → 工具活动 0）
     // + 「转录推导」自陈面（F8 不造假条款：卡面自陈推导来源）。
     // 注：data-deliverables-activities 在卡面子 div（词表源 DeliverablesCard.tsx）。
+    await page.locator('.web-code-deliverables-title').click()
     const card = page.locator('[data-deliverables]')
     await expect(card).toBeVisible()
     await expect(page.locator('[data-deliverables-activities]')).toHaveAttribute('data-deliverables-activities', '0')
-    await page.locator('[data-deliverables] > summary').click()
     await expect(page.locator('[data-deliverables-derived]')).toBeVisible()
 
     // 提交真实任务 → running（UI 发送，非 wire 旁路）。
@@ -133,12 +133,12 @@ test('installed app completes and reopens an isolated coding task', async ({ pag
     await page.reload()
     await expect(page.locator('[data-transcript]')).toContainText('calc.js', { timeout: 30_000 })
     await expect(page.locator('[data-status-strip]')).toBeVisible()
+    await page.locator('.web-code-deliverables-title').click()
     const reopenedCard = page.locator('[data-deliverables]')
     await expect(reopenedCard).toBeVisible()
     await expect
       .poll(async () => Number(await page.locator('[data-deliverables-activities]').getAttribute('data-deliverables-activities')), { timeout: 30_000 })
       .toBeGreaterThanOrEqual(1)
-    await page.locator('[data-deliverables] > summary').click()
     await expect(page.locator('[data-deliverables-derived]')).toBeVisible()
   } finally {
     host.close()

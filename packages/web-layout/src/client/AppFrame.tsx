@@ -276,17 +276,31 @@ export function AppFrame({
   // 焦点归还须在收起提交之后：Esc 时按钮处于卸载态（打开→收起重挂载），
   // 事件内 focus() 落在旧节点上随卸载丢失——改由收起翻转的 effect 补焦。
   const sessionsButtonRef = useRef<HTMLButtonElement | null>(null)
+  const sidebarRef = useRef<HTMLDivElement>(null)
   const refocusOnCollapse = useRef(false)
+  const dismissSidebar = useCallback(() => {
+    refocusOnCollapse.current = true
+    actions.toggleSidebar()
+  }, [actions])
   useEffect(() => {
     if (sidebarCollapsed || !(drawer || narrow)) return
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return
-      refocusOnCollapse.current = true
-      actions.toggleSidebar()
+      if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('dialog:modal, [aria-modal="true"]')) return
+      dismissSidebar()
     }
+    // Navigation may be portaled into the sidebar from another slot.
+    const column = sidebarRef.current
+    const onSelect = (event: MouseEvent) => {
+      if (event.target instanceof Element && event.target.closest('[data-close-sidebar]')) dismissSidebar()
+    }
+    column?.querySelector<HTMLElement>('button:not(:disabled), input')?.focus()
+    column?.addEventListener('click', onSelect)
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [sidebarCollapsed, drawer, narrow, actions])
+    return () => {
+      column?.removeEventListener('click', onSelect)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [sidebarCollapsed, drawer, narrow, dismissSidebar])
   useEffect(() => {
     if (!sidebarCollapsed || !refocusOnCollapse.current) return
     refocusOnCollapse.current = false
@@ -343,7 +357,7 @@ export function AppFrame({
         usePanelInfo={usePanelInfo}
       />
       {drawer && <div className={css.drawerMask} data-sidebar-mask aria-hidden="true"
-        onClick={drawerOpen ? () => { actions.toggleSidebar() } : undefined} />}
+        onClick={drawerOpen ? dismissSidebar : undefined} />}
       {sidebarCollapsed && (
         <button
           ref={sessionsButtonRef}
@@ -355,9 +369,9 @@ export function AppFrame({
           会话
         </button>
       )}
-      <div className={css.sidebarCol}
+      <div className={css.sidebarCol} ref={sidebarRef}
         style={drawer ? { width: sidebarWidth } : undefined}
-        {...{ inert: drawer && sidebarCollapsed ? '' : undefined }}>
+        {...{ inert: sidebarCollapsed ? '' : undefined }}>
         {sidebar}
       </div>
       <>
