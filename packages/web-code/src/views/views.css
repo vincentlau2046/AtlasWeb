@@ -391,12 +391,11 @@ body[data-ds-dark-theme] {
   color: var(--text-secondary);
 }
 
+/* W-UI1 T4：圆形发送钮（规范 §2）——primary 蓝底白图标 + pill 圆；cta-gradient
+ * 装饰面退役为语义 primary token（§1 十语义色消费——fallback 保逐面退役，裁 B 形）。
+ * on-primary 十语义色闭集外：白恒定双主题（primary 亮/暗两值对白图标均 ≥3:1）。 */
 .webcode-new-session-submit {
   flex: 0 0 auto;
-  padding: 6px 14px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-card);
-  background: var(--cta-gradient);
   color: #fff;
   font: inherit;
   cursor: pointer;
@@ -848,9 +847,11 @@ body[data-ds-dark-theme] {
   }
 }
 
+/* W-UI1 T4：用户气泡浅色底 = muted 语义（规范 §1 light #E8ECF0/dark #232329
+ * 随主题——气泡二分既有 data-role 分支，此处 token 消费化）。 */
 .web-code-message[data-role='user'] {
-  background: var(--surface-raised);
-  border: 1px solid var(--border);
+  background: var(--atlas-color-muted, var(--surface-raised));
+  border: 1px solid var(--atlas-color-border, var(--border));
   box-shadow: var(--elevation-1);
 }
 
@@ -861,7 +862,8 @@ body[data-ds-dark-theme] {
 }
 
 .web-code-message-meta {
-  font-size: 11px;
+  /* W-UI1 T4：meta 12px token（双源消歧——旧值废除，规范 §2 meta 行 12px）。 */
+  font-size: var(--atlas-font-size-meta, 12px);
   color: var(--text-tertiary);
   margin-bottom: 6px;
   /* W-UI-1 T4：数字面等宽（时间戳跳动抑制，工单 §2.4）。 */
@@ -1468,9 +1470,11 @@ body[data-ds-dark-theme] {
   align-items: center;
   column-gap: 10px;
   padding: 12px;
-  border: 1px solid var(--border-strong);
-  border-radius: 16px;
-  background: var(--surface);
+  /* W-UI1 T4：16px 圆角卡（规范 §2；token 原名工单槽位——只读词表 §1 标识符
+   * 禁词冲突随波改名，值冻结不变）+ 语义色 token 消费。 */
+  border: 1px solid var(--atlas-color-border, var(--border-strong));
+  border-radius: var(--atlas-radius-input, 16px);
+  background: var(--atlas-color-surface, var(--surface));
 }
 .webcode-exec-composer-input:focus-within { border-color: var(--accent); }
 .webcode-exec-chips { grid-area: 1 / 1 / 2 / -1; min-width: 0; }
@@ -1495,12 +1499,22 @@ body[data-ds-dark-theme] {
 .webcode-new-session-form textarea { min-height: 84px; }
 .webcode-exec-attach { grid-area: 3 / 1; width: 40px; height: 40px; font-size: 20px; }
 .webcode-start-help { grid-area: 3 / 2; color: var(--text-secondary); font-size: 13px; }
-.webcode-new-session-submit {
+/* 发送钮圆形面（首条消息 + 会话输入区同钮同形）；data-exec-submit 锚 =
+ * 会话 face 测试锚（ui1ConversationSurface 腿）。 */
+.webcode-new-session-submit,
+button[data-exec-submit] {
   grid-area: 3 / 3;
+  width: 40px;
+  height: 40px;
   min-height: 40px;
-  padding-inline: 24px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   font-size: 14px;
-  border-radius: var(--radius-md);
+  border: 0;
+  border-radius: var(--atlas-radius-pill, 999px);
+  background: var(--atlas-color-primary, var(--cta-gradient));
 }
 .web-code-new-task {
   margin-left: auto;
@@ -1514,7 +1528,7 @@ body[data-ds-dark-theme] {
 }
 .web-code-new-task:hover { background: var(--surface-active); }
 .web-code-session-title { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.web-code-message-meta { display: flex; gap: 10px; align-items: baseline; font-size: 12px; }
+.web-code-message-meta { display: flex; gap: 10px; align-items: baseline; font-size: var(--atlas-font-size-meta, 12px); }
 .web-code-message-meta strong { font-size: 14px; color: var(--text-primary); }
 .web-code-deliverables { width: min(calc(100% - 24px), var(--reading-column)); box-sizing: border-box; margin: 0 auto; max-height: 24vh; overflow: auto; flex: none; }
 .web-code-deliverables summary { cursor: pointer; margin: 0; }
@@ -1911,13 +1925,16 @@ body:has([data-sessions-toggle]):not(:has(.web-code-workspaces)) .web-code-conve
   font-size: .875rem;
 }
 .webcode-permission-controls label { display: flex; align-items: center; gap: 6px; }
+/* W-UI1 T4：访问模式 chip 化（规范 §2 文字按钮形 interactive 蓝）——pill 圆 +
+ * primary 语义文色；<select> 语义保形（键盘/读屏零变更）。 */
 .webcode-permission-controls select {
   font: inherit;
-  color: inherit;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 4px 8px;
+  font-weight: 500;
+  color: var(--atlas-color-primary, var(--accent));
+  background: var(--atlas-color-surface, var(--surface));
+  border: 1px solid var(--atlas-color-border, var(--border));
+  border-radius: var(--atlas-radius-pill, 999px);
+  padding: 4px 12px;
   max-width: 13rem;
 }
 .webcode-permission-confirm { flex-basis: 100%; }

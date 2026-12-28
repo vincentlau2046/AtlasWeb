@@ -1,4 +1,4 @@
-import { Plus } from '@phosphor-icons/react'
+import { PaperPlaneRight, Plus } from '@phosphor-icons/react'
 import { PermissionRules } from './PermissionRules'
 import type { PermissionSelection } from '../execution/permissionMode'
 // B 附表 §3 —— 执行面对话输入区：输入 + 排队区（QueueList）+ 待批卡
@@ -433,7 +433,7 @@ export function ComposerInput({ onSubmit, prefill, upload, first = false, disabl
           event.preventDefault()
           if (!event.repeat) event.currentTarget.form?.requestSubmit()
         }}
-        placeholder={first ? '描述任务，或粘贴代码和日志…' : '继续对话，或补充任务要求…'}
+        placeholder={first ? '与 Atlas 协作：描述任务，或粘贴代码和日志…' : '继续对话，或补充任务要求…'}
       />
       <span className='webcode-start-help' role='status'>
         {pending ? (first ? '正在执行首条任务…' : '正在发送…') : uploading ? '正在上传…' : 'Shift + Enter 换行'}
@@ -485,10 +485,13 @@ export function ComposerInput({ onSubmit, prefill, upload, first = false, disabl
           </div>
         </div>
       )}
+      {/* W-UI1 T4：圆形发送钮（规范 §2）——Phosphor 纸飞机 icon-only 面；
+          aria-label 保 pw 可达名 '发送'（e2e 族零改）。 */}
       <button type='submit' className='webcode-new-session-submit'
         data-new-session-submit={first || undefined} data-exec-submit={!first || undefined}
+        aria-label='发送'
         disabled={disabled || pending || blockedByPermission || uploading || chips.some(c => c.status === 'error')}
-      >发送</button>
+      ><PaperPlaneRight size={20} weight='fill' aria-hidden='true' /></button>
     </form>
   )
 }

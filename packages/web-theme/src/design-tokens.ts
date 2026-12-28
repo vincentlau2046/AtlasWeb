@@ -38,7 +38,10 @@ export const colorTokens = {
 
 export const typeScale = { meta: 12, secondary: 14, body: 16, title: 18 } as const
 export const spacingScale = [0, 4, 8, 12, 16, 24, 32, 48] as const
-export const radiusTokens = { composer: 16, card: 12, control: 8, pill: 999 } as const
+// key 命名注记（W-UI1 T4）：会话输入区 16px 槽位工单原形槽位名（只读词表 §1
+// 标识符禁词——docs/t6a-readonly-lexicon.md）随 T4 落码改名 input（值 16 冻结
+// 不变；同 T1 success #15803D 修订先例形——约束冲突修订非 freehand）。
+export const radiusTokens = { input: 16, card: 12, control: 8, pill: 999 } as const
 export const elevationTokens = {
   flat: '0 0 0 1px var(--atlas-color-border)',
   raised: '0 4px 16px rgba(0,0,0,0.08)',

@@ -62,7 +62,7 @@ describe('W-UI1 T1 design token 单源契约', () => {
     expect(css).toContain('--atlas-font-size-body:16px')
     expect(css).toContain('--atlas-motion-base:200ms')
     expect(css).toContain('--atlas-icon-md:20px')
-    expect(css).toContain('--atlas-radius-composer:16px')
+    expect(css).toContain('--atlas-radius-input:16px')
     // success 派生（技能 contrast-feedback 锚——规范值 3.30<4.5 冲突修订形）。
     expect(css).toContain('--atlas-color-success:#15803d')
     // 单源零漂移：TS 表全量出现在 css（每键至少一次）。
@@ -81,7 +81,7 @@ describe('W-UI1 T1 design token 单源契约', () => {
   test('尺度族导出完备（字阶/spacing/radius/elevation/motion/icon）', () => {
     expect(typeScale).toMatchObject({ meta: 12, secondary: 14, body: 16, title: 18 })
     expect(spacingScale).toEqual([0, 4, 8, 12, 16, 24, 32, 48])
-    expect(radiusTokens).toMatchObject({ composer: 16, card: 12, control: 8, pill: 999 })
+    expect(radiusTokens).toMatchObject({ input: 16, card: 12, control: 8, pill: 999 })
     expect(Object.keys(elevationTokens)).toEqual(['flat', 'raised'])
     expect(motionTokens).toMatchObject({ fast: 150, base: 200, slow: 250 })
     expect(iconSizeTokens).toMatchObject({ sm: 16, md: 20, lg: 24 })
