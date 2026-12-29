@@ -17,7 +17,7 @@ test('模型在输入框右下角，排队续轮使用提交时的模型', async
   try {
     await page.setViewportSize({ width: 850, height: 800 })
     await page.goto(env.redeemUrl)
-    const picker = page.locator('[data-composer-model]')
+    const picker = page.locator('[data-input-model]')
     const firstInput = page.getByRole('textbox', { name: '首条消息' })
     const send = page.getByRole('button', { name: '发送', exact: true })
     const modelOne = 'inferfabric/MockModel-1'
@@ -45,7 +45,7 @@ test('模型在输入框右下角，排队续轮使用提交时的模型', async
     // A later selection must not overwrite a queued request or the running turn.
     await picker.selectOption(modelOne)
     await approval.click()
-    await expect(page.getByText('SWITCHED', { exact: true })).toBeVisible({ timeout: 60_000 })
+    await expect(page.locator('[data-transcript]').getByText('SWITCHED', { exact: true })).toBeVisible({ timeout: 60_000 })
     const calls = readFileSync(env.mockCountFile, 'utf8').trim().split('\n').map(line => JSON.parse(line))
     expect(calls.filter(call => ['w47_write', 'w47_final', 'text:SWITCHED'].includes(call.kind))
       .map(call => [call.kind, call.model])).toEqual([

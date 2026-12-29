@@ -39,8 +39,8 @@ export function ComposerModel({ catalog, value, onChange, disabled, running }: {
     : '跟随引擎默认'
   const label = running ? '下一轮模型' : '模型'
   return (
-    <select className="webcode-composer-model" aria-label={label} title={label + (running ? '（当前回合保持原模型）' : '')}
-      data-composer-model value={value} disabled={disabled || (choices.length === 0 && !value)}
+    <select className="webcode-input-model" aria-label={label} title={label + (running ? '（当前回合保持原模型）' : '')}
+      data-input-model value={value} disabled={disabled || (choices.length === 0 && !value)}
       onChange={event => onChange(event.currentTarget.value)}>
       <option value="">{defaultLabel}</option>
       {value && !choices.some(choice => choice.ref === value) && <option value={value} disabled>{value}（已不可用）</option>}

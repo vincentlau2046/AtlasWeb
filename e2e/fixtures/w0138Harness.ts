@@ -89,7 +89,7 @@ export function writeSeedSettings(configDir: string, mockPort: number, modelId: 
     },
     modelRoles: {
       small: { provider: 'inferfabric', models: [{ model: `inferfabric/${modelId}` }] },
-      fast: { provider: 'inferfabric', models: [{ model: `inferfabric/${modelId}` }] },
+      fast: { provider: 'inferfabric', models: [{ model: `inferfabric/${alternateModelId ?? modelId}` }] },
       premium: { provider: 'inferfabric', models: [{ model: `inferfabric/${modelId}` }] },
     },
   }

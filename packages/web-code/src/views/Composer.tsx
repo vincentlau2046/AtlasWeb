@@ -497,7 +497,7 @@ export function ComposerInput({ modelControl, modelUnavailable, onSubmit, prefil
       )}
       {/* W-UI1 T4：圆形发送钮（规范 §2）——Phosphor 纸飞机 icon-only 面；
           aria-label 保 pw 可达名 '发送'（e2e 族零改）。 */}
-      <div className='webcode-composer-actions'>
+      <div className='webcode-input-actions'>
         {modelControl}
         <button type='submit' className='webcode-new-session-submit'
           data-new-session-submit={first || undefined} data-exec-submit={!first || undefined}
