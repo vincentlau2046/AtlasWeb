@@ -1,9 +1,9 @@
 // Adapted from dsh@dsh-v0.2.2-rc.2 packages/client/ui-layout/src/client/columns.ts (MIT).
-// Verbatim port (column geometry constants + solve). MIT license; original dsh header below.
+// MIT license; original dsh header below.
 /**
  * Normal column geometry: the right column shrinks, then loses its track,
- * before the center drops below its minimum. The sidebar never concedes here;
- * AppFrame supplies its effective preference after responsive collapse.
+ * before the center drops below its minimum. On compact frames the sidebar
+ * temporarily gives up width while keeping the stored preference.
  */
 
 /** Resolved widths for one frame. */
@@ -19,12 +19,10 @@ export const SIDEBAR_MAX = 420
 export const SIDEBAR_DEFAULT = 300 // W-UI1 §2：Codex 对齐 ~300px（用户拖拽 264-420 不变）
 /** Closed-sidebar rail: a 24px icon column between 16px horizontal paddings. */
 export const SIDEBAR_COLLAPSED = 56
-/** Frame width below which the sidebar overlays the main content without a rail. */
-export const SIDEBAR_DRAWER_BREAKPOINT = 768
-/** Viewport width below which the sidebar auto-collapses to the rail (deepsuite
- * LG breakpoint); a manual toggle below it re-expands over the squeezed center
- * (stores.ts narrowExpanded). */
-export const SIDEBAR_AUTO_COLLAPSE = 1024
+/** Preserve space for the conversation before adding any details panel. */
+export const SIDEBAR_CENTER_MIN = 480
+/** A 240px sidebar and a 480px conversation fit side by side from here. */
+export const SIDEBAR_DRAWER_BREAKPOINT = SIDEBAR_CENTER_MIN + 240
 /** Right column drag clamp floor. */
 export const RIGHTBAR_MIN = 300
 /** Maximum normal right panel width as a fraction of the frame. */
@@ -57,7 +55,9 @@ export function clampWidth(px: number, min: number, max: number): number {
 export function computeColumns(
   viewport: number, sidebar: number, rightbar: number, collapsedWidth = SIDEBAR_COLLAPSED, centeredSidebar = false,
 ): Columns {
-  const s = sidebar === 0 ? collapsedWidth : centeredSidebar ? viewport / 2 : clampWidth(sidebar, SIDEBAR_MIN, SIDEBAR_MAX)
+  const preferredSidebar = clampWidth(sidebar, SIDEBAR_MIN, SIDEBAR_MAX)
+  const sidebarLimit = viewport >= SIDEBAR_DRAWER_BREAKPOINT ? viewport - SIDEBAR_CENTER_MIN : SIDEBAR_MAX
+  const s = sidebar === 0 ? collapsedWidth : centeredSidebar ? viewport / 2 : Math.min(preferredSidebar, sidebarLimit)
   const available = viewport - s - CENTER_MIN
   const r = rightbar === 0 || available < RIGHTBAR_MIN
     ? 0
