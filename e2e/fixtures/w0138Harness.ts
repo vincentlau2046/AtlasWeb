@@ -73,7 +73,7 @@ interface W0138Options {
  *  mock 恒 200 无模型校验，列表外 id 会被引擎 fallback 跑通，故用 provider 悬空形）。
  *  autoCapable = 模型条目 +supportsAutoMode（T06 扩展 F 腿：capabilities auto.available
  *  门二键之二；引擎 zod schema 字段，dist 反编译实证）。 */
-export function writeSeedSettings(configDir: string, mockPort: number, modelId: string, autoCapable = false): void {
+export function writeSeedSettings(configDir: string, mockPort: number, modelId: string, autoCapable = false, alternateModelId?: string): void {
   mkdirSync(configDir, { recursive: true })
   const unset = modelId === '__unset__'
   const settings = {
@@ -83,12 +83,13 @@ export function writeSeedSettings(configDir: string, mockPort: number, modelId: 
         baseURL: `http://127.0.0.1:${mockPort}/v1`,
         apiKey: 'e2e-test-placeholder-not-a-real-key',
         api: 'openai-completions',
-        models: [{ id: modelId, ...(autoCapable ? { supportsAutoMode: true } : {}) }],
+        models: [{ id: modelId, ...(autoCapable ? { supportsAutoMode: true } : {}) },
+          ...(alternateModelId ? [{ id: alternateModelId }] : [])],
       },
     },
     modelRoles: {
       small: { provider: 'inferfabric', models: [{ model: `inferfabric/${modelId}` }] },
-      fast: { provider: 'inferfabric', models: [{ model: `inferfabric/${modelId}` }] },
+      fast: { provider: 'inferfabric', models: [{ model: `inferfabric/${alternateModelId ?? modelId}` }] },
       premium: { provider: 'inferfabric', models: [{ model: `inferfabric/${modelId}` }] },
     },
   }
@@ -179,6 +180,8 @@ export async function startW0138Env(opts: {
   webTgz: string
   codeTgz: string
   modelId?: string
+  alternateModelId?: string
+  personal?: boolean
   /** marker 绝对路径（mock touch 目标；腿侧断言存在性）。 */
   markerPath: string
   /** T06 扩展 F 腿：信任种子（`<cfgDir>/.atlas.json` projects[<workspace realpath>].
@@ -200,7 +203,8 @@ export async function startW0138Env(opts: {
 
   const countFile = join(root, 'mock-counts.jsonl')
   const mock = spawn(process.execPath, [join(REPO_ROOT, 'e2e', 'fixtures', 'w0138-mock-model.mjs')], {
-    env: { ...process.env, MOCK_PORT: '0', MOCK_COUNT_FILE: countFile, MOCK_MARKER: opts.markerPath },
+    env: { ...process.env, MOCK_PORT: '0', MOCK_COUNT_FILE: countFile, MOCK_MARKER: opts.markerPath,
+      MOCK_ALTERNATE_MODEL: opts.alternateModelId ?? '' },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
   registerChild(mock, 'w0138 mock model')
@@ -217,7 +221,7 @@ export async function startW0138Env(opts: {
   })
   const mockPort = await mockReady
   const modelId = opts.modelId ?? 'MockModel-1'
-  writeSeedSettings(configDir, mockPort, modelId)
+  writeSeedSettings(configDir, mockPort, modelId, false, opts.alternateModelId)
   // T06 扩展 F 腿分段探针（review 硬要求）——每段隔离一门，实证定谳：
   // A 无信任种子（有模型）→ workspace_untrusted（信任门）；
   // B +信任种子 +无模型形（'__unset__'，C 腿同款构造）→ model_unsupported
@@ -268,8 +272,9 @@ export async function startW0138Env(opts: {
     '--session-ttl-ms', '3600000',
   ], {
     cwd: workspaceDir,
-    env: { ...process.env, HOME: homeDir, ATLAS_CONFIG_DIR: configDir, PATH: execPath },
-    stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...process.env, HOME: homeDir, ATLAS_CONFIG_DIR: configDir, PATH: execPath,
+      ...(opts.personal ? { ATLASWEB_PERSONAL: '1' } : {}) },
+    stdio: opts.personal ? ['ignore', 'pipe', 'pipe', 'ipc'] : ['ignore', 'pipe', 'pipe'],
   })
   registerChild(host, 'w0138 repro host')
   const ready = await waitForReady(host, opts.readyTimeoutMs ?? 30_000)

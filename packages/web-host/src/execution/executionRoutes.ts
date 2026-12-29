@@ -345,13 +345,17 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
       // 纯净 payload）；原 command 对象零变异（调用方复用面安全）。
       // 非 turn.submit 命令 attachments 零语义（仅首发/续回合携件）。
       let permissionMode: PermissionMode = 'default'
+      let selectedModel: string | undefined
       let forwarded = command
       let attachmentFiles: Awaited<ReturnType<typeof captureAttachments>> = []
       let attachmentRoot: string | undefined
       let submitId: string | undefined
       if (command.type === 'turn.submit') {
-        const denied = await modelRejection(command.bind.workspaceId)
+        const model = (command.payload as { model?: unknown } | undefined)?.model
+        if (model !== undefined && !options.upstream.handleSubmit) return rejectModel('invalidModel')
+        const denied = await modelRejection(command.bind.workspaceId, model)
         if (denied) return rejectModel(denied)
+        selectedModel = typeof model === 'string' ? model : undefined
         const payload = command.payload as { text?: unknown; attachments?: unknown; references?: unknown; submitId?: unknown; permissionMode?: unknown; bypassConfirmed?: unknown; authorizationRevision?: unknown } | undefined
         // W2-T2 宿主授权态唯一依据（接缝显文；安全复审 fail-closed 裁定
         // 2026-12-21）：bypass 提交必经宿主 store 确认态（actor 绑）+
@@ -377,7 +381,7 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
             return { status: 409, body: { code: 'stalePermissionRevision', message: `authorizationRevision ${rev} ≠ 宿主现值 ${gateEntry.revision}`, retryable: false } }
           }
         }
-        const permission = await permissionSelection(command.bind.workspaceId, payload?.permissionMode, payload?.bypassConfirmed, local)
+        const permission = await permissionSelection(command.bind.workspaceId, payload?.permissionMode, payload?.bypassConfirmed, local, selectedModel)
         if (permission.error) return rejectPermission(permission.error)
         permissionMode = permission.mode
         if (payload !== null && typeof payload === 'object' && (payload.attachments !== undefined || payload.references !== undefined)) {
@@ -409,12 +413,12 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
         }
       }
       if (forwarded.type === 'turn.submit' && forwarded.payload && typeof forwarded.payload === 'object') {
-        const { permissionMode: _mode, bypassConfirmed: _confirmed, ...payload } = forwarded.payload as typeof forwarded.payload
-          & { permissionMode?: unknown; bypassConfirmed?: unknown }
+        const { permissionMode: _mode, bypassConfirmed: _confirmed, model: _model, ...payload } = forwarded.payload as typeof forwarded.payload
+          & { permissionMode?: unknown; bypassConfirmed?: unknown; model?: unknown }
         forwarded = { ...forwarded, payload }
       }
       const result = forwarded.type === 'turn.submit' && options.upstream.handleSubmit
-        ? await options.upstream.handleSubmit(forwarded, permissionMode)
+        ? await options.upstream.handleSubmit(forwarded, permissionMode, selectedModel)
         : await options.upstream.handleCommand(forwarded)
       if ('type' in result && submitId && attachmentRoot) saveAttachments(options.deliveryStorage, attachmentRoot, command.bind.sessionId, submitId, attachmentFiles)
       if ('type' in result) return { status: 200, body: result } // WebExecutionEvent

@@ -51,6 +51,8 @@ export const approvalLabels = {
 } as const
 
 export interface ComposerProps {
+  modelControl?: React.ReactNode
+  modelUnavailable?: boolean
   draft?: TaskDraft
   phase: ExecutionPhase
   queue: ExecutionStatusModel['queue']
@@ -116,7 +118,7 @@ export function saveRuleFailureMessage(error: string | undefined, decision?: str
   return `${saveRuleCause(error)}本次执行状态：${state}。`
 }
 
-export function Composer({ draft, phase, queue, disconnected, autoAvailable, autoReason, autoDiagnostic, bypassAvailable, permissionStatus, rulesAvailable, approvalScope, pendingApprovals, settledApprovals, planArms, planDecisions, onLoadPlanArm, modeLabel, commandError, prefill, onSubmit, onCancel, onRemove, onDecide, upload, permissionValue, bypassEnabled, permissionUnconfirmed, authorizationRevision, draftKey, onPermissionSelect, onBypassConfirm, onBypassExit }: ComposerProps) {
+export function Composer({ modelControl, modelUnavailable, draft, phase, queue, disconnected, autoAvailable, autoReason, autoDiagnostic, bypassAvailable, permissionStatus, rulesAvailable, approvalScope, pendingApprovals, settledApprovals, planArms, planDecisions, onLoadPlanArm, modeLabel, commandError, prefill, onSubmit, onCancel, onRemove, onDecide, upload, permissionValue, bypassEnabled, permissionUnconfirmed, authorizationRevision, draftKey, onPermissionSelect, onBypassConfirm, onBypassExit }: ComposerProps) {
   const [ruleBusy, setRuleBusy] = useState<string>()
   const [ruleMessage, setRuleMessage] = useState('')
   const [ruleRevision, setRuleRevision] = useState(0)
@@ -173,7 +175,7 @@ export function Composer({ draft, phase, queue, disconnected, autoAvailable, aut
         </div>
       )}
       {ruleMessage && <div role="status">{ruleMessage}</div>}
-      <ComposerInput autoAvailable={autoAvailable} autoReason={autoReason} autoDiagnostic={autoDiagnostic} bypassAvailable={bypassAvailable} permissionStatus={permissionStatus} disabled={disconnected} draft={draft} onSubmit={onSubmit} prefill={prefill} upload={upload}
+      <ComposerInput modelControl={modelControl} modelUnavailable={modelUnavailable} autoAvailable={autoAvailable} autoReason={autoReason} autoDiagnostic={autoDiagnostic} bypassAvailable={bypassAvailable} permissionStatus={permissionStatus} disabled={disconnected} draft={draft} onSubmit={onSubmit} prefill={prefill} upload={upload}
         permissionValue={permissionValue} bypassEnabled={bypassEnabled} permissionUnconfirmed={permissionUnconfirmed} authorizationRevision={authorizationRevision} draftKey={draftKey} onPermissionSelect={onPermissionSelect} onBypassConfirm={onBypassConfirm} onBypassExit={onBypassExit} />
     </div>
   )
@@ -191,7 +193,9 @@ function extLabel(name: string): string {
   return (ext.length > 0 ? ext : 'file').toUpperCase().slice(0, 4)
 }
 
-export function ComposerInput({ onSubmit, prefill, upload, first = false, disabled = false, draft, autoAvailable, autoReason, autoDiagnostic, bypassAvailable, permissionStatus, permissionValue = 'default', bypassEnabled = false, permissionUnconfirmed, authorizationRevision, draftKey, onPermissionSelect, onBypassConfirm, onBypassExit }: {
+export function ComposerInput({ modelControl, modelUnavailable, onSubmit, prefill, upload, first = false, disabled = false, draft, autoAvailable, autoReason, autoDiagnostic, bypassAvailable, permissionStatus, permissionValue = 'default', bypassEnabled = false, permissionUnconfirmed, authorizationRevision, draftKey, onPermissionSelect, onBypassConfirm, onBypassExit }: {
+  modelControl?: React.ReactNode
+  modelUnavailable?: boolean
   first?: boolean
   autoAvailable?: boolean
   autoReason?: string
@@ -342,7 +346,7 @@ export function ComposerInput({ onSubmit, prefill, upload, first = false, disabl
       aria-busy={pending}
       onSubmit={event => {
         event.preventDefault()
-        if (pending || disabled || blockedByPermission || uploading || chips.some(c => c.status === 'error')) return
+        if (pending || disabled || modelUnavailable || blockedByPermission || uploading || chips.some(c => c.status === 'error')) return
         if (!text.trim() && !readyRels.length) {
           inputRef.current?.focus()
           return
@@ -493,11 +497,14 @@ export function ComposerInput({ onSubmit, prefill, upload, first = false, disabl
       )}
       {/* W-UI1 T4：圆形发送钮（规范 §2）——Phosphor 纸飞机 icon-only 面；
           aria-label 保 pw 可达名 '发送'（e2e 族零改）。 */}
-      <button type='submit' className='webcode-new-session-submit'
-        data-new-session-submit={first || undefined} data-exec-submit={!first || undefined}
-        aria-label='发送'
-        disabled={disabled || pending || blockedByPermission || uploading || chips.some(c => c.status === 'error')}
-      ><PaperPlaneRight size={20} weight='fill' aria-hidden='true' /></button>
+      <div className='webcode-input-actions'>
+        {modelControl}
+        <button type='submit' className='webcode-new-session-submit'
+          data-new-session-submit={first || undefined} data-exec-submit={!first || undefined}
+          aria-label='发送'
+          disabled={disabled || modelUnavailable || pending || blockedByPermission || uploading || chips.some(c => c.status === 'error')}
+        ><PaperPlaneRight size={20} weight='fill' aria-hidden='true' /></button>
+      </div>
     </form>
   )
 }

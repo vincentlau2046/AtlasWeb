@@ -153,7 +153,7 @@ export class ExecutionController {
   private readonly seenEventIds = new Set<string>()
   private streamAbort: AbortController | undefined
   private attachGen = 0
-  private lastSubmit: { submitId: string; text: string } | undefined
+  private lastSubmit: { submitId: string; text: string; model?: string } | undefined
 
   constructor(
     private readonly transport: ExecutionTransport,
@@ -253,15 +253,16 @@ export class ExecutionController {
   /** 提交回合：submitId 客户端产一次（UUID）；reuse=true 复用上一次（E3 幂等重试）。
    *  W-UPLOAD-1 T3：attachments 透传（host 组 prompt 面；空数组 = 键不落
    *  wire 与零附件同形——wire 协议零新增回归守）。 */
-  async submit(text: string, opts?: { reuseLastSubmitId?: boolean; attachments?: string[]; references?: string[]; permission?: PermissionSelection }): Promise<{ submitId: string }> {
+  async submit(text: string, opts?: { reuseLastSubmitId?: boolean; attachments?: string[]; references?: string[]; permission?: PermissionSelection; model?: string }): Promise<{ submitId: string }> {
     const binding = this.requireReady()
     const reuse = opts?.reuseLastSubmitId === true && this.lastSubmit !== undefined
     const submitId = reuse ? this.lastSubmit!.submitId : crypto.randomUUID()
-    this.lastSubmit = { submitId, text }
+    const model = reuse ? this.lastSubmit!.model : opts?.model
+    this.lastSubmit = { submitId, text, model }
     const attachments = opts?.attachments
     await this.postCommand('turn.submit', '/execution/turn.submit',
       { workspaceId: binding.workspaceId, sessionId: binding.sessionId },
-      { submitId, text, ...opts?.permission, ...(opts?.references?.length ? { references: opts.references } : {}), ...(attachments !== undefined && attachments.length > 0 ? { attachments } : {}) })
+      { submitId, text, ...opts?.permission, ...(model !== undefined ? { model } : {}), ...(opts?.references?.length ? { references: opts.references } : {}), ...(attachments !== undefined && attachments.length > 0 ? { attachments } : {}) })
     return { submitId }
   }
 

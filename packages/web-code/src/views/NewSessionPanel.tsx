@@ -1,5 +1,6 @@
 import { permissionReason, usePermissionMode, type PermissionSelection } from '../execution/permissionMode'
 import { useEffect, useState } from 'react'
+import { ComposerModel, useModelCatalog } from './ComposerModel'
 import { ComposerInput, type AttachmentUploader, type TaskDraft } from './Composer.tsx'
 
 export interface NewSessionPanelProps {
@@ -54,25 +55,10 @@ export function NewSessionPanel({ transport, draft, upload, workspaces, selected
   }, [transport, attempt])
   const workspaceId = resolveCreateWorkspace(workspaces, selectedWorkspaceId)
   const permissions = usePermissionMode(transport ? workspaceId ?? undefined : undefined)
-  const [catalog, setCatalog] = useState<{
-    workspaceId: string; state: string; choices?: Array<{ ref: string; displayName: string; selectable: boolean; credentialStatus: string }>
-    effectiveDefault?: { status: string; ref?: string }
-  }>()
+  const current = useModelCatalog(transport, workspaceId, attempt)
   const [selection, setSelection] = useState<{ workspaceId: string; ref: string }>()
   const model = selection && selection.workspaceId === workspaceId ? selection.ref : ''
-  const current = catalog?.workspaceId === workspaceId ? catalog : undefined
-  const models = current?.choices?.filter(choice => choice.selectable) ?? []
-  const modelAvailable = models.some(choice => choice.ref === model)
-  useEffect(() => {
-    if (!transport || !workspaceId) return
-    let active = true
-    setCatalog(undefined)
-    void transport.post('/execution/models', { workspaceId }).then(({ status, body }) => {
-      if (!active) return
-      setCatalog(status === 200 ? { ...(body as Omit<NonNullable<typeof catalog>, 'workspaceId'>), workspaceId } : { state: 'failed', workspaceId })
-    }).catch(() => { if (active) setCatalog({ state: 'failed', workspaceId }) })
-    return () => { active = false }
-  }, [transport, workspaceId, attempt])
+  const modelAvailable = current?.choices?.some(choice => choice.selectable && choice.ref === model)
   const [deriveOn, setDeriveOn] = useState(false)
   const [pending, setPending] = useState(false)
   if (!workspaces.length) return null
@@ -124,16 +110,10 @@ export function NewSessionPanel({ transport, draft, upload, workspaces, selected
       {current?.state === 'legacy' && <p>此版本 AtlasCode 仅支持跟随引擎默认模型。</p>}
       {current?.state === 'failed' && <p role='alert'>无法读取模型配置。 <button type='button' onClick={() => setAttempt(n => n + 1)}>重新读取</button></p>}
       {current?.state === 'ready' && current.effectiveDefault?.status === 'unavailable' && <p role='status'>当前默认模型不可用，请选择其他模型或检查引擎配置。</p>}
-      {(models.length > 0 || model) && <label className='webcode-new-session-derive'>
-        <span>首轮模型</span>
-        <select value={model} disabled={pending} onChange={event => { if (workspaceId) setSelection({ workspaceId, ref: event.currentTarget.value }) }}>
-          <option value=''>跟随 AtlasCode 默认{current?.effectiveDefault?.ref ? ' · ' + current.effectiveDefault.ref : ''}</option>
-          {model && !modelAvailable && <option value={model} disabled>{model}（已不可用）</option>}
-          {models.map(choice => <option key={choice.ref} value={choice.ref}>{choice.displayName}{choice.credentialStatus === 'missing' ? '（缺少凭据）' : ''}</option>)}
-        </select>
-      </label>}
       <ComposerInput
         first
+        modelControl={<ComposerModel catalog={current} value={model} disabled={pending || !workspaceId}
+          onChange={ref => { if (workspaceId) setSelection({ workspaceId, ref }) }} />}
         autoAvailable={permissions?.auto && (!model || permissions.model === model)}
         autoReason={model && permissions?.model !== model ? '所选模型未经验证' : permissionReason(permissions?.reason)}
         bypassAvailable={permissions?.bypass}
