@@ -51,3 +51,18 @@ test('delivery pairs successful edits and actual test exit codes within the sess
     await rm(foreign, { recursive: true, force: true })
   }
 })
+
+test('历史提问关闭和计划失效只返回分类计数', async () => {
+  const workspace = await mkdtemp(join(tmpdir(), 'delivery-errors-'))
+  try {
+    const rows = ['AskUserQuestion', 'ExitPlanMode'].flatMap((name, index) => [
+      { type: 'assistant', message: { content: [{ type: 'tool_use', id: name, name, input: { text: 'sensitive' } }] } },
+      { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: name, is_error: true,
+        content: index ? 'You are not in plan mode' : 'permission denied: ask stream closed before answer' }] } },
+    ])
+    await writeFile(join(workspace, 's.jsonl'), rows.map(r => JSON.stringify({ ...r, sessionId: 's', cwd: workspace })).join('\n'))
+    const result = await readDelivery(workspace, workspace, 's')
+    expect(result.interruptions).toEqual({ questions: 1, plans: 1 })
+    expect(JSON.stringify(result)).not.toContain('sensitive')
+  } finally { await rm(workspace, { recursive: true, force: true }) }
+})

@@ -219,12 +219,14 @@ export function shouldLoadPlanArm(planArm: PlanCardArm | undefined): boolean {
  */
 export function PlanCard({ approvalId, turnId, workspaceId, sessionId, planArm, planDecision, settledDecision, modeLabel, disabled, renderMode = 'raw', onLoadPlanArm, onDecide }: PlanCardProps & { renderMode?: 'raw' | 'safe' }) {
   const [mode, setMode] = useState<'raw' | 'safe'>(renderMode)
-  const [confirming, setConfirming] = useState(false)
+  const [confirming, setConfirming] = useState<string>()
   useEffect(() => {
     if (shouldLoadPlanArm(planArm)) onLoadPlanArm?.(approvalId)
   }, [approvalId, onLoadPlanArm, planArm])
   const view = planArm?.status === 'ready' ? planArm.view : undefined
   const approvable = view !== undefined && view.canApprove === true && view.contentState === 'complete' && typeof view.content === 'string'
+  const versionKey = JSON.stringify([workspaceId, sessionId, turnId, approvalId, view?.version])
+  useEffect(() => { setConfirming(undefined) }, [versionKey, disabled, approvable])
   const verifying = planDecision?.state === 'verifying'
   const sending = planDecision?.state === 'sending'
   const statusLine = settledDecision === 'approved' ? '已批准，等待执行'
@@ -236,6 +238,7 @@ export function PlanCard({ approvalId, turnId, workspaceId, sessionId, planArm, 
   return (
     <div tabIndex={-1} role='group' aria-label='计划审阅' className='webcode-exec-approval webcode-plan-card' data-exec-approval={approvalId} data-exec-approval-turn={turnId} data-plan-card>
       <span className='webcode-exec-approval-label'>计划审阅</span>
+      <p>仅确认当前版本。执行工具时仍按当前权限策略处理。</p>
       {planArm?.approvalChannel !== undefined && (
         <div className='webcode-plan-channel' data-plan-channel={planArm.approvalChannel.kind} data-plan-mode={modeLabel ?? ''}>
           {modeLabel !== undefined && modeLabel !== '' ? `${modeLabel} 模式 · ` : ''}审批通道 {planArm.approvalChannel.kind}
@@ -267,9 +270,9 @@ export function PlanCard({ approvalId, turnId, workspaceId, sessionId, planArm, 
       )}
       <div className='webcode-approval-actions'>
         <button disabled={disabled || sending || verifying} type='button' data-exec-deny={approvalId} onClick={() => onDecide(approvalId, 'denied')}>拒绝</button>
-        {approvable && !verifying && (confirming
-          ? <PlanConfirmFace shortcode={view!.version!.slice(0, 16)} onApprove={() => onDecide(approvalId, 'approved')} onCancel={() => setConfirming(false)} />
-          : <button disabled={disabled || sending} type='button' data-plan-approve-init onClick={() => setConfirming(true)}>批准此版</button>)}
+        {approvable && !verifying && !settledDecision && (confirming === versionKey && !disabled && !sending
+          ? <PlanConfirmFace shortcode={view!.version!.slice(0, 16)} onApprove={() => onDecide(approvalId, 'approved')} onCancel={() => setConfirming(undefined)} />
+          : <button disabled={disabled || sending} type='button' data-plan-approve-init onClick={() => setConfirming(versionKey)}>批准此版</button>)}
         {sending && <span data-plan-busy aria-live='polite'>决定提交中……</span>}
       </div>
     </div>
@@ -282,6 +285,7 @@ export function ApprovalCard({ approvalId, turnId, toolName, path, previewUrl, r
   if (toolName === 'ExitPlanMode') {
     return <PlanCard approvalId={approvalId} turnId={turnId} workspaceId={workspaceId ?? '…'} sessionId={sessionId ?? '…'} planArm={planArm} planDecision={planDecision} settledDecision={settledDecision} modeLabel={modeLabel} disabled={disabled} onLoadPlanArm={onLoadPlanArm} onDecide={onDecide} />
   }
+  const inFlight = planDecision?.state === 'sending' || planDecision?.state === 'verifying'
   const named = typeof toolName === 'string' && toolName.length > 0 && toolName !== 'unknown'
   const action = named ? approvalActions.get(toolName) ?? '使用 ' + toolName : '执行操作'
   const [detail, setDetail] = useState<{ url: string; command?: string; target?: string; purpose?: string; reason?: string; canApprove: boolean; offer?: { preview: string; scopes: string[] }; filePreview?: FilePreviewCardView }>()
@@ -335,22 +339,23 @@ export function ApprovalCard({ approvalId, turnId, toolName, path, previewUrl, r
         <ApprovalReasonLine reason={preview?.reason} />
         {explanation}
       </div>
+      {inFlight && <p role="status">{planDecision?.state === 'sending' ? '正在提交授权决定…' : '正在核实授权结果，请勿重复提交。'}</p>}
       {preview?.offer && canApprove && onSaveRule && <div className="webcode-rule-choice">
         <p>{preview.offer.preview}。即使规则保存失败，本次操作仍可能执行。</p>
         {preview.offer.scopes.includes('session') &&
-          <button type="button" disabled={disabled || ruleBusy} onClick={() => onSaveRule('session')}>本会话始终允许</button>}
+          <button type="button" disabled={disabled || inFlight || ruleBusy} onClick={() => onSaveRule('session')}>本会话始终允许</button>}
         {preview.offer.scopes.includes('workspace') &&
-          <button type="button" disabled={disabled || ruleBusy} onClick={() => setConfirmWorkspace(true)}>此工作区始终允许…</button>}
+          <button type="button" disabled={disabled || inFlight || ruleBusy} onClick={() => setConfirmWorkspace(true)}>此工作区始终允许…</button>}
         {confirmWorkspace && <fieldset>
           <legend>确认工作区授权</legend>
           <p>此工作区的新会话和派生会话也可匹配该规则。可在「授权规则」中撤销。</p>
-          <button type="button" disabled={disabled || ruleBusy} onClick={() => onSaveRule('workspace')}>批准本次并保存工作区规则</button>
+          <button type="button" disabled={disabled || inFlight || ruleBusy} onClick={() => onSaveRule('workspace')}>批准本次并保存工作区规则</button>
           <button type="button" onClick={() => setConfirmWorkspace(false)}>返回</button>
         </fieldset>}
       </div>}
       <div className="webcode-approval-actions">
-        <button disabled={disabled || ruleBusy} type="button" data-exec-deny={approvalId} onClick={() => onDecide(approvalId, 'denied')}>拒绝</button>
-        <button disabled={disabled || ruleBusy || !canApprove} type="button" data-exec-approve={approvalId} onClick={() => onDecide(approvalId, 'approved')}>仅允许本次</button>
+        <button disabled={disabled || inFlight || ruleBusy} type="button" data-exec-deny={approvalId} onClick={() => onDecide(approvalId, 'denied')}>拒绝</button>
+        <button disabled={disabled || inFlight || ruleBusy || !canApprove} type="button" data-exec-approve={approvalId} onClick={() => onDecide(approvalId, 'approved')}>仅允许本次</button>
       </div>
     </div>
   )

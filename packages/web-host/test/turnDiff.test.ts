@@ -66,3 +66,13 @@ for (const git of [true, false]) {
     } finally { await rm(dir, { recursive: true, force: true }) }
   })
 }
+
+test('only explicit, bounded, workspace-relative lists become delivery expectations', async () => {
+  const { requestedFiles } = await import('../src/execution/turnDiff')
+  expect(requestedFiles('同意\n交付文件：penguin-dash/index.html、penguin-dash/README.md'))
+    .toEqual(['penguin-dash/index.html', 'penguin-dash/README.md'])
+  for (const bad of ['../outside.ts', 'token.txt', '/etc/file.md', 'a\\b.ts', '.env', 'a.md,../b.md']) {
+    expect(requestedFiles('交付文件：' + bad)).toEqual([])
+  }
+  expect(requestedFiles('讨论 example.ts')).toEqual([])
+})

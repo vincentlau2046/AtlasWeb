@@ -21,9 +21,19 @@ export function deliveryPath(path: string) {
     && EXT_TEXT.has(path.split('.').pop()!.toLowerCase())
 }
 
+// A user-authored list is explicit. Never infer obligations from arbitrary
+// filenames in assistant prose, code samples or tool output.
+export function requestedFiles(text: string): string[] {
+  const line = /^(?:交付文件|预期文件|Deliverables)[：:][ \t]*([^\r\n]{1,2048})$/im.exec(text)?.[1]
+  if (!line) return []
+  const files = [...new Set(line.split(/[,，、]/).map(name => name.trim()))]
+  return files.length <= 12 && files.every(path => path.length <= 240 &&
+    !/[\\:*?"<>|\x00-\x1f]/.test(path) && deliveryPath(path)) ? files : []
+}
+
 type Snapshot = { skipped: Set<string>; files: Map<string, Buffer>; limited: boolean; git: boolean }
 type Change = { path: string; kind: 'added' | 'deleted' | 'modified'; patch?: string }
-type Report = { executionInstance?: string; turnId?: string; started: number; ended: number; changes: Change[]; limited: boolean; unavailable?: boolean }
+type Report = { requested?: string[]; outcome?: 'completed' | 'failed' | 'cancelled'; executionInstance?: string; turnId?: string; started: number; ended: number; changes: Change[]; limited: boolean; unavailable?: boolean }
 
 async function hasRepository(root: string) {
   for (let dir = root; ; dir = dirname(dir)) {
@@ -183,10 +193,16 @@ export function withTurnDiff(run: ExecutionTurnRunner, storage: string, workspac
     const before = await snapshot(root).catch(() => null)
     if (deps.signal.aborted) return 'cancelled'
     const started = Date.now()
+    let outcome: Report['outcome']
     try {
-      return await run(deps)
+      const result = await run(deps)
+      if (result === 'completed' || result === 'cancelled' || result === 'failed') outcome = result
+      return result
     } finally {
       const report: Report = { executionInstance, turnId: deps.bind.turnId, started, ended: Date.now(), changes: [], limited: false }
+      if (outcome) report.outcome = outcome
+      const requested = requestedFiles(deps.text)
+      if (requested.length) report.requested = requested
       try {
         if (!before || await realpath(dir) !== root) throw new Error('missing baseline')
         await compare(root, before, await snapshot(root), report)

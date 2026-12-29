@@ -295,36 +295,41 @@ export class ExecutionController {
     if (pending === undefined) {
       throw new Error(`approval "${approvalId}" is not pending — decide requires the owning turn binding (zero dispatch)`)
     }
+    const previous = this.model.getSnapshot().planDecisions[approvalId]
+    if (previous && previous.state !== 'failed') return
     this.patchPlanDecision(approvalId, { state: 'sending' })
-    const timeoutMs = this.options.decideTimeoutMs ?? 8_000
-    let outcome: 'ok' | 'failed' | 'timeout' = 'ok'
+    const current = () => {
+      const now = this.options.binding()
+      return now?.workspaceId === binding.workspaceId && now.sessionId === binding.sessionId &&
+        this.model.getSnapshot().pendingApprovals.some(p => p.approvalId === approvalId && p.turnId === pending.turnId)
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined
     try {
-      await new Promise<void>((resolve, reject) => {
-        const timer = setTimeout(() => { outcome = 'timeout'; resolve() }, timeoutMs)
+      const outcome = await Promise.race([
         this.postCommand('approval.decide', '/execution/approval.decide',
           { workspaceId: binding.workspaceId, sessionId: binding.sessionId, turnId: pending.turnId },
-          { approvalId, decision })
-          .then(() => { clearTimeout(timer); resolve() })
-          .catch(error => { clearTimeout(timer); if (outcome === 'ok') outcome = 'failed'; reject(error) })
-      })
-    } catch (error) {
-      // 迟到失败（超时已判 verifying 后 post 才 reject）→ 保持 verifying
-      // （决定可能已送达——禁重发，权威面 = settled 事件），rejection 已内联
-      // 处理零未处理悬置；仅未超时失败 = failed（决定未送达可重试）。
-      if (outcome === 'failed') {
-        this.patchPlanDecision(approvalId, { state: 'failed' })
-        throw error
+          { approvalId, decision }).then(() => 'accepted' as const),
+        new Promise<'timeout'>(resolve => {
+          timer = setTimeout(() => resolve('timeout'), this.options.decideTimeoutMs ?? 8_000)
+        }),
+      ])
+      if (!current()) return
+      if (outcome === 'timeout') {
+        this.patchPlanDecision(approvalId, { state: 'verifying' })
+        return
       }
+      const next = this.model.getSnapshot()
+      const planDecisions = { ...next.planDecisions }
+      delete planDecisions[approvalId]
+      this.model.set({ ...next, planDecisions })
+    } catch (error) {
+      if (current()) this.patchPlanDecision(approvalId, {
+        state: error instanceof Error && error.message.startsWith('approval.decide rejected: HTTP ') ? 'failed' : 'verifying',
+      })
+      throw error
+    } finally {
+      clearTimeout(timer)
     }
-    if (outcome === 'timeout') {
-      this.patchPlanDecision(approvalId, { state: 'verifying' })
-      return
-    }
-    // 成功回执 → 清在途态（权威面 = settled 事件投影）。
-    const next = this.model.getSnapshot()
-    const planDecisions = { ...next.planDecisions }
-    delete planDecisions[approvalId]
-    this.model.set({ ...next, planDecisions })
   }
 
   /** W43e：plan 决定在途状态写（身份键；不存在则建）。 */

@@ -13,6 +13,7 @@ import type { NavSection, OpenTarget, SessionListModel, SearchResultVM, SessionR
 /** Presentation props for the navigation column. */
 export interface NavigationColumnViewProps {
   sessions: SessionRowVM[]
+  currentStatus?: string
   /**
    * W-SIDE-1 T3：分节渲染（在场 → 置顶区/组区/rest 分节；缺省 undefined →
    * 现状扁平——零回归判据）。组头折叠 ephemeral v0（视图本地态，不持久化）。
@@ -125,6 +126,7 @@ export function NavigationColumnView(props: NavigationColumnViewProps) {
       >
         <span className='web-code-nav-title'>{session.title ?? '未命名会话'}</span>
         <span className='web-code-nav-meta'>
+          {props.selectedId === session.id && props.currentStatus && <strong>{props.currentStatus} · </strong>}
           {session.messageCount === null ? '' : `${session.messageCount} 条消息`}
           {session.updatedAt.length > 0 ? ` · ${session.updatedAt.slice(0, 10)}` : ''}
         </span>

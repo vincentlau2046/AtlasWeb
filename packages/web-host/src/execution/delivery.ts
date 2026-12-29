@@ -14,6 +14,7 @@ export async function readDelivery(storage: string, workspace: string, id: strin
   const root = await realpath(workspace)
   const workspacePaths = new Set([root, resolve(workspace)])
   const file = await open(join(storage, id + '.jsonl'), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+  const interruptions = { questions: 0, plans: 0 }
   const edits: Change[] = []
   const checks: Check[] = []
   const tools = new Map<string, ToolRecord>()
@@ -47,7 +48,7 @@ export async function readDelivery(storage: string, workspace: string, id: strin
               limited = true
             }
           }
-          if (block.name === 'Edit' || block.name === 'Bash') uses.set(block.id, block)
+          if (['Edit', 'Bash', 'AskUserQuestion', 'ExitPlanMode'].includes(block.name)) uses.set(block.id, block)
           continue
         }
         if (row.type !== 'user' || block?.type !== 'tool_result') continue
@@ -56,6 +57,11 @@ export async function readDelivery(storage: string, workspace: string, id: strin
         const use = uses.get(block.tool_use_id)
         uses.delete(block.tool_use_id)
         if (!use || typeof block.content !== 'string') continue
+        if (use.name === 'AskUserQuestion' || use.name === 'ExitPlanMode') {
+          if (block.is_error && use.name === 'AskUserQuestion' && block.content.includes('ask stream closed before answer')) interruptions.questions++
+          if (block.is_error && use.name === 'ExitPlanMode' && block.content.includes('You are not in plan mode')) interruptions.plans++
+          continue
+        }
         const input = use.input as Record<string, unknown> | undefined
         if (use.name === 'Bash') {
           const command = input?.command
@@ -80,6 +86,6 @@ export async function readDelivery(storage: string, workspace: string, id: strin
     }
     if (!matchesWorkspace) throw new Error('transcript does not belong to workspace')
     const turns = readDeliveryTurns(storage, root, id, executionInstance)
-    return { edits, checks, ...(tools.size ? { tools: [...tools.values()] } : {}), limited, ...(turns.length ? { turns } : {}) }
+    return { edits, checks, ...(interruptions.questions || interruptions.plans ? { interruptions } : {}), ...(tools.size ? { tools: [...tools.values()] } : {}), limited, ...(turns.length ? { turns } : {}) }
   } finally { await file.close() }
 }

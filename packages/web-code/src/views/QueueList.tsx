@@ -2,19 +2,20 @@
 // 纯投影零执法：状态机在上游内核，按钮只发命令（cancel/remove → kernel
 // 落 cancelled 终态，不静默移除）。空队列零渲染。
 export interface QueueListProps {
+  progress?: string
   runningTurnId: string | null
   queuedTurnIds: readonly string[]
   onCancel?: (turnId: string) => void
   onRemove?: (turnId: string) => void
 }
 
-export function QueueList({ runningTurnId, queuedTurnIds, onCancel, onRemove }: QueueListProps) {
+export function QueueList({ progress, runningTurnId, queuedTurnIds, onCancel, onRemove }: QueueListProps) {
   if (runningTurnId === null && queuedTurnIds.length === 0) return null
   return (
     <div className='webcode-exec-queue' data-exec-queue>
       {runningTurnId !== null && (
         <div className='webcode-exec-queue-running' data-exec-running={runningTurnId}>
-          <span>正在处理本轮请求…</span>
+          <span role="status">{progress ?? '正在处理本轮请求…'}</span>
           {onCancel !== undefined && (
             <button type='button' data-exec-cancel={runningTurnId} onClick={() => onCancel(runningTurnId)}>停止本轮</button>
           )}

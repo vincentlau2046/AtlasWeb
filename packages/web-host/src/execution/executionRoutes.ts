@@ -78,6 +78,7 @@ export interface ExecutionDispatchResult {
 export interface ExecutionRoutes {
   probe: () => { enabled: boolean; supportedV: number }
   /** W-0140 卡 1：AC-06 pending ask 投影（per [ws, session]；载荷透传零改写）。 */
+  askReceipts(workspaceId: string, sessionId: string): Array<{ askId: string; state: 'submitted' | 'closed' }>
   pendingAsks(workspaceId: string, sessionId: string): Array<{ askId: string; toolName: string; questions: ReadonlyArray<Record<string, unknown>>; sessionId?: string }>
   /** W-0140 卡 1：答案提交（原子性校验链 + fail-closed 分态——throw code invalidRequest）。 */
   answerSessionAsk(workspaceId: string, sessionId: string, askId: string, payload: unknown): Promise<{ state: 'settled' | 'alreadyAnswered' | 'unknown' }>
@@ -151,17 +152,24 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
   const evidence = options.evidence ?? createApprovalEvidenceStore()
   const terminals = new Map<string, WebExecutionEvent>()
   const pending = new Map<string, WebExecutionEvent>()
-  // W-0140 卡 1：AC-06 pending ask 投影表（per [ws, session] → askId → entry；
-  // 刷新恢复 = 引擎重发同 ask_id → Map.set 覆盖更新（去重不重建）；已答不删表
-  // 改标 answered tombstone（域绑定一次性——同域二次 409 就地判，跨域/miss
-  // 零委派 unknown；投影面过滤 tombstone 零残留）；宿主/引擎进程亡 = 表随
-  // routes 生命周期亡 → 投影 miss 失效显文）。
-  const pendingAskView = new Map<string, Map<string, { askId: string; toolName: string; questions: ReadonlyArray<Record<string, unknown>>; sessionId?: string; answered?: boolean }>>()
+  // Keep question content only while its input channel is live.
+  const pendingAskView = new Map<string, Map<string, { askId: string; toolName: string; questions: ReadonlyArray<Record<string, unknown>>; sessionId?: string }>>()
+  // Only IDs and disposition survive settlement. Keep the last 128 across sessions.
+  const receipts = new Map<string, { ws: string; sid: string; askId: string; state: 'submitted' | 'closed' }>()
+  function finishAsk(ws: string, sid: string, askId: string, state: 'submitted' | 'closed') {
+    const key = ws + '\u0000' + sid
+    const view = pendingAskView.get(key)
+    if (!view?.delete(askId)) return
+    if (!view.size) pendingAskView.delete(key)
+    receipts.set(askId, { ws, sid, askId, state })
+    if (receipts.size > 128) receipts.delete(receipts.keys().next().value!)
+  }
+  options.upstream.onAskClosed?.((ws, sid, id) => finishAsk(ws, sid, id, 'closed'))
   options.upstream.onAskRequests?.((ws, sid, entry) => {
     const key = `${ws}\u0000${sid}`
     let m = pendingAskView.get(key)
     if (m === undefined) { m = new Map(); pendingAskView.set(key, m) }
-    m.set(entry.askId, entry)
+    if (!receipts.has(entry.askId)) m.set(entry.askId, entry)
   })
   const askInvalid = (): Error => {
     const e = new Error('invalid ask answers payload')
@@ -234,10 +242,13 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
   const rejectPermission = (message: string) => ({ status: 400,
     body: { code: 'permissionModeUnavailable', message, retryable: false } })
   return {
-    /** W-0140 卡 1：AC-06 pending ask 投影（per [ws, session]；载荷透传零改写；
-     *  answered tombstone 过滤——已答不出表）。 */
+    askReceipts(ws, sid) {
+      return [...receipts.values()].filter(r => r.ws === ws && r.sid === sid)
+        .map(({ askId, state }) => ({ askId, state }))
+    },
+
     pendingAsks(workspaceId: string, sessionId: string): Array<{ askId: string; toolName: string; questions: ReadonlyArray<Record<string, unknown>>; sessionId?: string }> {
-      return [...(pendingAskView.get(`${workspaceId}\u0000${sessionId}`)?.values() ?? [])].filter(e => e.answered !== true)
+      return [...(pendingAskView.get(`${workspaceId}\u0000${sessionId}`)?.values() ?? [])]
     },
     /** W-0140 卡 1：答案提交（安全 HIGH 修形——域绑定三防：①本域表 miss =
      *  零委派 unknown（settledAsks 全局面/异域 askId 不可达——confused deputy
@@ -249,7 +260,8 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
       if (!options.workspaceAuth.isGranted(workspaceId)) return { state: 'unknown' }
       const view = pendingAskView.get(`${workspaceId}\u0000${sessionId}`)
       const entry = view?.get(askId)
-      if (entry?.answered === true) return { state: 'alreadyAnswered' } // tombstone 先判（一次性）
+      const receipt = receipts.get(askId)
+      if (receipt?.ws === workspaceId && receipt.sid === sessionId && receipt.state === 'submitted') return { state: 'alreadyAnswered' } // tombstone 先判（一次性）
       const rec = (typeof payload === 'object' && payload !== null ? payload : {}) as Record<string, unknown>
       if (typeof rec.answers !== 'object' || rec.answers === null || Array.isArray(rec.answers)) throw askInvalid()
       const answers = rec.answers as Record<string, unknown>
@@ -270,7 +282,7 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
         ...(rec.annotations !== undefined ? { annotations: rec.annotations as Record<string, Record<string, unknown>> } : {}),
       }) ?? 'unknown'
       if (result === 'settled') {
-        view!.set(askId, { ...entry, answered: true }) // tombstone 不删表（域绑定一次性镜像）
+        finishAsk(workspaceId, sessionId, askId, 'submitted')
         return { state: 'settled' }
       }
       return { state: result }

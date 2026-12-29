@@ -2156,3 +2156,29 @@ body:has([data-sessions-toggle]) .atlas-thread .web-code-conversation-header {
   .webcode-plan-card .webcode-approval-actions { flex-direction: column; align-items: stretch; }
   .webcode-plan-card .webcode-approval-actions button { width: 100%; }
 }
+
+/* Conversation milestones and evidence */
+.activity-history { color: var(--text-secondary); font-size: 13px; }
+.activity-history summary { cursor: pointer; padding-block: 6px; overflow-wrap: anywhere; }
+.activity-history[open] summary { margin-bottom: 6px; }
+.activity-history .web-code-activity { padding-block: 3px; }
+.question-feedback { width: min(100%, var(--reading-column)); margin-inline: auto; padding: 6px 14px; font-size: 13px; color: var(--text-secondary); }
+.question-feedback button { margin-inline-start: 8px; }
+.web-code-ask-question { padding: 6px 0; }
+.web-code-ask-option label { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px; padding: 8px 4px; cursor: pointer; }
+.web-code-ask-option label:has(:checked) { background: var(--tint); border-radius: 6px; }
+.web-code-ask-option small, .web-code-ask-option code { overflow-wrap: anywhere; }
+.web-code-ask-question input[type=text] { max-width: 100%; width: 100%; box-sizing: border-box; }
+[data-ask-submit] { min-height: 36px; margin-right: 8px; }
+.turn-receipt { margin: 12px auto; width: min(100%,var(--reading-column)); padding: 10px 0; }
+.receipt-files { width: 100%; display: grid; gap: 8px; min-width: 0; }
+.receipt-files > div { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.receipt-files > div > span:first-child { flex: 1 1 12em; min-width: 0; overflow-wrap: anywhere; }
+.receipt-files > button { justify-self: start; }
+.receipt-files a { color: inherit; text-decoration: underline; }
+.receipt-files :is(a,button), .question-feedback button { padding: 6px 8px; }
+.receipt-files small { font-size: 12px; line-height: 1.55; }
+@media (max-width: 600px) {
+  .receipt-files :is(button,a), [data-ask-submit] { min-height: 44px; display: inline-flex; align-items: center; }
+  .web-code-ask-option label { padding-block: 12px; }
+}

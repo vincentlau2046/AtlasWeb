@@ -185,6 +185,14 @@ export class WebCodeController {
   private readonly projectTasksSource = new Source<ProjectTasksPayload>({ state: 'unavailable' })
   private readonly taskExecutionsSource = new Source<{ state: string; records?: Array<Record<string, unknown>> }>({ state: 'unavailable' })
   private askPollWorkspace: string | null = null
+  readonly askFeedback = new Source<{ offline?: boolean; id?: string; status?: 'sending' | 'submitted' | 'closed' | 'unknown' | 'invalid' | 'unavailable' }>({})
+  private askSequence = 0
+  private askApplied = 0
+  private resetQuestions() {
+    ++this.askPollGeneration
+    this.askFeedback.set({})
+    this.asksSource.set([])
+  }
   private askPollGeneration = 0 // W-0140 安全 MEDIUM 修形：ask 域代际（域变更推进——陈旧响应弃置）
   private projectTasksWorkspace: string | null = null
   private projectTasksGeneration = 0 // W-0141 卡 1：项目列域代际（同 ask 面形）
@@ -387,7 +395,7 @@ export class WebCodeController {
     this.targetMessageSource.set(null)
     this.sessionIdSource.set(null)
     this.sessionModelSource.set(null) // W-0139 卡 2：换会话即清（不跨会话泄露）
-    this.asksSource.set([]) // W-0140 安全 MEDIUM 修形：新会话入口旧域卡面零残留（openPending 链同享）
+    this.resetQuestions() // W-0140 安全 MEDIUM 修形：新会话入口旧域卡面零残留（openPending 链同享）
     this.republishTitles()
     this.model.set(emptyConversation())
   }
@@ -434,15 +442,26 @@ export class WebCodeController {
   async pollPendingAsks(workspaceId: string): Promise<void> {
     const sessionId = this.currentSessionId
     const generation = this.askPollGeneration
-    if (sessionId === null || this.askPollWorkspace === null) return
+    if (!sessionId || this.askPollWorkspace !== workspaceId) return
+    const sequence = ++this.askSequence
+    const current = () => this.currentSessionId === sessionId && generation === this.askPollGeneration && sequence > this.askApplied
     try {
-      const asks = await this.connection.listPendingAsks(workspaceId, sessionId)
-      if (this.currentSessionId !== sessionId || this.askPollGeneration !== generation) return // 陈旧应答弃置（代际同形）
-      // 服务器表即权威（直映）：同 ask_id 重发 = 载荷覆盖（刷新恢复幂等），
-      // 消失项（已答/进程亡）= 自然移除——去重不重建由 view 层 key=askId 调和。
+      const receipts = new Map<string, 'submitted' | 'closed'>()
+      const asks = await this.connection.listPendingAsks(workspaceId, sessionId, (id, state) => receipts.set(id, state))
+      if (!current()) return
+      this.askApplied = sequence
+      const feedback = this.askFeedback.getSnapshot()
+      const disappeared = this.asksSource.getSnapshot().find(q => !asks.some(a => a.askId === q.askId))
+      const id = disappeared?.askId ?? feedback.id
+      const status = id && receipts.get(id)
+      if (id && status) this.askFeedback.set({ id, status })
+      else if (disappeared && feedback.status !== 'submitted') this.askFeedback.set({ id, status: 'unknown' })
+      else if (feedback.offline) this.askFeedback.set({ ...feedback, offline: false })
       this.asksSource.set(asks)
     } catch {
-      // 投影失败静默保留现快照（fail-closed 非阻断——轮询面自愈）
+      if (!current()) return
+      this.askApplied = sequence
+      this.askFeedback.set({ ...this.askFeedback.getSnapshot(), offline: true })
     }
   }
 
@@ -452,17 +471,38 @@ export class WebCodeController {
   setAskPollWorkspace(workspaceId: string | null): void {
     if (this.askPollWorkspace === workspaceId) return
     this.askPollWorkspace = workspaceId
-    this.asksSource.set([])
-    ++this.askPollGeneration
+    this.resetQuestions()
   }
 
   /** W-0140 卡 1：答案提交（成功即收敛拉取——表清投影即时消失；scope 快照
    *  常量——收敛 poll 用提交时域，防中途域切错配）。 */
+  clearAskFeedback() {
+    const { status, offline } = this.askFeedback.getSnapshot()
+    if (status === 'closed' || status === 'submitted' || status === 'unavailable') this.askFeedback.set({ offline })
+  }
+
   async answerAsk(askId: string, answers: Record<string, string>, annotations?: Record<string, Record<string, unknown>>): Promise<void> {
     const ws = this.askPollWorkspace
     const sid = this.currentSessionId
     if (ws === null || sid === null) throw new Error('ask polling not attached')
-    await this.connection.answerAsk(ws, sid, askId, { answers, annotations })
+    const feedback = this.askFeedback.getSnapshot()
+    if (feedback.offline || feedback.status === 'sending' ||
+        (feedback.id === askId && feedback.status !== 'invalid') ||
+        !this.asksSource.getSnapshot().some(q => q.askId === askId)) return
+    const generation = this.askPollGeneration
+    this.askApplied = ++this.askSequence
+    this.askFeedback.set({ id: askId, status: 'sending' })
+    let status: 'submitted' | 'invalid' | 'unknown' | 'unavailable'
+    try {
+      await this.connection.answerAsk(ws, sid, askId, { answers, annotations })
+      status = 'submitted'
+    } catch (error) {
+      const http = (error as { status?: number } | null)?.status
+      status = http === 409 ? 'submitted' : http === 400 ? 'invalid' : http === 404 ? 'unavailable' : 'unknown'
+    }
+    if (generation !== this.askPollGeneration) return
+    this.askApplied = ++this.askSequence
+    this.askFeedback.set({ id: askId, status })
     await this.pollPendingAsks(ws)
   }
 
@@ -567,11 +607,12 @@ export class WebCodeController {
     this.handleStateUnsub?.()
     this.handleStateUnsub = undefined
     const generation = ++this.pumpGeneration
+    const reopening = this.currentSessionId === sessionId
     this.currentSessionId = sessionId
     if (this.sessionIdSource.getSnapshot() !== sessionId) this.sessionIdSource.set(sessionId)
     this.targetMessageSource.set(null) // A2：换会话即清定位目标（不跨会话泄露）
     this.sessionModelSource.set(null)
-    this.asksSource.set([]) // W-0140 卡 1：换会话即清（跨会话不串）
+    if (!reopening) this.resetQuestions()
     void this.fetchSessionModel(sessionId) // W-0139 卡 2：并行拉（非阻断面）
     this.republishTitles()
     // S5：过渡面带 loading 在途标记（replay 载荷落地/错误/分页行进即清——

@@ -847,6 +847,46 @@ describe('WebCodeController — pending asks (W-0140 卡 1)', () => {
     expect(controller.asks.getSnapshot()).toEqual([]) // 已答出表（一次性）
   })
 
+  test('双击只写一次，重读本会话保留回执，切会话清除', async () => {
+    const { controller, answerCalls, setAsks } = await askHarness()
+    await controller.openSession('s1')
+    controller.setAskPollWorkspace('ws1')
+    setAsks([askEntry])
+    await controller.pollPendingAsks('ws1')
+    await Promise.all([controller.answerAsk('ask-1', {}), controller.answerAsk('ask-1', {})])
+    expect(answerCalls).toHaveLength(1)
+    await controller.openSession('s1')
+    expect(controller.askFeedback.getSnapshot().status).toBe('submitted')
+    await controller.openSession('s2')
+    expect(controller.askFeedback.getSnapshot()).toEqual({})
+  })
+
+  test('提交后连接丢失，核实前不能重发，关闭回执撤掉旧卡', async () => {
+    const { connection } = stubConnection()
+    let writes = 0
+    let closed = false
+    const controller = new WebCodeController({
+      ...connection,
+      listPendingAsks: async (_ws, _sid, receipt) => {
+        if (!closed) return [askEntry]
+        receipt?.(askEntry.askId, 'closed')
+        return []
+      },
+      answerAsk: async () => { writes++; throw new Error('offline') },
+    } as AtlasConnection)
+    await controller.openSession('s1')
+    controller.setAskPollWorkspace('ws1')
+    await controller.pollPendingAsks('ws1')
+    await controller.answerAsk('ask-1', {})
+    await controller.answerAsk('ask-1', {})
+    expect(writes).toBe(1)
+    expect(controller.askFeedback.getSnapshot().status).toBe('unknown')
+    closed = true
+    await controller.pollPendingAsks('ws1')
+    expect(controller.asks.getSnapshot()).toEqual([])
+    expect(controller.askFeedback.getSnapshot().status).toBe('closed')
+  })
+
   test('startNewSession 清位（安全 MEDIUM 修形）：新会话入口旧域卡面零残留', async () => {
     const { controller, setAsks } = await askHarness()
     await controller.openSession('s1')

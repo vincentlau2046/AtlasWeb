@@ -610,7 +610,9 @@ describe('routes answer API + pending 投影（W-0140 卡 1）', () => {
     auth.grantWorkspace('ws2', '/tmp/ws2')
     const answerCalls: Array<{ ws: string; sid: string; askId: string; payload: { answers: Record<string, string>; annotations?: Record<string, Record<string, unknown>> } }> = []
     let cb: ((ws: string, sid: string, entry: typeof askEntry) => void) | undefined
+    let close: (ws: string, sid: string, id: string) => void
     const upstream = {
+      onAskClosed: (fn: typeof close) => { close = fn },
       onEvent: () => () => {},
       handleCommand: async () => ({ type: 'turn.failed', v: 0, id: 'x', ts: 0, cursor: 'x', bind: {}, payload: {} }),
       onAskRequests: (fn: typeof cb) => { cb = fn!; return () => {} },
@@ -620,8 +622,19 @@ describe('routes answer API + pending 投影（W-0140 卡 1）', () => {
       },
     } as never
     const routes = createExecutionRoutes({ upstream, workspaceAuth: auth })
-    return { routes, fire: (ws = 'ws1', sid = 'sess1', entry: typeof askEntry = askEntry) => cb?.(ws, sid, entry), answerCalls, auth }
+    return { routes, close: () => close('ws1', 'sess1', 'ask-1'), fire: (ws = 'ws1', sid = 'sess1', entry: typeof askEntry = askEntry) => cb?.(ws, sid, entry), answerCalls, auth }
   }
+
+  test('关闭后移除问题，只保留本域失效回执，迟到回答无写入', async () => {
+    const { routes, fire, close, answerCalls } = askRoutes()
+    fire()
+    close()
+    expect(routes.pendingAsks('ws1', 'sess1')).toEqual([])
+    expect(routes.askReceipts('ws1', 'sess1')).toEqual([{ askId: 'ask-1', state: 'closed' }])
+    expect(routes.askReceipts('ws2', 'sess1')).toEqual([])
+    expect(await routes.answerSessionAsk('ws1', 'sess1', 'ask-1', { answers: {} })).toEqual({ state: 'unknown' })
+    expect(answerCalls).toHaveLength(0)
+  })
 
   test('pending 投影：fire → pendingAsks 表（载荷透传）；未 fire = 空表', () => {
     const { routes, fire } = askRoutes()

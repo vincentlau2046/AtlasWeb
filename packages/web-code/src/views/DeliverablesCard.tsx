@@ -13,6 +13,7 @@ export interface DeliverablesCardProps {
   contextRevision?: number
   request?: { source: HTMLButtonElement; turn?: { turnId?: string } }
   onClose?: () => void
+  onReport?: (report?: Delivery) => void
   openFile?: (path: string) => void
 }
 
@@ -20,7 +21,9 @@ export interface DeliverablesCardProps {
 const SUMMARY_TAIL_CHARS = 240
 
 const labels = { added: '新建', modified: '修改', deleted: '删除' }
-type Turn = {
+export type Turn = {
+  requested?: string[]
+  outcome?: 'completed' | 'failed' | 'cancelled'
   turnId?: string
   started: number
   ended: number
@@ -50,7 +53,8 @@ function TurnChanges({ turn, openFile }: { turn: Turn; openFile?: (path: string)
   )
 }
 
-type Delivery = {
+export type Delivery = {
+  interruptions?: { questions: number; plans: number }
   turns?: Turn[]
   edits: { path: string; before: string; after: string; truncated: boolean }[]
   checks: { command: string; exitCode: number }[]
@@ -65,7 +69,7 @@ export function detailLayout(available: number, preferred: number, wide: boolean
   return { overlay: wide || room < 340, width: Math.max(340, Math.min(preferred, room)) }
 }
 
-export function DeliverablesCard({ conversation, workspace, revision, openFile, request, onClose, tasks, contextRevision }: DeliverablesCardProps) {
+export function DeliverablesCard({ onReport, conversation, workspace, revision, openFile, request, onClose, tasks, contextRevision }: DeliverablesCardProps) {
   const panel = useRef<HTMLDialogElement>(null)
   const [available, setAvailable] = useState(0)
   const expanded = !!request
@@ -115,12 +119,13 @@ export function DeliverablesCard({ conversation, workspace, revision, openFile, 
     const abort = new AbortController()
     setFailed(false)
     setReport(undefined)
+    onReport?.(undefined)
     const query = new URLSearchParams({ workspaceId: workspace, sessionId: id })
     void fetch('/execution/delivery?' + query, { signal: abort.signal, cache: 'no-store' })
       .then(async res => {
         if (!res.ok) throw new Error('unavailable')
         const data = await res.json()
-        if (!abort.signal.aborted) setReport(data)
+        if (!abort.signal.aborted) { setReport(data); onReport?.(data) }
       }).catch(() => { if (!abort.signal.aborted) setFailed(true) })
     return () => abort.abort()
   }, [id, workspace, revision, ready, retry])
@@ -221,6 +226,11 @@ export function DeliverablesCard({ conversation, workspace, revision, openFile, 
           report && <span> · 未见测试记录</span>}
       </p>}
       {failed && <div>交付记录暂时无法读取。<button onClick={() => setRetry(n => n + 1)}>重试</button></div>}
+      {report?.interruptions && <div className="delivery-history">
+        <strong>会话中的中断记录</strong>
+        {report.interruptions.questions > 0 && <p>提问通道关闭 {report.interruptions.questions} 次，旧问题已失效。</p>}
+        {report.interruptions.plans > 0 && <p>未处于计划模式，方案未获正式批准。可在对话中继续补充要求。</p>}
+      </div>}
       {report?.limited && <p>记录过长，部分内容未显示。</p>}
       {!!report?.tools?.length && <details className="delivery-tools">
         <summary>工具过程 · 最近 {report.tools.length} 项</summary>

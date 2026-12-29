@@ -81,6 +81,7 @@ export function AskCard(props: AskCardProps) {
   const { answers, annotations } = buildAskAnswer(props.entry, selections, notes)
   return (
     <div tabIndex={-1} role='group' aria-label='待回答的问题' className='web-code-ask-card' data-ask-card data-ask-id={props.entry.askId}>
+      <strong>Atlas 需要你回答</strong>
       {props.entry.questions.map(q => {
         const text = typeof q.question === 'string' ? q.question : ''
         const header = typeof (q as { header?: unknown }).header === 'string' ? (q as { header: string }).header : ''
@@ -107,7 +108,7 @@ export function AskCard(props: AskCardProps) {
               </div>
             ))}
             <input
-              type='text' data-ask-notes={text} placeholder='自由补充（可空）' disabled={props.disabled}
+              type='text' data-ask-notes={text} placeholder={options.length ? '自由补充（可空）' : '输入回答'} disabled={props.disabled}
               aria-label={`补充说明：${text}`} value={notes.get(text) ?? ''}
               onChange={e => setNotes(prev => applyNote(prev, text, e.target.value))}
             />
@@ -117,12 +118,12 @@ export function AskCard(props: AskCardProps) {
       <button
         type='button'
         data-ask-submit={props.entry.askId}
-        disabled={props.disabled || Object.values(answers).some(v => v.length === 0)}
+        disabled={props.disabled || Object.values(answers).some(v => !v.trim())}
         onClick={() => props.onAnswer?.(answers, Object.keys(annotations).length > 0 ? annotations : undefined)}
       >
         提交答案
       </button>
-      <small data-ask-once-hint>本提问一次性作答；提交后不可更改（刷新后未决提问将原样重现）。</small>
+      <small data-ask-once-hint>请回答所有问题。提交后不可更改。</small>
     </div>
   )
 }

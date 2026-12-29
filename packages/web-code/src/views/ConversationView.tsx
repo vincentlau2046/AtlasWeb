@@ -7,7 +7,7 @@
 // data-search-target 标记与稳定 data-message-id 同行绑定。
 // W-UI1 T2：Phosphor 具名导入（§技能出处表图标行锚）。
 import { ArrowClockwise, Copy, PencilSimple } from '@phosphor-icons/react'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { DisclosureRow, IconThinkOutlineRegular, MarkdownText, Pill, TextShimmer, Tooltip, writeClipboard } from '@atlasweb/web-primitives'
 import type { MarkdownLabels } from '@atlasweb/web-primitives'
@@ -29,6 +29,8 @@ const MARKDOWN_LABELS: MarkdownLabels = {
 export interface ConversationViewProps {
   sessionTitle?: string
   pendingAsks?: PendingAskEntry[]
+  askFeedback?: ReturnType<import('../controller').WebCodeController['askFeedback']['getSnapshot']>
+  onContinueAsk?: () => void
   onAskAnswer?: (id: string, answers: Record<string, string>, annotations?: Record<string, Record<string, unknown>>) => void
   workspaceLabel?: string
   headerActions?: React.ReactNode
@@ -201,6 +203,16 @@ function EditButton({ text, onEditPrefill }: { text: string; onEditPrefill: (tex
 
 /** Meta + body content of one message row. */
 function MessageBody({ message, regenerate, edit, remoteImages }: { message: MessageVM; regenerate?: RegenerateAffordance; edit?: EditAffordance; remoteImages?: boolean }) {
+  if (message.role === 'assistant' && message.blocks.some(b => b.kind === 'activity') &&
+      message.blocks.every(b => b.kind === 'thinking' || (b.kind === 'activity' && !b.status))) {
+    const activities = message.blocks.filter(b => b.kind === 'activity')
+    const last = activities.at(-1)
+    const title = last?.kind === 'activity' ? toolLabels.get(last.label) ?? '工具操作' : ''
+    return <details className="activity-history" data-activity-group>
+      <summary>执行活动 · {activities.length} 项　{title}</summary>
+      {message.blocks.map((block, index) => <BlockRow key={index} block={block} />)}
+    </details>
+  }
   const copyText = messagePlainText(message)
   const raw = message.createdAt
   const time = raw ? new Date(/^\d{13}$/.test(raw) ? Number(raw) : raw) : null
@@ -266,9 +278,31 @@ export function ThinkingPanel({ text, defaultOpen = false }: { text: string; def
 
 /** One block row inside a message. */
 const toolLabels = new Map([
+  ['AskUserQuestion', '请求补充信息'], ['ExitPlanMode', '提交方案审阅'], ['EnterPlanMode', '开始规划'],
+  ['TaskCreate', '创建任务'], ['TaskUpdate', '更新任务'], ['TaskList', '查询任务'],
+  ['Agent', '委派子任务'], ['WebFetch', '读取网页'], ['MultiEdit', '批量编辑文件'],
   ['Read', '读取文件'], ['Edit', '编辑文件'], ['Write', '写入文件'],
   ['Bash', '终端命令'], ['WebSearch', '搜索网页'], ['Grep', '搜索内容'], ['Glob', '查找文件'],
 ])
+
+// Keep message identity for search and reading anchors. Never merge across
+// user text, warnings or an explicit target.
+export function groupActivities(messages: MessageVM[], target?: string): MessageVM[] {
+  const rows: MessageVM[] = []
+  let group: MessageVM | undefined
+  for (const message of messages) {
+    if (message.id === target || message.role !== 'assistant' || !message.blocks.length ||
+        !message.blocks.every(b => b.kind === 'thinking' || (b.kind === 'activity' && !b.status))) {
+      rows.push(message)
+      group = undefined
+    } else if (group) group.blocks.push(...message.blocks)
+    else {
+      group = { ...message, blocks: [...message.blocks] }
+      rows.push(group)
+    }
+  }
+  return rows
+}
 
 function BlockRow({ block, remoteImages }: { block: BlockVM; remoteImages?: boolean }) {
   if (block.kind === 'text') return <div className='web-code-text'><MarkdownText text={block.text} labels={MARKDOWN_LABELS} remoteImages={remoteImages} /></div>
@@ -349,7 +383,9 @@ function currentAnchor(container: HTMLElement): ReadingAnchor | null {
  * @returns the panel markup.
  */
 export function ConversationView(props: ConversationViewProps) {
-  const { conversation } = props
+  const messages = useMemo(() => groupActivities(props.conversation.messages, props.targetMessageId),
+    [props.conversation.messages, props.targetMessageId])
+  const conversation = { ...props.conversation, messages }
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const [awayFromTail, setAwayFromTail] = useState(false)
   const [scrollTop, setScrollTop] = useState(0)
@@ -604,10 +640,23 @@ export function ConversationView(props: ConversationViewProps) {
         )}
         {props.resultAction}
       </div>
+      {(props.askFeedback?.offline || props.askFeedback?.status) && (
+        <div className="question-feedback" role="status" data-ask-feedback>
+          {props.askFeedback.offline ? '暂时无法核实提问，正在重新连接…' : props.askFeedback.status && ({
+            sending: '正在提交回答…', submitted: '回答已提交', closed: '提问已中断，原请求已失效。',
+            unknown: '暂时无法确认回答状态，正在核实。请勿重复提交。',
+            invalid: '回答格式有误，请检查后再提交。', unavailable: '当前提问不可用，请核实会话状态。'
+          })[props.askFeedback.status]}
+          {!props.askFeedback.offline && ['closed', 'unavailable'].includes(props.askFeedback.status ?? '') &&
+            <button type="button" onClick={props.onContinueAsk}>继续对话</button>}
+        </div>
+      )}
       {(props.pendingAsks?.length ?? 0) > 0 && (
         <div data-ask-cards>
           {props.pendingAsks!.map(entry => (
-            <AskCard key={entry.askId} entry={entry} onAnswer={(answers, annotations) => props.onAskAnswer?.(entry.askId, answers, annotations)} />
+            <AskCard key={entry.askId} entry={entry}
+              disabled={props.askFeedback?.offline || props.askFeedback?.status === 'sending' ||
+                (props.askFeedback?.id === entry.askId && props.askFeedback.status !== 'invalid')} onAnswer={(answers, annotations) => props.onAskAnswer?.(entry.askId, answers, annotations)} />
           ))}
         </div>
       )}

@@ -107,7 +107,28 @@ function respond(res, body) {
   let message
   let finish
   let delay = false
-  if (userText.includes('calc.js')) {
+  if (userText.includes('penguin-confirm')) {
+    const last = messages.at(-1)?.role === 'tool' ? lastToolCallId(messages) : ''
+    if (last === 'call_readme') {
+      kind = 'penguin_end'
+      message = { role: 'assistant', content: '已结束本次操作，请核对交付文件。' }
+      finish = 'stop'
+    } else {
+      const second = last === 'call_index'
+      kind = second ? 'penguin_readme' : 'penguin_index'
+      message = { role: 'assistant', content: null, tool_calls: [
+        toolCall(second ? 'call_readme' : 'call_index', 'Write', {
+          file_path: 'penguin-dash/' + (second ? 'README.md' : 'index.html'),
+          content: second ? 'Open index.html' : '<title>Penguin fixture</title>',
+        }, 'create deliverable'),
+      ] }
+      finish = 'tool_calls'
+    }
+  } else if (userText.includes('ask-proof') && userText.includes('penguin') && toolResults > 0) {
+    kind = 'penguin_plan'
+    message = { role: 'assistant', content: '方案为创建网页和说明文件。请确认。' }
+    finish = 'stop'
+  } else if (userText.includes('calc.js')) {
     // 规则 2：deliverables 全程腿脚本化工具链（Bash/Bash/Bash/文本）。
     if (toolResults === 0) {
       kind = 'calc_fix'

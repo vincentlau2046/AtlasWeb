@@ -933,7 +933,7 @@ export function createHttpHost(options: HttpHostOptions): Server {
               sendJson(res, 403, { error: 'localConfirmationRequired' })
               return
             }
-            sendEnvelope(res, 'pendingAsks', 'main', productId, { asks: executionRoutes.pendingAsks(ws, sessionId) })
+            sendEnvelope(res, 'pendingAsks', 'main', productId, { asks: executionRoutes.pendingAsks(ws, sessionId), receipts: executionRoutes.askReceipts(ws, sessionId) })
             return
           }
           if (sub === 'approval-preview') {

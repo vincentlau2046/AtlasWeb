@@ -40,7 +40,8 @@ import { Composer, type TaskDraft, approvalLabels } from './views/Composer.tsx'
 import { ComposerModel, useModelCatalog } from './views/ComposerModel'
 import { StatusStrip } from './views/StatusStrip.tsx'
 import { TaskListPanel } from './views/TaskListPanel'
-import { DeliverablesCard } from './views/DeliverablesCard.tsx'
+import { TurnReceipt } from './views/TurnReceipt'
+import { DeliverablesCard, type Delivery } from './views/DeliverablesCard.tsx'
 import { WorkspaceListPanel } from './views/WorkspaceListPanel.tsx'
 import { NewSessionPanel } from './views/NewSessionPanel.tsx'
 import { SettingsPanel } from './settings/settingsPanel.tsx'
@@ -326,7 +327,15 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
     const syncSessionUrl = (sessionId: string | null): void => {
       const url = new URL(window.location.href)
       if (sessionId === null) url.searchParams.delete('session')
-      else url.searchParams.set('session', sessionId)
+      else {
+        url.searchParams.set('session', sessionId)
+        // Keep an explicit selection on reload. Bare session links still require
+        // the existing workspace confirmation, and the host rechecks each grant.
+        const selected = workspaceSelection?.getSnapshot()
+        if (selected && config.execution?.workspaces?.some(ws => ws.workspaceId === selected)) {
+          url.searchParams.set('workspace', selected)
+        }
+      }
       if (url.toString() !== window.location.href) window.history.replaceState(null, '', url.toString())
     }
     syncSessionUrl(controller.sessionId.getSnapshot())
@@ -336,7 +345,8 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
     // cordis effect 语义：execute 立即执行，**返回值**才是 dispose——传函数
     // 本身（不调用）。`(() => unsubscribeUrl())` 会把退订当场执行（A3 e2e
     // 实测定谳：URL 永不回写）。
-    ctx.effect?.(() => unsubscribeUrl)
+    const unsubscribeWorkspaceUrl = workspaceSelection?.subscribe(() => syncSessionUrl(controller.sessionId.getSnapshot()))
+    ctx.effect?.(() => () => { unsubscribeUrl(); unsubscribeWorkspaceUrl?.() })
   }
 
   // session scope 适配器（ui-session 等价件）：renderRoot 全树包
@@ -390,6 +400,19 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
     const list = standard.useSessionList(snapshot => snapshot)
     const search = standard.useSearch(snapshot => snapshot)
     const selectedId = standard.useSelectedSession(snapshot => snapshot)
+    const currentStatus = useSyncExternalStore(fn => {
+      const stopExec = execution?.status.subscribe(fn)
+      const stopAsk = controller.asks.subscribe(fn)
+      return () => { stopExec?.(); stopAsk() }
+    }, () => {
+      const state = execution?.status.getSnapshot()
+      if (!state) return ''
+      if (state.streamError || state.reconnecting) return '待核实'
+      if (controller.asks.getSnapshot().length) return '待回答'
+      if (state.pendingApprovals.length) return '待审批'
+      if (state.queue.runningTurnId) return '执行中'
+      return state.terminal?.type === 'turn.failed' ? '执行失败' : ''
+    }, () => '')
     const sidebar = standard.useSidebar(snapshot => snapshot)
     // W-SIDE-1 T3：分节接线——pins/groups 任一在场才传 sections（缺省
     // undefined = 扁平现状，零回归判据 S10）；sections() 纯派生随渲染重算
@@ -421,6 +444,7 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
         <div ref={workspaceSlot.set} className="workspace-slot" />
         <NavigationColumnView
           sessions={list.rows}
+          currentStatus={currentStatus}
           sections={hasSidebarState ? controller.sections() : undefined}
           listStatus={list.status}
           listError={list.error}
@@ -532,6 +556,8 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
     const conversation = standard.useConversation(snapshot => snapshot)
     const sessionModel = standard.useSessionModel(snapshot => snapshot)
     const asks = standard.useAsks(snapshot => snapshot)
+    const feedback = useSyncExternalStore(fn => controller.askFeedback.subscribe(fn),
+      () => controller.askFeedback.getSnapshot(), () => controller.askFeedback.getSnapshot())
     const projectTasks = standard.useProjectTasks(snapshot => snapshot) // W-0141 卡 1：项目列投影（面板分节消费）
     const taskExecutions = standard.useTaskExecutions(snapshot => snapshot) // W-0144 CE2 卡 3：执行记录投影（关联区消费）
     const title = standard.useSessionList(list => list.rows.find(row => row.id === conversation.sessionId)?.title)
@@ -669,7 +695,7 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
       const original = firstTurns.get(id)
       firstTurns.delete(id)
       void controller.refreshSessions()
-      if (original && exec.terminal.type !== 'turn.completed') {
+      if (original && exec.terminal.type !== 'turn.completed' && !conversation.messages.length && !feedback.id && !asks.length) {
         const key = JSON.stringify([fileApiWsId, null])
         if (!drafts.get(key)?.text && !drafts.get(key)?.attachments?.length) drafts.set(key, original)
         setStartupError(exec.terminal.type === 'turn.cancelled' ? 'cancelled' : exec.terminal.message ?? 'failed')
@@ -807,7 +833,16 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
       card?.focus({ preventScroll: true })
       card?.scrollIntoView({ block: 'nearest' })
     }
+    const [delivery, setDelivery] = useState<{ key: string; data?: Delivery }>()
+    const deliveryKey = JSON.stringify([draftKey, exec?.terminal?.id])
+    const report = delivery?.key === deliveryKey ? delivery.data : undefined
     const finishedTurn = exec?.terminal?.turnId
+    const receipt = finishedTurn ? report?.turns?.find(t => t.turnId === finishedTurn) : undefined
+    const history = !exec?.terminal && !running ? report?.turns?.[0] : undefined
+    const continueTask = (text: string) => {
+      if (!draft.text.trim()) setEditPrefill(current => ({ draftKey, generation: (current?.generation ?? 0) + 1, text }))
+      thread.current?.querySelector<HTMLTextAreaElement>('[data-exec-input]')?.focus()
+    }
     const decisions = exec && finishedTurn ? exec.settledApprovals.filter(item => item.turnId === finishedTurn) : []
     // A3 锚缺席明示：恢复目标（绑定了消息）在已加载消息中不存在 → 提示
     // 面（不静默跳位、不跳其他会话）。搜索命中目标同样适用（应不存在）。
@@ -855,6 +890,8 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
             conversation={conversation}
             sessionModelRef={sessionModel?.status === 'resolved' ? sessionModel.ref : undefined}
             pendingAsks={asks}
+            askFeedback={feedback}
+            onContinueAsk={() => continueTask('请重新提出刚才未完成的问题。')}
             onAskAnswer={(askId, answers, annotations) => { void controller.answerAsk(askId, answers, annotations) }}
             sentGeneration={sent?.key === draftKey ? sent.generation : 0}
             pendingTask={conversation.sessionId ? firstTurns.get(conversation.sessionId) : undefined}
@@ -862,6 +899,10 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
             workspaceLabel={fileApiWsId === 'main' ? '主工作区' : fileApiWsId ?? undefined}
             headerActions={<>
               {exec?.phase === 'ready' && <QueueList runningTurnId={exec.queue.runningTurnId}
+                progress={exec.streamError || exec.reconnecting ? '正在重连，执行状态待核实'
+                  : feedback.offline ? '正在核实提问状态' : asks.length ? '等待你回答'
+                  : exec.pendingApprovals.some(a => a.toolName === 'ExitPlanMode') ? '等待你确认方案'
+                  : exec.pendingApprovals.length ? '等待你授权' : undefined}
                 queuedTurnIds={[]} onCancel={turnId => { void execution?.cancel(turnId).catch(() => {}) }} />}
               {pendingCount > 0 && <button type="button" data-pending-jump onClick={jumpToPending}>
                 待处理 {pendingCount} 项
@@ -873,14 +914,24 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
                 </button>
               )}
             </>}
-            resultAction={exec?.terminal?.type === 'turn.completed' && fileApiWsId && (
+            resultAction={exec && !running && fileApiWsId && (exec.terminal || history || report?.interruptions) && (
               <div className="turn-receipt">
+                <strong>{exec.terminal?.type === 'turn.completed' ? '本轮执行结束'
+                  : exec.terminal?.type === 'turn.failed' ? '执行失败'
+                  : exec.terminal?.type === 'turn.cancelled' ? '本轮已停止'
+                  : '历史记录 · 当前执行状态未确认'}</strong>
+                {!exec.terminal && !!report?.interruptions?.questions && <span>历史提问中断 {report.interruptions.questions} 次</span>}
+                {!exec.terminal && !!report?.interruptions?.plans && <span>曾因未处于计划模式而无法批准方案</span>}
                 {decisions.length > 0 && <span data-turn-decisions>
                   本轮审批 · {decisions.map(item => approvalLabels[item.decision]).join('、')}
                 </span>}
+                {(receipt || history) && <TurnReceipt key={deliveryKey} workspace={fileApiWsId}
+                  turn={(receipt ?? history)!} openFile={openFile} />}
+                {report && !receipt && !history && report.tools?.length ? <span>未找到可归属到本轮的文件记录。</span> : null}
                 <button type="button" data-latest-delivery onClick={event => setDetails({ key: draftKey, source: event.currentTarget, turn: exec.terminal })}>
-                  查看本轮交付
+                  {exec.terminal ? '查看本轮交付' : '查看历史交付'}
                 </button>
+                <button type="button" onClick={() => continueTask('请先核实已有成果和未完成项，再继续完善。')}>继续完善</button>
               </div>
             )}
             startPanel={conversation.status === 'idle' && exec && config.execution?.workspaces?.length
@@ -981,6 +1032,7 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
             // 其余命令错误面由 status.error 承载，此处防 unhandled rejection。
             onSubmit={async (text, attachments, permission) => {
               await execution!.submit(text, { attachments, references: draft.references, permission, model: nextModel || undefined })
+              if (controller.sessionId.getSnapshot() === conversation.sessionId) controller.clearAskFeedback()
               draft.references = []
               setSent(prev => ({ key: draftKey, generation: (prev?.generation ?? 0) + 1 }))
             }}
@@ -1000,6 +1052,7 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
         </div>
         <DeliverablesCard key={'delivery:' + draftKey} conversation={conversation} workspace={fileApiWsId}
           revision={exec?.terminal?.id} openFile={openFile}
+          onReport={data => setDelivery({ key: deliveryKey, data })}
           request={details?.key === draftKey ? details : undefined} onClose={() => setDetails(undefined)}
           contextRevision={exec?.phase === 'ready' ? exec.pendingApprovals.length + exec.settledApprovals.length : undefined}
           tasks={taskView?.key === draftKey && conversation.sessionId &&

@@ -92,6 +92,7 @@ export interface ExecutionUpstream {
   taskSnapshot?: (workspace: string, session: string) => ReturnType<typeof readTaskSnapshot>
   queryModels?: (workspaceId: string, ref?: string) => ReturnType<typeof queryModels>
   /** W-0140 卡 1：AC-06 ask 事件订阅（onAskRequest 扇出；退订函数返回）。 */
+  onAskClosed?: (callback: (workspace: string, session: string, id: string) => void) => void
   onAskRequests?: (cb: (workspace: string, session: string, entry: { askId: string; toolName: string; questions: ReadonlyArray<Record<string, unknown>>; sessionId?: string }) => void) => () => void
   /** W-0140 卡 1：答案回写委派（askId 全局唯一——ws/sid 域校验在 routes）。 */
   answerAsk?: (workspaceId: string, sessionId: string, askId: string, payload: { answers: Record<string, string>; annotations?: Record<string, Record<string, unknown>> }) => 'settled' | 'alreadyAnswered' | 'unknown'
@@ -328,7 +329,7 @@ export function createSpawnCliTurnRunner(options: {
     // 子进程先死 + 迟到决策行写 → EPIPE 异步事件（uncaught 风险）；消费丢弃
     // ——kernel 已 settle（终态恰一个），决策行丢失方向 = 引擎收不到即
     // fail-closed deny（C1-e），无害。
-    child.stdin?.on('error', () => {})
+    child.stdin?.on('error', () => bridge.clearChild(child))
     // stdout 增量 → emitDelta（stream-json 按行解析 assistant text 块；
     // 非法行跳过——CLI stderr 混流不腐蚀回合记录）；approval_request 行
     // → kernel 审批链（W1-b：decide 经 kernel requestApproval 权威，runner
@@ -436,7 +437,7 @@ export function createSpawnCliTurnRunner(options: {
           // 域绑定 tuple 存宿主权威 bind（非引擎行回显 session_id——伪造面归零）；
           // close 后零入表（亡进程 stdin 写假 settled 面收口）。
           if (!childClosed) {
-            bridge.onEngineAsk({ child, workspaceId: deps.bind.workspaceId, sessionId: deps.bind.sessionId, askReq })
+            if (!bridge.onEngineAsk({ child, workspaceId: deps.bind.workspaceId, sessionId: deps.bind.sessionId, askReq })) continue
             options.onAskRequest?.(deps.bind.workspaceId, deps.bind.sessionId,
               { askId: askReq.askId, toolName: askReq.toolName, questions: askReq.questions, sessionId: askReq.sessionId })
           }
@@ -519,6 +520,7 @@ export function createSpawnCliTurnRunner(options: {
               options.saveAutoFailure?.(deps.bind.workspaceId, deps.bind.sessionId, { turnId: deps.bind.turnId, counts: { ...counts } })
             }
           }
+          bridge.clearChild(child)
           child.stdin?.end()
         }
         const receipt = options.savePermission ? readPermissionReceipt(line) : undefined
@@ -635,14 +637,14 @@ export interface StreamJsonAskRequest {
 export interface AskChannelBridge {
   /** 引擎 ask 行入表 + 转发（sessionId = 宿主权威 bind sid；creator 轮回执
    *  前唯一域锚 = 引擎行回显 session_id——与回执 sessionId 同值）。 */
-  onEngineAsk(input: { child: ReturnType<SpawnSeam>; workspaceId: string; sessionId: string; askReq: StreamJsonAskRequest }): void
+  onEngineAsk(input: { child: ReturnType<SpawnSeam>; workspaceId: string; sessionId: string; askReq: StreamJsonAskRequest }): boolean
   /** 答案回写（域绑定三防镜像——settled 一次性/tuple 复核/白名单构造）。 */
   settle(workspaceId: string, sessionId: string, askId: string, payload: { answers: Record<string, string>; annotations?: Record<string, Record<string, unknown>> }): 'settled' | 'alreadyAnswered' | 'unknown'
   /** child close 清 pending（EOF/引擎亡 → ask 失败随回合亡，无默认代选）。 */
   clearChild(child: ReturnType<SpawnSeam>): void
 }
 
-export function createAskChannelBridge(): AskChannelBridge {
+export function createAskChannelBridge(closed?: (ws: string, sid: string, id: string) => void): AskChannelBridge {
   const pendingAsks = new Map<string, { child: ReturnType<SpawnSeam>; workspaceId: string; sessionId: string }>()
   // settled 墓碑带域 tuple——**权威先于 pending**（安全审查 MEDIUM 修形）：
   // settled 后引擎重发同 ask_id（刷新恢复幂等形）→ onEngineAsk 忽略（不回
@@ -651,8 +653,11 @@ export function createAskChannelBridge(): AskChannelBridge {
   const settledAsks = new Map<string, { workspaceId: string; sessionId: string }>()
   return {
     onEngineAsk({ child, workspaceId, sessionId, askReq }) {
-      if (settledAsks.has(askReq.askId)) return // settled 权威——重发零入表
+      const existing = pendingAsks.get(askReq.askId)
+      if (existing && (existing.child !== child || existing.workspaceId !== workspaceId || existing.sessionId !== sessionId)) return false
+      if (settledAsks.has(askReq.askId) || child.stdin?.destroyed || child.stdin?.writableEnded) return false // settled 权威——重发零入表
       pendingAsks.set(askReq.askId, { child, workspaceId, sessionId })
+      return true
     },
     settle(workspaceId, sessionId, askId, payload) {
       const tomb = settledAsks.get(askId)
@@ -688,7 +693,10 @@ export function createAskChannelBridge(): AskChannelBridge {
       return 'settled'
     },
     clearChild(child) {
-      for (const [askId, p] of pendingAsks) if (p.child === child) pendingAsks.delete(askId)
+      for (const [askId, p] of pendingAsks) if (p.child === child) {
+        pendingAsks.delete(askId)
+        closed?.(p.workspaceId, p.sessionId, askId)
+      }
     },
   }
 }
@@ -933,7 +941,7 @@ export function createSpawnCliSessionCreator(options: {
       { cwd: dir, stdio: ['pipe', 'pipe', 'pipe'], detached: true },
     )
     rider.register(child.pid)
-    child.stdin?.on('error', () => {})
+    child.stdin?.on('error', () => bridge.clearChild(child))
     // W-0140 安全审查 MEDIUM 修形伴生守卫：close 后 ask 行零入表（同 runner 形）。
     let childClosed = false
     child.on('close', () => { childClosed = true })
@@ -973,7 +981,7 @@ export function createSpawnCliSessionCreator(options: {
         if (askReq !== null) {
           if (childClosed) continue // close 后零入表（亡进程 stdin 写假 settled 面收口）
           if (preassignedSid !== undefined && askReq.sessionId === preassignedSid) {
-            bridge.onEngineAsk({ child, workspaceId: input.workspaceId, sessionId: preassignedSid, askReq })
+            if (!bridge.onEngineAsk({ child, workspaceId: input.workspaceId, sessionId: preassignedSid, askReq })) continue
             options.onAskRequest?.(input.workspaceId, preassignedSid,
               { askId: askReq.askId, toolName: askReq.toolName, questions: askReq.questions, sessionId: askReq.sessionId })
           }
@@ -998,6 +1006,7 @@ export function createSpawnCliSessionCreator(options: {
           const result = JSON.parse(line)
           if (metadata) models = observedModels(result.modelMetadata)
           if (result.is_error === true) issue ??= startupIssue(line.slice(0, 8192))
+          bridge.clearChild(child)
           child.stdin?.end()
         }
       }
@@ -1089,7 +1098,8 @@ export function createExecutionUpstream(options: ExecutionUpstreamOptions): Exec
   // W-0140 卡 1 修形：ask 通道桥单例（runner/creator 双 spawn 面共享——
   // 活体 argv 实锤首个 turn 走 creator 面，单 runner 表 = 创建轮 ask 结构性
   // 死）。answerAsk 委派 bridge.settle 单点（域绑定三防/白名单/一次性）。
-  const askBridge = createAskChannelBridge()
+  let notifyClosed: ((ws: string, sid: string, id: string) => void) | undefined
+  const askBridge = createAskChannelBridge((ws, sid, id) => notifyClosed?.(ws, sid, id))
   const makeRunner = (first: boolean) => createSpawnCliTurnRunner({
     takeNewSession: () => first,
     ...(!options.spawn ? { capabilities: permissionCapabilities } : {}),
@@ -1261,6 +1271,7 @@ export function createExecutionUpstream(options: ExecutionUpstreamOptions): Exec
     // W-0140 卡 1：AC-06 ask 事件订阅面（onAskRequest 扇出）+ 答案回写委派
     // （askId 全局 uuid 唯一——ws/sid 域校验在 routes pending 表；runner
     // askAnswerer 注册的 settle 函数由组合根闭包持有）。
+    onAskClosed: cb => { notifyClosed = cb },
     onAskRequests: cb => {
       const prev = options.onAskRequest
       options.onAskRequest = prev === undefined
