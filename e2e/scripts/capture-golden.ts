@@ -45,7 +45,7 @@ async function switchDark(page: Page): Promise<void> {
   await page.locator('[data-settings-option="dark"]').waitFor({ state: 'visible', timeout: 5_000 })
   await page.locator('[data-settings-option="dark"]').click()
   await page.locator('body[data-ds-dark-theme]').waitFor({ timeout: 5_000 })
-  await page.locator('[data-settings-toggle]').click() // 收面板
+  await page.locator('[data-settings-close]').click()
   await page.waitForTimeout(SETTLE_MS)
 }
 
@@ -107,7 +107,7 @@ async function main(): Promise<void> {
         // 02 readonly dark（面板开着直接切 dark，收面板后定格 transcript 面）
         await page.locator('[data-settings-option="dark"]').click()
         await page.locator('body[data-ds-dark-theme]').waitFor({ timeout: 5_000 })
-        await page.locator('[data-settings-toggle]').click()
+        await page.locator('[data-settings-close]').click()
         await page.waitForTimeout(SETTLE_MS)
         await page.screenshot({ path: join(OUT, '02-readonly-dark.png') })
         // 03 删除 dialog dark（scrim + elevation-3 暗臂）——L6 已证开形

@@ -1,3 +1,4 @@
+import appPackage from '../package.json'
 import { resolveMode } from '@atlasweb/web-mode'
 // T6-A Task 9: AtlasWeb shell boot 装配。顺序（cordis 依赖序）：
 // ① web-renderer client plugin（建 SlotRegistry + install renderer + 提供
@@ -119,7 +120,7 @@ async function boot(): Promise<() => void> {
       // 掩盖）已 @W-UI-1 T1 契约对齐修复：ThemeSettingsLike.getSnapshot 改
       // 包裹形 ≅ store 真线形——结构满足由 tsc 执法，cast 摘除。
       modeId: mode.id,
-      settings: { themeHost: themeStore, mode: { current: { id: mode.id, label: 'Code' } } },
+      settings: { themeHost: themeStore, version: appPackage.version, mode: { current: { id: mode.id, label: 'Code' } } },
       ...(execution !== undefined ? { execution } : {}),
     })
   } catch (error) {

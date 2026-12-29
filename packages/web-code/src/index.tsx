@@ -44,7 +44,7 @@ import { TurnReceipt } from './views/TurnReceipt'
 import { DeliverablesCard, type Delivery } from './views/DeliverablesCard.tsx'
 import { WorkspaceListPanel } from './views/WorkspaceListPanel.tsx'
 import { NewSessionPanel } from './views/NewSessionPanel.tsx'
-import { SettingsPanel } from './settings/settingsPanel.tsx'
+import { SettingsPanel, SettingsTrigger } from './settings/settingsPanel.tsx'
 
 export { WebCodeController } from './controller.ts'
 export type {
@@ -115,6 +115,7 @@ export interface WebCodeConfig {
    */
   settings?: {
     themeHost: ThemeSettingsLike | null
+    version?: string
     mode?: ModeSlotProps
   }
 }
@@ -225,6 +226,7 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
     connection = await connect({ ...config.connection, launchToken: undefined, credential: '', fetch: fetchImpl })
   }
   // Keep workspace actions bound to the live conversation (draft, fork, selection).
+  const settingsEntry = createSnapshotStore<HTMLButtonElement | null>(null)
   const workspaceSlot = createSnapshotStore<HTMLDivElement | null>(null)
   const controller = new WebCodeController(connection)
   await controller.refreshSessions()
@@ -413,6 +415,7 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
       if (state.queue.runningTurnId) return '执行中'
       return state.terminal?.type === 'turn.failed' ? '执行失败' : ''
     }, () => '')
+    const settingsOpen = useSyncExternalStore(settingsEntry.subscribe, settingsEntry.getSnapshot, settingsEntry.getSnapshot) !== null
     const sidebar = standard.useSidebar(snapshot => snapshot)
     // W-SIDE-1 T3：分节接线——pins/groups 任一在场才传 sections（缺省
     // undefined = 扁平现状，零回归判据 S10）；sections() 纯派生随渲染重算
@@ -426,20 +429,13 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
     // W-FILE-1 T3：「新建分组并移入」行内输入态（window.prompt 拆除——词表
     // row 7 自毁兑现；交互态归装配面，setRenamingId 受控先例同族）。
     const [creatingGroupFor, setCreatingGroupFor] = useState<string | null>(null)
-    const selectedWorkspace = useSyncExternalStore(
-      workspaceSelection?.subscribe ?? (() => () => {}),
-      workspaceSelection?.getSnapshot ?? (() => null),
-    )
-    const availableWorkspaces = config.execution?.workspaces ?? []
-    const mcpWorkspaceId = availableWorkspaces.length === 1 ? availableWorkspaces[0]?.workspaceId : selectedWorkspace ?? undefined
-
     return (
-      <SidebarColumnView
+      <SidebarColumnView inert={settingsOpen}
         header={<>
           <span className='web-code-sidebar-brand'><AtlasWorkMark /><span>AtlasWeb<small>@AtlasWork</small></span></span>
           {config.settings?.mode && <ModeSlot {...config.settings.mode} />}
         </>}
-        footer={<SettingsPanel themeHost={config.settings?.themeHost ?? null} transport={config.execution?.transport} workspaceId={mcpWorkspaceId} />}
+        footer={config.settings?.themeHost && <SettingsTrigger onOpen={settingsEntry.set} />}
       >
         <div ref={workspaceSlot.set} className="workspace-slot" />
         <NavigationColumnView
@@ -818,6 +814,7 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
     const thread = useRef<HTMLDivElement>(null)
     const [details, setDetails] = useState<{ key: string; source: HTMLButtonElement; turn?: NonNullable<typeof exec>['terminal'] }>()
     useEffect(() => setDetails(undefined), [draftKey])
+    const settingsSource = useSyncExternalStore(settingsEntry.subscribe, settingsEntry.getSnapshot, settingsEntry.getSnapshot)
     const pendingCount = asks.length + (exec?.phase === 'ready' ? exec.pendingApprovals.length : 0)
     // Restore keyboard focus only when a focused card was removed. A user
     // already typing or reading elsewhere keeps their current position.
@@ -849,7 +846,21 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
     const anchorMissed = bound && conversation.messages.length > 0
       && !conversation.messages.some(message => message.id === target.messageId)
     return (
-      <div className="atlas-workbench">
+      <>
+      {settingsSource && <SettingsPanel themeHost={config.settings?.themeHost ?? null}
+        source={settingsSource} onClose={(pending) => {
+          settingsEntry.set(null)
+          requestAnimationFrame(() => {
+            if (pending && thread.current?.querySelector('[data-ask-card], [data-exec-approval]')) jumpToPending()
+            else if (!settingsSource.closest('[inert]') && settingsSource.isConnected) settingsSource.focus()
+            else document.querySelector<HTMLElement>('[data-sessions-toggle]')?.focus()
+          })
+        }} transport={config.execution?.transport} workspaceId={fileApiWsId ?? undefined}
+        workspaces={config.execution?.workspaces} onWorkspace={id => workspaceSelection?.select(id)}
+        sessionModel={sessionModel?.status === 'resolved' ? sessionModel.ref : undefined}
+        nextModel={nextModel} nextModelUnavailable={nextModelUnavailable}
+        pendingCount={pendingCount} version={config.settings?.version} />}
+      <div className="atlas-workbench" hidden={!!settingsSource} inert={!!settingsSource}>
         <div className="atlas-thread" ref={thread} onFocusCapture={event => {
           wasPending.current = !!event.target.closest('[data-ask-card], [data-exec-approval]')
         }}>
@@ -1078,6 +1089,7 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
             } : {})} />}
         />
       </div>
+      </>
     )
   })
 
@@ -1095,10 +1107,6 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
         return <StatusStrip status={exec} />
       })
     : undefined
-  // B3 设置面板（W-USE-2 T4 修形②：shell.overlay 浮钮遮内容 → 入侧栏
-  // header 行——NavigationColumn 内联 SettingsPanel；shell.overlay 注册撤。
-  // host 缺席面板零渲染（fail-closed），toggle 随侧栏常在（只读模式可用）；
-  // 侧栏收起态（窄帧抽屉/用户收起）toggle 隐——重开经壳 Sessions 钮。
 
   ctx.reflect.provide('conversation', {
     sessionList: controller.sessionList,

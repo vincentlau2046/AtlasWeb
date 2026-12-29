@@ -381,7 +381,7 @@ test('L6: search placeholder contrast ≥4.5 in both palettes (label-dimmed inve
     await page.locator('[data-settings-toggle]').click()
     await page.locator('[data-settings-option="dark"]').click()
     await expectDark(page, true)
-    await page.locator('[data-settings-toggle]').click()
+    await page.locator('[data-settings-close]').click()
     await expect(page.locator('[data-settings-panel]')).toHaveCount(0)
     const dark = await measure()
     expect(dark.color, 'dark placeholder color resolved').not.toBe('')

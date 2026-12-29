@@ -5,6 +5,7 @@ import type { ReactNode } from 'react'
 export interface SidebarColumnViewProps {
   /** 列头行内容（品牌和产品模式）；缺省零渲染（空行不占位）。 */
   header?: ReactNode
+  inert?: boolean
   /** 滚动主体（导航列：搜索框 + 会话列表）。 */
   children: ReactNode
   /** 常驻底（设置入口）；缺省零渲染。 */
@@ -18,7 +19,7 @@ export interface SidebarColumnViewProps {
  */
 export function SidebarColumnView(props: SidebarColumnViewProps) {
   return (
-    <div className='web-code-sidebar' data-sidebar-column>
+    <div className='web-code-sidebar' data-sidebar-column inert={props.inert}>
       {props.header !== undefined && (
         <div className='web-code-sidebar-header' data-sidebar-header>{props.header}</div>
       )}

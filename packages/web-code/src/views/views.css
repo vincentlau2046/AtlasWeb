@@ -425,14 +425,6 @@ body[data-ds-dark-theme] {
 }
 
 .web-code-sidebar-footer { position: relative; padding: 8px 14px; border-top: 1px solid var(--border); }
-.web-code-sidebar-footer .web-code-settings-panel {
-  box-sizing: border-box;
-  inset: auto 10px 48px;
-  width: auto;
-  min-width: 0;
-  max-height: calc(100dvh - 100px);
-  overflow: auto;
-}
 .web-code-settings-row { flex-wrap: wrap; }
 .workspace-slot { flex: none; max-height: 32dvh; overflow: auto; }
 .workspace-slot .web-code-workspaces { padding: 6px 14px 12px; background: transparent; border: 0; }
@@ -1201,18 +1193,6 @@ body[data-ds-dark-theme] {
 }
 .web-code-deliverables-note { margin-top: 6px; font-size: 11px; opacity: 0.65; }
 .web-code-settings { display: inline-block; }
-.web-code-settings-panel {
-  position: absolute;
-  right: 12px;
-  bottom: 40px;
-  z-index: 30;
-  min-width: 220px;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  box-shadow: var(--shadow-panel);
-}
 .web-code-settings-row {
   display: flex;
   gap: 8px;
@@ -1969,12 +1949,6 @@ body:has([data-sessions-toggle]) .atlas-thread .web-code-conversation-header {
 .project-menu [role=status]:not(:empty) { padding: 10px 0; }
 @media(max-width: 640px) { .project-menu button, .project-trigger { min-height: 44px; } }
 
-.web-code-provider-popover {
-  box-sizing: border-box;
-  width: min(440px, calc(100vw - 24px));
-  max-height: calc(100dvh - 72px);
-  overflow: auto;
-}
 .web-code-provider-settings fieldset {
   display: grid;
   gap: 8px;
@@ -2182,3 +2156,117 @@ body:has([data-sessions-toggle]) .atlas-thread .web-code-conversation-header {
   .receipt-files :is(button,a), [data-ask-submit] { min-height: 44px; display: inline-flex; align-items: center; }
   .web-code-ask-option label { padding-block: 12px; }
 }
+
+/* A workbench page with its own navigation and scroll region. */
+.atlas-workbench[hidden] { display: none; }
+.atlas-settings {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  container-type: inline-size;
+  background: var(--surface);
+  color: var(--text-primary);
+}
+.settings-header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 16px clamp(12px, 4cqi, 32px);
+  border-bottom: 1px solid var(--border);
+}
+.settings-header h1 { margin: 0; font-size: 1.25rem; }
+.settings-header-actions { display: flex; gap: 8px; margin-inline-start: auto; }
+.settings-layout {
+  display: grid;
+  grid-template-columns: minmax(160px, 208px) minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+}
+.settings-categories {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow: auto;
+  border-inline-end: 1px solid var(--border);
+  padding: 16px 12px;
+}
+.atlas-settings button, .settings-leave button {
+  font: inherit;
+  color: inherit;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  padding: 8px 12px;
+  cursor: pointer;
+  min-height: 36px;
+}
+.atlas-settings button:not(:disabled):hover, .settings-leave button:not(:disabled):hover { background: var(--surface-active); }
+.atlas-settings button:disabled, .settings-leave button:disabled { opacity: .56; cursor: default; }
+.atlas-settings :is(button, select, input, textarea):focus-visible, .settings-leave button:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 2px;
+}
+.settings-header button { display: inline-grid; place-items: center; }
+.settings-categories button {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 10px;
+  text-align: start;
+  border-color: transparent;
+  background: transparent;
+}
+.settings-categories button[aria-current=page] { background: var(--surface-active); font-weight: 600; }
+.settings-category-chevron { margin-inline-start: auto; display: none; }
+.settings-detail {
+  overflow: auto;
+  padding: 18px clamp(12px, 4cqi, 36px) 32px;
+  overflow-wrap: anywhere;
+  scrollbar-gutter: stable;
+}
+.settings-detail > * { max-width: 680px; }
+.settings-detail h2 { font-size: 1.15rem; margin: 0 0 16px; }
+.settings-appearance .web-code-settings-row { padding: 10px 0; border-bottom: 1px solid var(--border); }
+.settings-appearance [role=group] { display: flex; flex-wrap: wrap; gap: 6px; }
+.settings-workspace-picker { display: grid; gap: 6px; margin-block: 12px; }
+.atlas-settings :is(select, input, textarea) {
+  background: var(--surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 7px;
+  font: inherit;
+  min-width: 0;
+  max-width: 100%;
+}
+.settings-model-scope { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 14px; }
+.settings-model-scope dd { margin: 0; }
+.settings-leave {
+  box-sizing: border-box;
+  max-width: min(420px, calc(100vw - 24px));
+  padding: 20px;
+  color: var(--text-primary);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.settings-leave::backdrop { background: rgb(0 0 0 / .45); }
+.settings-leave h2 { margin-top: 0; font-size: 1.15rem; }
+.settings-leave > div { display: flex; flex-wrap: wrap; gap: 8px; }
+.settings-header .settings-back { display: none; }
+
+@container (max-width: 620px) {
+  .settings-layout { grid-template-columns: minmax(0, 1fr); }
+  .settings-categories { border: 0; }
+  .settings-categories button { min-height: 44px; }
+  .settings-category-chevron { display: block; }
+  .atlas-settings:not([data-settings-detail]) .settings-detail,
+  .atlas-settings[data-settings-detail] .settings-categories { display: none; }
+  .settings-header .settings-back { display: inline-grid; }
+}
+
+/* The settings header supplies its own back action while the workbench is hidden. */
+[data-sidebar-collapsed]:has(.atlas-settings) [data-sessions-toggle] { visibility: hidden; }

@@ -170,7 +170,7 @@ test('views.css dark arm: dialog scrim + shadow adapt computed values under dark
     await openSettingsPanel(page)
     await page.locator('[data-settings-option="dark"]').click()
     await expectDark(page, true)
-    await page.locator('[data-settings-toggle]').click() // 收面板（无 Esc 处理器）
+    await page.locator('[data-settings-close]').click()
     await expect(page.locator('[data-settings-panel]')).toHaveCount(0)
     await row.hover()
     await row.locator('[data-session-action="delete"]').click()
@@ -276,18 +276,17 @@ test('elevation family: tokens defined + dialog/panel/card consumption + dark-ar
   try {
     await openReadonlyApp(page, host)
 
-    // 面板（--elevation-2 消费面）。
+    // 设置是主区视图。
     await openSettingsPanel(page)
     const panel = await page.evaluate(() => {
       const el = document.querySelector('[data-settings-panel]')
       const cs = el !== null ? getComputedStyle(el) : null
       return {
-        e2: cs?.getPropertyValue('--elevation-2').trim() ?? '',
         shadow: cs?.boxShadow ?? '',
         radius: cs?.borderRadius ?? '',
       }
     })
-    await page.locator('[data-settings-toggle]').click() // 收面板（无 Esc 处理器）
+    await page.locator('[data-settings-close]').click()
     await expect(page.locator('[data-settings-panel]')).toHaveCount(0)
 
     // user 消息卡（--elevation-1 token 读面）+ 卡面。
@@ -320,26 +319,25 @@ test('elevation family: tokens defined + dialog/panel/card consumption + dark-ar
     await expect(page.locator('[data-delete-backdrop]')).toHaveCount(0)
 
     // token 在场（T2 前基线：--elevation-* 未定义 → 空串 = 预注册红处）。
-    expect(panel.e2, '--elevation-2 defined').not.toBe('')
     expect(card.e1, '--elevation-1 defined').not.toBe('')
     expect(dialogLight.e3, '--elevation-3 defined').not.toBe('')
     // 卡面（248 裁定 2026-12-21：flat tint 卡为意图采认——user 卡投影退场，
     // tint 底 + radius 保留；可回退设计决策记档，用户要阴影卡另裁即回）。
     expect(card.bg, 'user card tint surface (flat design)').not.toBe('rgba(0, 0, 0, 0)')
     expect(card.shadow, 'user card flat (no elevation shadow)').toBe('none')
-    // 机制面（T1 已通，护栏）：对话框/面板投影几何 + radius token 消费。
+    // 机制面（T1 已通，护栏）：对话框保留投影，设置主区平铺。
     expect(dialogLight.shadow).not.toBe('none')
     expect(dialogLight.shadow).toContain('40px')
-    expect(panel.shadow).toContain('16px')
+    expect(panel.shadow).toBe('none')
     expect(card.radius).toBe('12px')
     expect(dialogLight.radius).toBe('12px')
-    expect(panel.radius).toBe('8px')
+    expect(panel.radius).toBe('0px')
 
     // 暗臂 elevation 差（暗形 shadow+glow 混合 ≠ 亮形）。
     await openSettingsPanel(page)
     await page.locator('[data-settings-option="dark"]').click()
     await expectDark(page, true)
-    await page.locator('[data-settings-toggle]').click()
+    await page.locator('[data-settings-close]').click()
     await expect(page.locator('[data-settings-panel]')).toHaveCount(0)
     await row.hover()
     await row.locator('[data-session-action="delete"]').click()
@@ -450,7 +448,7 @@ test('composer readability: text vs effective surface composite contrast both pa
         await openSettingsPanel(page)
         await page.locator('[data-settings-option="dark"]').click()
         await expectDark(page, true)
-        await page.locator('[data-settings-toggle]').click()
+        await page.locator('[data-settings-close]').click()
         await expect(page.locator('[data-settings-panel]')).toHaveCount(0)
       }
       const face = await readGlass()
