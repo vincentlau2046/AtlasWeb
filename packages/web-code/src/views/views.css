@@ -1505,11 +1505,23 @@ body[data-ds-dark-theme] {
 .webcode-new-session-form textarea { min-height: 84px; }
 .webcode-exec-attach { grid-area: 3 / 1; width: 40px; height: 40px; font-size: 20px; }
 .webcode-start-help { grid-area: 4 / 1 / 5 / -1; color: var(--text-secondary); font-size: 13px; margin-top: 4px; text-align: right; }
+.webcode-composer-actions { grid-area: 3 / 3; display: flex; align-items: center; gap: 8px; }
+.webcode-composer-model {
+  width: clamp(88px, 27cqi, 200px);
+  min-width: 0;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13px;
+  text-overflow: ellipsis;
+}
 /* 发送钮圆形面（首条消息 + 会话输入区同钮同形）；data-exec-submit 锚 =
  * 会话 face 测试锚（ui1ConversationSurface 腿）。 */
 .webcode-new-session-submit,
 button[data-exec-submit] {
-  grid-area: 3 / 3;
   width: 40px;
   height: 40px;
   min-height: 40px;
@@ -1856,12 +1868,6 @@ body:has([data-sessions-toggle]) .atlas-thread .web-code-conversation-header {
 .webcode-file-preview dd { margin: 2px 0 0; overflow-wrap: anywhere; }
 .webcode-file-preview pre { max-height: 20dvh; overflow: auto; }
 .webcode-new-session-derive { display: flex; align-items: center; gap: 8px; overflow-wrap: anywhere; }
-.webcode-new-session-derive:has(select) > span { flex: none; }
-.webcode-new-session-derive select {
-  min-width: 0; max-width: 100%; padding: 6px 10px;
-  border: 1px solid var(--border); border-radius: var(--radius-sm);
-  background: var(--surface); color: inherit; font: inherit;
-}
 .atlas-model-status { width: min(calc(100% - 32px), var(--reading-column)); margin: 0 auto; color: var(--text-secondary); font-size: 12px; overflow-wrap: anywhere; }
 .web-code-conversation-header:has(.session-identity) [data-conn-status=idle] { display: none; }
 .web-code-deliverables [data-panel-tab], .web-code-deliverables [data-details-close] { min-height: 34px; }

@@ -37,6 +37,7 @@ import { NavigationColumnView } from './views/NavigationColumnView.tsx'
 import { SidebarColumnView } from './views/SidebarColumnView.tsx'
 import { ConversationView } from './views/ConversationView.tsx'
 import { Composer, type TaskDraft, approvalLabels } from './views/Composer.tsx'
+import { ComposerModel, useModelCatalog } from './views/ComposerModel'
 import { StatusStrip } from './views/StatusStrip.tsx'
 import { TaskListPanel } from './views/TaskListPanel'
 import { DeliverablesCard } from './views/DeliverablesCard.tsx'
@@ -369,6 +370,7 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
       controller.openPending(sessionId)
     }
     else await controller.openSession(sessionId)
+    return sessionId
   }
 
   const disposeNav = ctx.slots.register({
@@ -649,6 +651,12 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
     // W-DLV-1 T2：fileImages 装配（工单 §2 verbatim）——resolve 映射 workspace
     // 相对路径 → /api/file 查询（双层 encodeURIComponent = id 与 path 各自编码）。
     const draftKey = JSON.stringify([fileApiWsId, conversation.sessionId])
+    const [modelsBySession, setModelsBySession] = useState<Record<string, string>>({})
+    const nextModel = modelsBySession[draftKey] ?? ''
+    const modelCatalog = useModelCatalog(config.execution?.transport, conversation.sessionId ? fileApiWsId : null)
+    const nextModelUnavailable = Boolean(nextModel && !modelCatalog?.choices?.some(
+      choice => choice.selectable && choice.ref === nextModel,
+    ))
     useEffect(() => { setEditPrefill(null); setFileText(null) }, [draftKey])
     const draft = useMemo(() => {
       const value = drafts.get(draftKey) ?? { text: '' }
@@ -887,7 +895,10 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
                   transport={config.execution.transport}
                   onCreate={(ws, text, fork, files, model, permission) => {
                     setStartupError(undefined)
-                    return createAndOpen(ws, text, fork, files, { ...draft, text }, model, permission).then(() => { draft.references = [] })
+                    return createAndOpen(ws, text, fork, files, { ...draft, text }, model, permission).then(id => {
+                      draft.references = []
+                      if (id && model) setModelsBySession(previous => ({ ...previous, [JSON.stringify([ws, id])]: model }))
+                    })
                   }}
                   permissionValue={displayPermission.mode}
                   bypassEnabled={displayPermission.bypassEnabled}
@@ -906,8 +917,8 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
             anchorStorage={config.anchorStorage ?? null}
             streaming={displayStream(exec?.stream)}
             onRetry={() => { void controller.retry() }}
-            onRegenerate={execution !== null && exec !== null
-              ? (text: string) => { void execution!.submit(text).catch(() => {}) }
+            onRegenerate={execution !== null && exec !== null && !nextModelUnavailable
+              ? (text: string) => { void execution!.submit(text, { model: nextModel || undefined }).catch(() => {}) }
               : undefined}
             onEditPrefill={execution !== null && exec !== null
               ? (text: string) => { setEditPrefill(current => ({ text, draftKey, generation: (current?.generation ?? 0) + 1 })) }
@@ -950,9 +961,12 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
             approvalScope={fileApiWsId && conversation.sessionId
               ? { workspaceId: fileApiWsId, sessionId: conversation.sessionId } : undefined}
             rulesAvailable={permissions?.rules}
-            autoAvailable={permissions?.auto}
+            modelControl={fileApiWsId && <ComposerModel catalog={modelCatalog} value={nextModel} running={!!running}
+              onChange={model => setModelsBySession(previous => ({ ...previous, [draftKey]: model }))} />}
+            modelUnavailable={nextModelUnavailable}
+            autoAvailable={permissions?.auto && (!nextModel || nextModel === permissions.model)}
             autoDiagnostic={permissions?.autoDiagnostic}
-            autoReason={permissionReason(permissions?.reason)}
+            autoReason={nextModel && nextModel !== permissions?.model ? '所选模型未经验证' : permissionReason(permissions?.reason)}
             bypassAvailable={permissions?.bypass}
             permissionStatus={permissionStatus}
             pendingApprovals={exec.pendingApprovals}
@@ -966,7 +980,7 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
             // submit 拒绝透传给 Composer（保输入 + status.error 明示面）；
             // 其余命令错误面由 status.error 承载，此处防 unhandled rejection。
             onSubmit={async (text, attachments, permission) => {
-              await execution!.submit(text, { attachments, references: draft.references, permission })
+              await execution!.submit(text, { attachments, references: draft.references, permission, model: nextModel || undefined })
               draft.references = []
               setSent(prev => ({ key: draftKey, generation: (prev?.generation ?? 0) + 1 }))
             }}

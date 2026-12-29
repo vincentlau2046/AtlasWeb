@@ -97,7 +97,7 @@ export interface ExecutionUpstream {
   answerAsk?: (workspaceId: string, sessionId: string, askId: string, payload: { answers: Record<string, string>; annotations?: Record<string, Record<string, unknown>> }) => 'settled' | 'alreadyAnswered' | 'unknown'
   permissionCapabilities?: (workspace: string) => Promise<PermissionCapabilities | undefined>
   bypassAvailable?: (workspace: string) => Promise<boolean>
-  handleSubmit?: (command: WebExecutionCommand, mode: PermissionMode) => Promise<ExecutionResult>
+  handleSubmit?: (command: WebExecutionCommand, mode: PermissionMode, model?: string) => Promise<ExecutionResult>
   observedPermission?: (workspace: string, session: string, turn?: string) => string | undefined
   permissionRules?: (workspace: string, ruleId?: string) => Promise<unknown>
   stageRule?: (ws: string, session: string, turn: string, ref: string, scope: RuleScope) =>
@@ -193,7 +193,7 @@ export function createSpawnCliTurnRunner(options: {
   ruleSavers?: Map<string, (scope: RuleScope) => { result: Promise<RuleResult>; undo(): void } | undefined>
   enableModelMetadata?: boolean
   saveModels?: (workspace: string, session: string, models: string[]) => void
-  modelForSession?: (id: string) => string | undefined
+  modelForTurn?: (bind: Parameters<ExecutionTurnRunner>[0]['bind']) => string | undefined
   takeNewSession?: (id: string) => boolean
   /** d1-fix 修形 A：fork 首轮感知（id → 源会话）——spawn 携 `--resume <源>
    *  --fork-session --session-id <预派>`（0.1.157 同 consum honoring 实证
@@ -239,12 +239,12 @@ export function createSpawnCliTurnRunner(options: {
     if (dir === undefined) {
       throw new Error(`workspace "${deps.bind.workspaceId}" not granted (runTurn cwd unresolvable)`)
     }
-    const model = options.modelForSession?.(deps.bind.sessionId)
+    const model = options.modelForTurn?.(deps.bind)
     const version = options.enableModelMetadata ? (await (options.checkCli ?? checkCli)(cliPath)).version : undefined
     const metadata = supportsModelContract(version)
     const selectedPermission = options.permissionMode?.(deps.bind) ?? 'default'
     const caps = supportsPermissionRules(version) && options.capabilities ? await options.capabilities(deps.bind.workspaceId) : undefined
-    if (selectedPermission === 'auto' && !caps?.auto) throw new Error('permissionModeUnavailable')
+    if (selectedPermission === 'auto' && (!caps?.auto || (model && caps.model !== model))) throw new Error('permissionModeUnavailable')
     if (selectedPermission === 'bypassPermissions' && (!supportsTaskAndApprovalWire(version) || (supportsPermissionRules(version) && !caps?.bypass))) {
       throw new Error('permissionModeUnavailable')
     }
@@ -1075,11 +1075,11 @@ export function createExecutionUpstream(options: ExecutionUpstreamOptions): Exec
     if (models.length) recentModels.set(key, models)
     if (recentModels.size > 512) recentModels.delete(recentModels.keys().next().value!)
   }
-  const newSessions = new Map<string, string | undefined>()
-  const firstTurnModels = new Map<string, string>()
-  const submitting = new Map<string, PermissionMode>()
-  const queuedModes = new Map<string, PermissionMode>()
-  const modeKey = (bind: { workspaceId: string; sessionId: string }, id?: string) =>
+  const newSessions = new Set<string>()
+  type TurnSelection = { mode: PermissionMode; model?: string }
+  const submitting = new Map<string, TurnSelection>()
+  const queuedSelections = new Map<string, TurnSelection>()
+  const selectionKey = (bind: { workspaceId: string; sessionId: string }, id?: string) =>
     JSON.stringify([bind.workspaceId, bind.sessionId, id])
   const permissionCapabilities = async (ws: string) => {
     const cwd = options.workspaceDir(ws)
@@ -1093,7 +1093,8 @@ export function createExecutionUpstream(options: ExecutionUpstreamOptions): Exec
   const makeRunner = (first: boolean) => createSpawnCliTurnRunner({
     takeNewSession: () => first,
     ...(!options.spawn ? { capabilities: permissionCapabilities } : {}),
-    permissionMode: bind => queuedModes.get(modeKey(bind, bind.turnId)) ?? 'default',
+    permissionMode: bind => queuedSelections.get(selectionKey(bind, bind.turnId))?.mode ?? 'default',
+    modelForTurn: bind => queuedSelections.get(selectionKey(bind, bind.turnId))?.model,
     ...(!options.spawn ? { enableModelMetadata: true, saveModels, livePreviews, ruleSavers, savePermission } : {}),
     saveApprovalDenied: recordApprovalDenied,
     saveAutoFailure: recordAutoFailure,
@@ -1101,7 +1102,6 @@ export function createExecutionUpstream(options: ExecutionUpstreamOptions): Exec
     // 快照 = routes 订阅 mutate 前的 undefined 键缺席，runner ask 转发死链）。
     onAskRequest: (ws, sid, entry) => options.onAskRequest?.(ws, sid, entry),
     askBridge,
-    ...(first ? { modelForSession: id => firstTurnModels.get(id) } : {}),
     forkForSession: id => forkTurns.get(id),
     // W-0144 CE2 卡 4 前置：任务执行意图读面（组合根 take 闭包——两 runner
     // 同源挂载；runner 侧 session 参数对齐）。
@@ -1164,29 +1164,27 @@ export function createExecutionUpstream(options: ExecutionUpstreamOptions): Exec
     // Consume the first-turn marker before asynchronous file capture and submit cleanup.
     async runTurn(deps) {
       const id = deps.bind.sessionId
-      const model = newSessions.get(id)
       if (!newSessions.delete(id)) return resumeTurn(deps)
-      if (model) firstTurnModels.set(id, model)
-      try { return await firstTurn(deps) } finally { firstTurnModels.delete(id); forkTurns.delete(id) }
+      try { return await firstTurn(deps) } finally { forkTurns.delete(id) }
     },
     actorId: options.actorId,
     ...(options.now !== undefined ? { now: options.now } : {}),
   })
   composition.kernel.onEvent(event => {
-    const key = modeKey(event.bind, event.bind.turnId)
+    const key = selectionKey(event.bind, event.bind.turnId)
     if (event.type === 'turn.accepted') {
-      const submitKey = modeKey(event.bind, event.payload.submitId)
-      const mode = submitting.get(submitKey)
-      if (mode) queuedModes.set(key, mode)
+      const submitKey = selectionKey(event.bind, event.payload.submitId)
+      const selection = submitting.get(submitKey)
+      if (selection) queuedSelections.set(key, selection)
       submitting.delete(submitKey)
     } else if (event.type === 'turn.completed' || event.type === 'turn.failed' || event.type === 'turn.cancelled') {
-      queuedModes.delete(key)
+      queuedSelections.delete(key)
     }
   })
-  async function handleSubmit(command: WebExecutionCommand, mode: PermissionMode) {
+  async function handleSubmit(command: WebExecutionCommand, mode: PermissionMode, model?: string) {
     if (command.type !== 'turn.submit') return composition.kernel.handleCommand(command)
-    const key = modeKey(command.bind, command.payload.submitId)
-    if (!submitting.has(key)) submitting.set(key, mode)
+    const key = selectionKey(command.bind, command.payload.submitId)
+    if (!submitting.has(key)) submitting.set(key, { mode, model })
     try { return await composition.kernel.handleCommand(command) }
     finally { submitting.delete(key) }
   }
@@ -1207,11 +1205,11 @@ export function createExecutionUpstream(options: ExecutionUpstreamOptions): Exec
       if (!dir) throw new Error('workspaceNotGranted')
       refreshPersonalConfig(dir)
       const sessionId = randomUUID()
-      newSessions.set(sessionId, model)
+      newSessions.add(sessionId)
       // d1-fix 修形 A：fork 首轮 = kernel turn（审批卡接通；auto-deny 占位淘汰）
       if (forkFromSessionId !== undefined) forkTurns.set(sessionId, forkFromSessionId)
       try {
-        const result = await handleSubmit({ v: 0, ts: Date.now(), id: randomUUID(), type: 'turn.submit', bind: { workspaceId, sessionId }, payload: { text, submitId: randomUUID() } }, mode)
+        const result = await handleSubmit({ v: 0, ts: Date.now(), id: randomUUID(), type: 'turn.submit', bind: { workspaceId, sessionId }, payload: { text, submitId: randomUUID() } }, mode, model)
         if (!('type' in result)) throw new Error(result.message)
         // 成功路径 forkTurns 零删（kernel 受理即返——runner 于 checkCli await
         // 窗后读条目；dispatcher finally 拥有清理）。startSession 侧删 = 竞态

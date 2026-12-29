@@ -556,7 +556,8 @@ export function createHttpHost(options: HttpHostOptions): Server {
               sendJson(res, 403, { error: 'workspaceNotGranted' })
               return
             }
-            if (sub === 'models') sendJson(res, 200, await upstream.queryModels?.(ws) ?? { state: 'legacy' })
+            if (sub === 'models') sendJson(res, 200, { ...(await upstream.queryModels?.(ws) ?? { state: 'legacy' }),
+              selectionAllowed: Boolean(project) })
             else if (typeof body?.sessionId === 'string') sendJson(res, 200, { models: upstream.observedModels?.(ws, body.sessionId) ?? [] })
             else sendJson(res, 400, { error: 'invalidRequest' })
             return
@@ -739,6 +740,11 @@ export function createHttpHost(options: HttpHostOptions): Server {
           const body = await readJsonBody(req)
           if (body === null) {
             sendJson(res, 413, { error: 'resource limit' })
+            return
+          }
+          const command = body as { type?: unknown; payload?: { model?: unknown } }
+          if (!project && command.type === 'turn.submit' && command.payload?.model !== undefined) {
+            sendJson(res, 400, { code: 'invalidModel', message: 'invalidModel', retryable: false })
             return
           }
           const result = await executionRoutes.dispatch(body as Parameters<typeof executionRoutes.dispatch>[0],

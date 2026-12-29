@@ -37,12 +37,13 @@ const PORT = Number(process.env.MOCK_PORT || 0)
 const COUNT_FILE = process.env.MOCK_COUNT_FILE ?? ''
 const MARKER = process.env.MOCK_MARKER ?? '/tmp/w0138-default-marker'
 const MODEL = 'MockModel-1'
+const MODELS = [MODEL, process.env.MOCK_ALTERNATE_MODEL].filter(Boolean)
 const TEXT_DELAY_MS = Number(process.env.MOCK_TEXT_DELAY_MS ?? 2500)
 let n = 0
-function record(kind) {
+function record(kind, model) {
   if (!COUNT_FILE) return
   n += 1
-  fs.appendFileSync(COUNT_FILE, JSON.stringify({ n, kind, ts: Date.now() }) + '\n')
+  fs.appendFileSync(COUNT_FILE, JSON.stringify({ n, kind, model, ts: Date.now() }) + '\n')
 }
 const COMMAND = `touch ${JSON.stringify(MARKER)}`
 const PROOF_COMMAND = 'echo APPROVED-PROOF > approval-proof.txt'
@@ -93,7 +94,7 @@ function respond(res, body) {
   // 400 OpenAI 错误形（message 含 "Unknown model"——引擎流内失败 → 宿主
   // startupIssue/cliHealth.ts:19 regex 归类 atlasModelRequired →「模型尚
   // 未配置」alert 形。02 复现 iff 形（真网关列表外 id）的 mock 同构）。
-  if (body.model && body.model !== MODEL) {
+  if (body.model && !MODELS.includes(body.model)) {
     record('unknown_model_400')
     res.writeHead(400, { 'content-type': 'application/json' })
     res.end(JSON.stringify({ error: { message: `Unknown model '${body.model}'`, type: 'invalid_request_error', code: 'model_not_found' } }))
@@ -209,16 +210,17 @@ function respond(res, body) {
     finish = 'stop'
     delay = true
   }
-  record(kind)
+  const model = body.model ?? MODEL
+  record(kind, model)
   const emit = () => {
     res.on('error', () => {})
     if (!body.stream) {
       res.writeHead(200, { 'content-type': 'application/json' })
-      res.end(JSON.stringify({ id: 'mock-1', object: 'chat.completion', created: Math.floor(Date.now() / 1000), model: MODEL, choices: [{ index: 0, message, finish_reason: finish }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } }))
+      res.end(JSON.stringify({ id: 'mock-1', object: 'chat.completion', created: Math.floor(Date.now() / 1000), model, choices: [{ index: 0, message, finish_reason: finish }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } }))
       return
     }
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' })
-    const base = { id: 'mock-1', object: 'chat.completion.chunk', created: Math.floor(Date.now() / 1000), model: MODEL }
+    const base = { id: 'mock-1', object: 'chat.completion.chunk', created: Math.floor(Date.now() / 1000), model }
     const send = chunk => res.write(`data: ${JSON.stringify({ ...base, choices: [{ index: 0, ...chunk }] })}\n\n`)
     if (finish === 'tool_calls') {
       const tc = message.tool_calls[0]
@@ -240,7 +242,7 @@ const server = http.createServer((req, res) => {
   req.on('error', () => {})
   if (req.method === 'GET' && req.url === '/v1/models') {
     res.writeHead(200, { 'content-type': 'application/json' })
-    res.end(JSON.stringify({ object: 'list', data: [{ id: MODEL, object: 'model' }] }))
+    res.end(JSON.stringify({ object: 'list', data: MODELS.map(id => ({ id, object: 'model' })) }))
     return
   }
   let raw = ''
