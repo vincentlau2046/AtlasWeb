@@ -25,7 +25,7 @@ import type {
   HostObservable, InjectFace, PropsRenderSlots, PropsRuntime, PropsStore,
 } from '@atlasweb/web-slots'
 import type { BrandFace } from '@atlasweb/web-brand'
-import { CENTER_MIN, clampWidth, computeColumns, RIGHTBAR_DEFAULT_RATIO, RIGHTBAR_MAX_RATIO, RIGHTBAR_MIN, SIDEBAR_AUTO_COLLAPSE, SIDEBAR_COLLAPSED, SIDEBAR_DEFAULT, SIDEBAR_DRAWER_BREAKPOINT } from './columns.ts'
+import { CENTER_MIN, clampWidth, computeColumns, RIGHTBAR_DEFAULT_RATIO, RIGHTBAR_MAX_RATIO, RIGHTBAR_MIN, SIDEBAR_CENTER_MIN, SIDEBAR_COLLAPSED, SIDEBAR_DEFAULT, SIDEBAR_DRAWER_BREAKPOINT, SIDEBAR_MIN } from './columns.ts'
 import { DocumentTitle } from './DocumentTitle.tsx'
 import type { createLayoutStore } from './stores.ts'
 import css from './AppFrame.module.css'
@@ -174,11 +174,8 @@ export function AppFrame({
     }
   }, [actions])
 
-  const narrow = viewport < SIDEBAR_AUTO_COLLAPSE
+  const narrow = viewport < SIDEBAR_DRAWER_BREAKPOINT
   const windowsTitlebar = document.documentElement.hasAttribute('data-windows-titlebar')
-  // 抽屉阈值 = 窄帧阈值（reviewer Fix 6）：768–1024 区间若只扩 grid track，
-  // 收起态是 56px rail 但内容不 inert——搜索框/行按钮仍在 Tab 序列（焦点
-  // 逃逸到不可见交互面）。<1024 一律真 drawer：遮罩 + 收起即 inert。
   const drawer = narrow && !windowsTitlebar
   const centeredSidebar = foldedLandscape && !drawer && viewport >= SIDEBAR_DRAWER_BREAKPOINT
   const sidebarCollapsed = narrow ? !layoutInfo.narrowExpanded : layoutInfo.sidebar === 0
@@ -392,7 +389,9 @@ export function AppFrame({
         </div>
       )}
       {/* The collapsed rail is fixed-width: no resize handle while closed. */}
-      {!drawer && !centeredSidebar && !sidebarCollapsed && <DragHandle side="sidebar" left={cols.sidebar} onStart={onSidebarStart} onDrag={onSidebarDrag} onEnd={onDragEnd} />}
+      {!drawer && !centeredSidebar && !sidebarCollapsed && viewport > SIDEBAR_CENTER_MIN + SIDEBAR_MIN && (
+        <DragHandle side="sidebar" left={cols.sidebar} onStart={onSidebarStart} onDrag={onSidebarDrag} onEnd={onDragEnd} />
+      )}
       {layoutInfo.rightbarShown && !layoutInfo.rightbarFullscreen && normal.rightbar > 0 && (
         <DragHandle side="rightbar" left={viewport - normal.rightbar} onStart={onRightbarStart} onDrag={onRightbarDrag} onEnd={onDragEnd} />
       )}

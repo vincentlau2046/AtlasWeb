@@ -15,6 +15,9 @@ describe('web-layout: columns 纯函数', () => {
     expect(computeColumns(900, 280, 400)).toEqual({ sidebar: 280, center: 620, rightbar: 0 })
     // 侧栏闭合 → 图标轨 collapsedWidth（默认 56）
     expect(computeColumns(1280, 0, 300)).toEqual({ sidebar: 56, center: 924, rightbar: 300 })
+    expect(computeColumns(720, 420, 0)).toEqual({ sidebar: 240, center: 480, rightbar: 0 })
+    expect(computeColumns(850, 420, 0)).toEqual({ sidebar: 370, center: 480, rightbar: 0 })
+    expect(computeColumns(1280, 420, 0)).toEqual({ sidebar: 420, center: 860, rightbar: 0 })
   })
 
   test('clampWidth 四舍五入并钳位', async () => {
@@ -52,12 +55,14 @@ describe('web-layout: layout store 动作', () => {
 
   test('窄帧 toggle 只翻 expansion override（宽度偏好不损）；断点跨越丢弃 override', async () => {
     const inst = await newInstance()
-    inst.actions.setViewportWidth(700)
+    inst.actions.setSidebar(420)
+    inst.actions.setViewportWidth(719)
     inst.actions.toggleSidebar()
     expect(inst.getSnapshot().layoutInfo.narrowExpanded).toBe(true)
-    expect(inst.getSnapshot().layoutInfo.sidebar).toBe(300) // W-UI1 §2：SIDEBAR_DEFAULT 300（Codex 对齐——随 columns.ts 常量）
-    inst.actions.setViewportWidth(1280)
+    expect(inst.getSnapshot().layoutInfo.sidebar).toBe(420)
+    inst.actions.setViewportWidth(720)
     expect(inst.getSnapshot().layoutInfo.narrowExpanded).toBe(false)
+    expect(inst.getSnapshot().layoutInfo.sidebar).toBe(420)
   })
 
   test('右栏首开默认 45% 帧宽；偏好跨 close 存续；拖写钳 RIGHTBAR_MIN', async () => {

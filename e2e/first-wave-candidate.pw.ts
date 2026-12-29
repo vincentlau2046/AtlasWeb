@@ -328,8 +328,8 @@ async function readToMidAndSettle(page: Page): Promise<void> {
 test('narrow sidebar opens by keyboard', async ({ page }) => {
   const host = await openInstalledApp(page)
   try {
-    // 窄帧（<1024 自动收起）：导航不可见 → 左上角 Sessions 按钮在场。
-    await page.setViewportSize({ width: 850, height: 800 })
+    // 键盘可打开低于并排下限时的会话抽屉。
+    await page.setViewportSize({ width: 719, height: 800 })
     const toggle = page.locator('[data-sessions-toggle]')
     await expect(toggle).toBeVisible({ timeout: 10_000 })
 
@@ -340,10 +340,7 @@ test('narrow sidebar opens by keyboard', async ({ page }) => {
     const search = page.getByRole('textbox', { name: '搜索会话' })
     await expect(search).toBeVisible({ timeout: 10_000 })
 
-    // 可输入 + Esc 关闭并把焦点还给按钮（收起 = 帧级 data-sidebar-collapsed；
-    // <1024 现为真 drawer：收起侧栏内容 inert——搜索框/行按钮不得留在
-    // Tab 序列（reviewer Fix 6：850px 曾只扩 grid track，焦点逃逸到
-    // 不可见交互面））。
+    // 可输入，Esc 关闭后焦点回到入口。隐藏的抽屉不接收焦点。
     await search.fill('short')
     await page.keyboard.press('Escape')
     await expect(toggle).toBeFocused()
@@ -356,13 +353,36 @@ test('narrow sidebar opens by keyboard', async ({ page }) => {
     })
     expect(inert, 'collapsed drawer content must be inert').toBe(true)
 
-    // 宽屏（≥1024 常驻导航）：按钮不渲染。
+    // A desktop browser can still give AtlasWeb a narrow embedded viewport.
     const wide = await page.context().newPage()
     await wide.setViewportSize({ width: 1440, height: 800 })
-    await wide.goto(page.url())
-    await expect(wide.getByRole('textbox', { name: '搜索会话' })).toBeVisible({ timeout: 20_000 })
-    await expect(wide.locator('[data-sessions-toggle]')).toHaveCount(0)
-    await wide.close()
+    try {
+      const url = new URL(page.url())
+      await wide.route(url.origin + '/__test_embed', route => route.fulfill({
+        contentType: 'text/html',
+        body: '<!doctype html><iframe src="/" title="AtlasWeb" style="width:850px;height:750px;border:0"></iframe>',
+      }))
+      await wide.goto(url.origin + '/__test_embed')
+      const iframe = wide.locator('iframe')
+      const embedded = wide.frameLocator('iframe')
+      const embeddedSearch = embedded.getByRole('textbox', { name: '搜索会话' })
+      const embeddedToggle = embedded.locator('[data-sessions-toggle]')
+      const frameWidth = (width: number) => iframe.evaluate((el, px) => { el.style.width = px + 'px' }, width)
+      for (const [width, center] of [[1000, 700], [850, 550], [768, 480], [720, 480]]) {
+        await frameWidth(width!)
+        await expect(embeddedSearch).toBeInViewport({ timeout: 20_000 })
+        await expect(embeddedToggle).toHaveCount(0)
+        await expect(embedded.locator('.atlas-thread')).toHaveCSS('width', center + 'px')
+      }
+      await frameWidth(719)
+      await expect(embeddedToggle).toBeVisible()
+      await expect(embeddedSearch).toBeHidden()
+      await frameWidth(850)
+      await expect(embeddedSearch).toBeInViewport()
+      await expect(embedded.locator('.atlas-thread')).toHaveCSS('width', '550px')
+    } finally {
+      await wide.close()
+    }
   } finally {
     host.close()
   }
