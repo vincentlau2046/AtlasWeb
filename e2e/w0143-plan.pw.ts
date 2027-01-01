@@ -98,7 +98,10 @@ test('default 全链：计划卡在屏呈现（七要素）→ 批准此版确�
   await page.locator('[data-exec-approve]').click()
 
   // 引擎续跑终局（CP0 default 格活体——approve tool_result 判据字面续点）。
-  await expect(page.getByText('PLAN-CONTINUE'), '引擎续跑终局（计划批准交付）').toBeVisible({ timeout: 90_000 })
+  await expect(
+    page.locator('[data-transcript] [data-role="assistant"]').getByText('PLAN-CONTINUE', { exact: true }),
+    '引擎续跑终局（计划批准交付）',
+  ).toBeVisible({ timeout: 90_000 })
 
   // 网络风暴断言（review 折入钉）：定形后 plan-arm 请求计数稳定（守卫收口）。
   const settledCount = tracker.count()
@@ -155,5 +158,7 @@ test('auto+通道：计划回路开形（0.1.169 W-P40-7）——arm 照常呈�
   // 批准 → 引擎续跑（决定路径全形在 auto 形下零回归）。
   await page.locator('[data-plan-approve-init]').click()
   await page.locator('[data-exec-approve]').click()
-  await expect(page.getByText('PLAN-CONTINUE')).toBeVisible({ timeout: 90_000 })
+  await expect(
+    page.locator('[data-transcript] [data-role="assistant"]').getByText('PLAN-CONTINUE', { exact: true }),
+  ).toBeVisible({ timeout: 90_000 })
 })
