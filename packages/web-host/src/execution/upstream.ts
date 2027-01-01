@@ -271,9 +271,13 @@ export function createSpawnCliTurnRunner(options: {
     if (forkAt && !await supportsHistoryNodeFork(cliPath, dir)) throw new Error('forkAnchorUnavailable')
     const version = options.enableModelMetadata ? (await (options.checkCli ?? checkCli)(cliPath)).version : undefined
     const metadata = supportsModelContract(version)
-    // These CLI versions replay assistant rows from the inherited history before the result.
-    // The result carries the final assistant text for this turn.
-    const useResultText = (version === '0.1.181' || version === '0.1.182') && (!firstTurn || forkFrom !== undefined)
+    // Since 0.1.181, resumed and forked stream-json turns can replay assistant
+    // rows from inherited history. Only the result carries this turn's text.
+    // checkCli normalizes prereleases to their numeric compatibility version.
+    const numericVersion = version?.match(/^(\d+)\.(\d+)\.(\d+)$/)
+    const [, major = 0, minor = 0, patch = 0] = numericVersion?.map(Number) ?? []
+    const replaysHistory = major > 0 || minor > 1 || (minor === 1 && patch >= 181)
+    const useResultText = replaysHistory && (!firstTurn || forkFrom !== undefined)
     const selectedPermission = options.permissionMode?.(deps.bind) ?? 'default'
     const caps = supportsPermissionRules(version) && options.capabilities ? await options.capabilities(deps.bind.workspaceId) : undefined
     if (selectedPermission === 'auto' && (!caps?.auto || (model && caps.model !== model))) throw new Error('permissionModeUnavailable')

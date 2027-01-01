@@ -216,6 +216,37 @@ describe('createSpawnCliTurnRunner · e429130 真体形（spawn seam 注入）',
     expect(deltas).toEqual(['你好', '，世界'])
   })
 
+  test.each([
+    { version: '0.1.181', entry: 'resume', expected: ['current final'] },
+    { version: '0.1.182', entry: 'resume', expected: ['current final'] },
+    { version: '0.1.183', entry: 'resume', expected: ['current final'] },
+    { version: '0.1.183', entry: 'fork', expected: ['current final'] },
+    { version: '0.1.183', entry: 'first', expected: ['assistant row'] },
+    { version: '0.1.180', entry: 'resume', expected: ['assistant row'] },
+  ])('$version $entry 展示当前回合正文', async ({ version, entry, expected }) => {
+    const deltas: string[] = []
+    const { seam } = fakeSpawn([
+      line({ type: 'assistant', message: { content: [{ type: 'text', text: 'assistant row' }] } }),
+      line({ type: 'result', subtype: 'success', session_id: 'foreign', result: 'foreign final' }),
+      line({ type: 'result', subtype: 'success', session_id: 'sess1', result: 'current final' }),
+    ], 0)
+    const runner = createSpawnCliTurnRunner({
+      workspaceDir: () => '/tmp/ws1',
+      spawn: seam,
+      enableModelMetadata: true,
+      checkCli: async () => ({ state: 'ready', version }),
+      takeNewSession: () => entry !== 'resume',
+      forkForSession: () => entry === 'fork' ? 'parent' : undefined,
+    })
+    const outcome = await runner({
+      bind: { workspaceId: 'ws1', sessionId: 'sess1', turnId: 'turn-1' },
+      text: 'hi', signal: new AbortController().signal,
+      requestApproval: async () => 'approved', emitDelta: t => deltas.push(t),
+    })
+    expect(outcome).toBe('completed')
+    expect(deltas).toEqual([...expected])
+  })
+
   test('exit 非 0 → failed', async () => {
     const { seam } = fakeSpawn([], 1)
     const runner = createSpawnCliTurnRunner({ workspaceDir: () => '/tmp/ws1', spawn: seam })
