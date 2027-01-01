@@ -8,13 +8,16 @@ import { ProjectMenu } from './ProjectMenu'
 export interface WorkspaceListPanelProps {
   workspaces: Array<{ workspaceId: string }>
   personal?: boolean
+  insideProject?: boolean
   selectedId: string | null
   onNew?: () => void
   onSelect(workspaceId: string): void
 }
 
-export function WorkspaceListPanel({ workspaces, selectedId, onSelect, onNew, personal }: WorkspaceListPanelProps) {
+export function WorkspaceListPanel({ workspaces, selectedId, onSelect, onNew, personal, insideProject }: WorkspaceListPanelProps) {
   if (workspaces.length === 0) return null
+  if (insideProject) return onNew ? <button type="button" className="project-session-new" data-close-sidebar
+    data-new-task onClick={onNew}><Plus size={14} aria-hidden="true" /> 新会话</button> : null
   return (
     <div className='web-code-workspaces' data-workspace-list>
       <div className='web-code-workspaces-title'><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">

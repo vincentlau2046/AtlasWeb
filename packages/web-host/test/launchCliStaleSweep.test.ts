@@ -81,6 +81,7 @@ describe('W-MAINT-1 T4: startup stale control.json sweep', () => {
         expect(host.stderrTail()).toContain(`controlSidecar: stale control.json removed (scope main, pid ${deadPid})`)
         // 写环重写：pid 自证 = 子进程本体（滞留件已清）。
         const fresh = JSON.parse(readFileSync(join(dir, SIDECAR, CONTROL), 'utf8')) as { pid: number }
+        if (host.child.pid === undefined) throw new Error('expected a running child PID')
         expect(fresh.pid).toBe(host.child.pid)
       } finally {
         await host.stop()
@@ -99,6 +100,7 @@ describe('W-MAINT-1 T4: startup stale control.json sweep', () => {
         expect(host.stderrTail()).not.toContain('stale control.json removed')
         // 写环 v=0 fail-open 可覆写 → 新鲜件照常落。
         const fresh = JSON.parse(readFileSync(join(dir, SIDECAR, CONTROL), 'utf8')) as { pid: number }
+        if (host.child.pid === undefined) throw new Error('expected a running child PID')
         expect(fresh.pid).toBe(host.child.pid)
       } finally {
         await host.stop()

@@ -6,7 +6,7 @@
  * - W45-CS-1（CS-01/S1 变体）：user+project 双层 providers → view.origin
  *   分列直证（data-cs1-provider-origin）+ 无串读（各保己源）。
  * - W45-CS-2（CS-04）：分类器失败腿——small 角色指 garbage 端点 → auto 模式
- *   Bash 工具 → unparseable → Auto 分类器诊断块显文 n=a+b+c 口径 + 硬拒绝
+ *   Bash 工具 → unparseable → 自动审批分类器诊断块显文 n=a+b+c 口径 + 硬拒绝
  *   零新发射（B-form 守恒直证）+ 正文零泄露（CS-04）。
  * - W45-CS-3（CS-05）：auto_diagnostic 零噪音钉（unverified 常态零显文）+
  *   脱敏断言扩全域（provider-read + permission-mode 响应 + UI HTML 零凭证）。
@@ -159,9 +159,10 @@ test('W45-CS-2：分类器失败腿 → Auto 诊断块 n=a+b+c 显文 + 硬拒�
     const baseline = await page.request.get(env.baseUrl + '/execution/approval-denials?' + new URLSearchParams({ workspaceId: 'main' }))
     const baselineEntries = ((await baseline.json()) as { entries?: unknown[] }).entries ?? []
 
-    // Auto 分类器诊断块：开启拉取 → 回合 result 落账 → n=a+b+c 口径显文。
+    // 自动审批分类器诊断块：开启拉取 → 回合 result 落账 → n=a+b+c 口径显文。
+    await page.locator('.session-tools > summary').click()
     const block = page.locator('[data-cs2b-auto-failure-block]')
-    await expect(block, 'Auto 分类器诊断块在屏（离硬拒绝块分立）').toBeVisible({ timeout: 30_000 })
+    await expect(block, '自动审批分类器诊断块在屏（离硬拒绝块分立）').toBeVisible({ timeout: 30_000 })
     await block.locator('summary').click()
     // garbage 200 非 JSON → 引擎 ModelPoolExhausted 形 = service_error（引擎侧
     // 直探定谳 2026-12-27：probe-cs2b——permission_denials[{auto_failure_kind:
@@ -185,7 +186,7 @@ test('W45-CS-2：分类器失败腿 → Auto 诊断块 n=a+b+c 显文 + 硬拒�
     await block.locator('summary').click()
     await expect(block.locator('[data-cs2b-auto-failure-entry]').first(), 'service_error 聚合显文（n=a+b+c 口径）')
       .toContainText('service_error×1', { timeout: 30_000 })
-    await expect(block.locator('[data-cs2b-auto-failure-entry]').first()).toContainText('Auto 分类器异常 1 次')
+    await expect(block.locator('[data-cs2b-auto-failure-entry]').first()).toContainText('自动审批分类器异常 1 次')
 
     // B-form 守恒直证：硬拒绝面零新发射（classifier 失败不入 approval_denied）。
     const after = await page.request.get(env.baseUrl + '/execution/approval-denials?' + new URLSearchParams({ workspaceId: 'main' }))
@@ -231,6 +232,8 @@ test('W45-CS-4：旧引擎（0.1.170）全缺席零解析失败——基座照�
   // 零 view 块 + 零诊断行（旧引擎 additive 全缺席——宿主零解析失败）。
   await expect(page.locator('[data-cs1-view]')).toHaveCount(0)
   await expect(page.locator('[data-cs2a-auto-diag]')).toHaveCount(0)
+  await page.locator('[data-settings-close]').click()
+  await page.locator('.session-tools > summary').click()
   await expect(page.locator('[data-cs2b-auto-failure-block]'), 'CS2b 块在屏但零条目（读面空态）').toBeVisible()
 })
 

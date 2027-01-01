@@ -1,4 +1,3 @@
-import appPackage from '../package.json'
 import { resolveMode } from '@atlasweb/web-mode'
 // T6-A Task 9: AtlasWeb shell boot 装配。顺序（cordis 依赖序）：
 // ① web-renderer client plugin（建 SlotRegistry + install renderer + 提供
@@ -42,6 +41,8 @@ function takeLaunchToken(): string | undefined {
   return token
 }
 
+declare const __ATLASWEB_VERSION__: string
+
 async function boot(): Promise<() => void> {
   const mode = resolveMode()
   const ctx = new Context()
@@ -62,14 +63,19 @@ async function boot(): Promise<() => void> {
   const launchToken = takeLaunchToken()
   // A3：URL ?session=<id> = 当前选择提示（读取不等于授权）；随会话切换
   // 由 web-code 回写。阅读锚 = sessionStorage（同标签页刷新恢复）。
-  const initialSessionId = new URL(window.location.href).searchParams.get('session') ?? undefined
+  const params = new URL(window.location.href).searchParams
+  const sideKey = params.get('side')
+  const side = !!sideKey && /^[a-f0-9-]{36}$/.test(sideKey) && window.parent !== window ? sideKey : undefined
+  if (side) document.documentElement.dataset.atlasSideConversation = ''
+  const initialSessionId = params.get('session') ?? undefined
+  const initialMessageId = params.get('message') ?? undefined
   // B1/B3 执行通道挂载（B 附表 §2「probe 后挂载写控件」——probe 本体在 web-code
   // ExecutionController.attach 内）：组合根 workspace 意图 = 打开链接
   // ?workspace=<id> hint（深链回退）OR discovery 列表选中项（增量①——列表
   // 选择面在 web-code，选中项优先于 hint）。缺省（无 hint 且列表空）= 纯只读，
   // 执行面零渲染（合同 §10）。授权不在客户端裁决：服务端逐命令对表
   // workspaceAuth（E1），未授权 id 全命令 403。
-  const executionWorkspace = new URL(window.location.href).searchParams.get('workspace')
+  const executionWorkspace = params.get('workspace')
   const hasExecutionHint = executionWorkspace !== null && executionWorkspace.length > 0
   try {
     // 预建连接（增量①）：组合根自己 connect 一次 → credential 预解析传
@@ -107,7 +113,7 @@ async function boot(): Promise<() => void> {
         // credential 预共享（预建连接已解析）；不再传 launchToken（单次性）。
         credential: connection.credential ?? '',
       },
-      ...(initialSessionId !== undefined ? { initialSessionId } : {}),
+      ...(initialSessionId !== undefined ? { initialSessionId, initialMessageId } : {}),
       // W1/243 意图预选豁免信号：mount URL 带 token = redeem 深链（一次性 token
       // 消费 = 授权本体）→ web-code 侧 session 意图立即消费（不暂存）。token 已
       // 在此剥取（takeLaunchToken），web-code 侧 launchToken 恒空——信号须显式
@@ -120,7 +126,8 @@ async function boot(): Promise<() => void> {
       // 掩盖）已 @W-UI-1 T1 契约对齐修复：ThemeSettingsLike.getSnapshot 改
       // 包裹形 ≅ store 真线形——结构满足由 tsc 执法，cast 摘除。
       modeId: mode.id,
-      settings: { themeHost: themeStore, version: appPackage.version, mode: { current: { id: mode.id, label: 'Code' } } },
+      side,
+      settings: { themeHost: themeStore, version: typeof __ATLASWEB_VERSION__ === 'string' ? __ATLASWEB_VERSION__ : undefined, mode: { current: { id: mode.id, label: 'Code' } } },
       ...(execution !== undefined ? { execution } : {}),
     })
   } catch (error) {

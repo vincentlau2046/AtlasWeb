@@ -53,10 +53,11 @@ export function readAnchor(storage: Storage | null, scopeId: string, sessionId: 
 /**
  * Persist the anchor; failures (disabled storage, quota) are silent.
  */
-export function writeAnchor(storage: Storage | null, scopeId: string, sessionId: string, anchor: ReadingAnchor): void {
+export function writeAnchor(storage: Storage | null, scopeId: string, sessionId: string, anchor: ReadingAnchor | null): void {
   if (storage === null) return
   try {
-    storage.setItem(anchorKey(scopeId, sessionId), JSON.stringify(anchor))
+    if (anchor) storage.setItem(anchorKey(scopeId, sessionId), JSON.stringify(anchor))
+    else storage.removeItem(anchorKey(scopeId, sessionId))
   } catch {
     // quota/disabled: restore convenience degrades, nothing else depends on it.
   }

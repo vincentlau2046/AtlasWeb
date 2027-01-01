@@ -1,4 +1,6 @@
 import { describe, expect, test } from 'bun:test'
+import { ChildProcess } from 'node:child_process'
+import { PassThrough } from 'node:stream'
 import { mkdtempSync, writeFileSync, rmSync, chmodSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -28,15 +30,18 @@ function seamFrom(stdout: string, code = 0): { calls: Array<{ command: string; a
     calls,
     seam: (command, args, options) => {
       calls.push({ command, args, options: { cwd: options.cwd } })
-      const { EventEmitter } = require('node:events') as typeof import('node:events')
-      const child = new EventEmitter() as never as ReturnType<SpawnSeam>
-      const stdoutChunks = typeof stdout === 'string' ? [Buffer.from(stdout)] : []
-      ;(child as unknown as { stdout: unknown }).stdout = {
-        on: (_: string, cb: (c: Buffer) => void) => { for (const c of stdoutChunks) cb(c); return child.stdout },
-      }
-      ;(child as unknown as { stderr: unknown }).stderr = { on: () => child.stderr }
-      ;(child as unknown as { stdin: unknown }).stdin = { end: () => {}, on: () => child.stdin }
-      queueMicrotask(() => { (child as unknown as { exited: boolean }).exited = true; child.on = child.on; (child.emit as never)('close', code) })
+      const output = new PassThrough()
+      const child = new ChildProcess()
+      Object.defineProperties(child, {
+        stdout: { value: output },
+        stderr: { value: new PassThrough() },
+        stdin: { value: new PassThrough() },
+        kill: { value: () => true },
+      })
+      queueMicrotask(() => {
+        output.end(stdout)
+        child.emit('close', code)
+      })
       return child
     },
   }
@@ -151,11 +156,11 @@ describe('locateSessionProjectDir（cwd 作用域修形）', () => {
 
   test('querySessionModel：locate 命中 → spawn cwd = 定位工作区；miss → session_not_found 零 spawn', async () => {
     const { calls, seam } = seamFrom(JSON.stringify({ v: 1, session: { model: { status: 'resolved', ref: 'm', source: 'user' }, permission_mode: null } }))
-    const r = await querySessionModel({ sessionId: UUID_OK, cwd: '/tmp/ignored-scope-dir', spawn: seam, locate: async () => '/tmp/wsA' })
+    const r = await querySessionModel({ sessionId: UUID_OK, spawn: seam, locate: async () => '/tmp/wsA' })
     expect(r).toMatchObject({ state: 'ready', model: { ref: 'm' } })
     expect(calls[0]!.options.cwd).toBe('/tmp/wsA')
     const { calls: c2, seam: seam2 } = seamFrom('{}')
-    const r2 = await querySessionModel({ sessionId: UUID_OK, cwd: '/tmp/x', spawn: seam2, locate: async () => null })
+    const r2 = await querySessionModel({ sessionId: UUID_OK, spawn: seam2, locate: async () => null })
     expect(r2).toMatchObject({ state: 'session_not_found' })
     expect(c2).toHaveLength(0)
   })

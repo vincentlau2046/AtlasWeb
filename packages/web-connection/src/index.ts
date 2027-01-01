@@ -89,6 +89,7 @@ export type TaskWriteOutcome = | { state: 'accepted'; taskId: string; revision: 
 
 /** W-SIDE-1 T1：侧栏 pin/group 状态（GET /ui/sidebar envelope 载荷投影）。 */
 export interface SidebarState {
+  archives?: string[]
   pins: Array<{ sessionId: string; pinnedAt: string }>
   groups: Array<{ groupId: string; title: string; members: string[] }>
 }
@@ -102,6 +103,9 @@ export interface AtlasFollowHandle {
   /** 流终态（closed 送达、abort、或合成终态对）后 resolve。 */
   done: Promise<void>
 }
+
+const ASK_RECEIPT_STATES = ['submitted', 'closed', 'consumed', 'eof', 'channelError', 'cancelled', 'unconfirmed'] as const
+export type AskReceiptState = (typeof ASK_RECEIPT_STATES)[number]
 
 export interface AtlasConnection {
   /** redeem 路径建立后的 credential（预共享路径 = 原值）。 */
@@ -138,7 +142,7 @@ export interface AtlasConnection {
     session: Record<string, unknown> | null
   }>
   /** W-0140 卡 1：AC-06 pending ask 轮询投影（GET /execution/asks 裸 JSON 族）。 */
-  listPendingAsks(workspaceId: string, sessionId: string, onReceipt?: (id: string, state: 'submitted' | 'closed') => void): Promise<Array<{ askId: string; toolName: string; questions: ReadonlyArray<Record<string, unknown>>; sessionId?: string }>>
+  listPendingAsks(workspaceId: string, sessionId: string, onReceipt?: (id: string, state: AskReceiptState) => void): Promise<Array<{ askId: string; toolName: string; questions: ReadonlyArray<Record<string, unknown>>; sessionId?: string }>>
   /** W-0140 卡 1：答案提交（POST /execution/asks/:askId/answers；409 = 一次性
    *  alreadyAnswered / 404 = miss 同形 / 400 = 原子性——AtlasConnectionError 面）。 */
   answerAsk(workspaceId: string, sessionId: string, askId: string, payload: { answers: Record<string, string>; annotations?: Record<string, Record<string, unknown>> }): Promise<void>
@@ -172,6 +176,7 @@ export interface AtlasConnection {
    * 错误面 = AtlasConnectionError（code 原样）。
    */
   getSidebarState(opts?: { scopeId?: string }): Promise<SidebarState>
+  setArchived?(sessionId: string, archived: boolean, opts?: { scopeId?: string }): Promise<void>
   setPinned(sessionId: string, pinned: boolean, opts?: { scopeId?: string }): Promise<void>
   /**
    * W-SIDE-1 T2：分组面（groups.json sidecar 族）。URL 同形携 scopeId
@@ -530,7 +535,7 @@ export async function connect(config: AtlasConnectionConfig): Promise<AtlasConne
       const shape = body as { asks?: unknown; receipts?: unknown }
       if (!Array.isArray(shape.asks)) throw new AtlasConnectionError('invalid pendingAsks shape', 'httpError', res.status)
       if (Array.isArray(shape.receipts)) for (const r of shape.receipts) {
-        if (typeof r?.askId === 'string' && (r.state === 'submitted' || r.state === 'closed')) onReceipt?.(r.askId, r.state)
+        if (typeof r?.askId === 'string' && ASK_RECEIPT_STATES.includes(r.state)) onReceipt?.(r.askId, r.state)
       }
       return shape.asks as Array<{ askId: string; toolName: string; questions: ReadonlyArray<Record<string, unknown>>; sessionId?: string }>
     },
@@ -633,6 +638,9 @@ export async function connect(config: AtlasConnectionConfig): Promise<AtlasConne
     updateProjectTask: async (workspaceId: string, input: { expectedRevision: number; taskId: string; patch: { subject?: string; description?: string; owner?: string; status?: string } }): Promise<TaskWriteOutcome> =>
       taskWritePost(doFetch, base, headers(), 'tasks-update', { workspaceId, ...input }),
     getSidebarState: opts => request(`ui/sidebar?scopeId=${encodeURIComponent(scope(opts))}`),
+    setArchived: async (sessionId, archived, opts) => {
+      await request(`sessions/${encodeURIComponent(sessionId)}/archive?scopeId=${encodeURIComponent(scope(opts))}`, { method: 'PUT', body: { archived } })
+    },
     setPinned: async (sessionId, pinned, opts) => {
       await request(`sessions/${encodeURIComponent(sessionId)}/pin?scopeId=${encodeURIComponent(scope(opts))}`, { method: 'PUT', body: { pinned } })
     },

@@ -36,12 +36,14 @@ import { displayStream, ExecutionController,
 import { NavigationColumnView } from './views/NavigationColumnView.tsx'
 import { SidebarColumnView } from './views/SidebarColumnView.tsx'
 import { ConversationView } from './views/ConversationView.tsx'
-import { Composer, type TaskDraft, approvalLabels } from './views/Composer.tsx'
+import { Composer, type AttachmentUploader, type TaskDraft, approvalLabels } from './views/Composer.tsx'
 import { ComposerModel, useModelCatalog } from './views/ComposerModel'
 import { StatusStrip } from './views/StatusStrip.tsx'
 import { TaskListPanel } from './views/TaskListPanel'
+import type { LineReview } from './views/LineReviews'
 import { TurnReceipt } from './views/TurnReceipt'
 import { DeliverablesCard, type Delivery } from './views/DeliverablesCard.tsx'
+import { ProjectMenu } from './views/ProjectMenu'
 import { WorkspaceListPanel } from './views/WorkspaceListPanel.tsx'
 import { NewSessionPanel } from './views/NewSessionPanel.tsx'
 import { SettingsPanel, SettingsTrigger } from './settings/settingsPanel.tsx'
@@ -87,6 +89,8 @@ export interface WebCodeConfig {
    *  → session 意图立即消费（不暂存）。 */
   initialSessionImmediate?: boolean
   initialSessionId?: string
+  initialMessageId?: string
+  side?: string
   /** A3 阅读锚持久化面（浏览器 = sessionStorage；缺省/null = 不读写）。 */
   anchorStorage?: Storage | null
   /**
@@ -150,7 +154,7 @@ export interface ConversationService {
  */
 const urlPassthroughFileDrag: FileDragActions = {
   prepare: async (source: FileDragSource): Promise<PreparedFileDrag> => {
-    const url = source.kind === 'url' ? source.url : source.name
+    const url = source.kind === 'url' ? source.url : source.name ?? ''
     return {
       start(transfer: DataTransfer): boolean {
         transfer.setData('text/uri-list', url)
@@ -228,6 +232,7 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
   // Keep workspace actions bound to the live conversation (draft, fork, selection).
   const settingsEntry = createSnapshotStore<HTMLButtonElement | null>(null)
   const workspaceSlot = createSnapshotStore<HTMLDivElement | null>(null)
+  const projectName = createSnapshotStore<string | null>(null)
   const controller = new WebCodeController(connection)
   await controller.refreshSessions()
 
@@ -301,12 +306,15 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
   // 在场 = 单工作区无选择面可绕）；③ 零选择面装配（workspaceSelection 缺）；
   // ④ workspace hint 深链（binding() 非空 = URL 显式命名已授权工作区）。锚恢
   // 复在读时点取（消费时锚仍指向原消息 → anchorMissed 明示面不变）。
-  if (config.initialSessionId !== undefined) {
+  const initialSessionId = config.initialSessionId
+  if (initialSessionId !== undefined) {
     const openWithAnchor = (): void => {
-      const anchor = readAnchor(config.anchorStorage ?? null, 'main', config.initialSessionId)
+      const anchor = readAnchor(config.anchorStorage ?? null, 'main', initialSessionId)
+      const messageId = config.initialMessageId
+      const hasMessage = !!messageId && messageId.length <= 512
       void controller.openTarget({
-        sessionId: config.initialSessionId,
-        ...(anchor !== null ? { messageId: anchor.messageId, offsetPx: anchor.offsetPx } : {}),
+        sessionId: initialSessionId,
+        ...(hasMessage ? { messageId } : anchor !== null ? { messageId: anchor.messageId, offsetPx: anchor.offsetPx } : {}),
       })
     }
     if (config.initialSessionImmediate === true || config.execution?.projectId !== undefined
@@ -328,6 +336,7 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
   if (typeof window !== 'undefined' && typeof window.history !== 'undefined') {
     const syncSessionUrl = (sessionId: string | null): void => {
       const url = new URL(window.location.href)
+      if (sessionId !== url.searchParams.get('session')) url.searchParams.delete('message')
       if (sessionId === null) url.searchParams.delete('session')
       else {
         url.searchParams.set('session', sessionId)
@@ -340,7 +349,7 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
       }
       if (url.toString() !== window.location.href) window.history.replaceState(null, '', url.toString())
     }
-    syncSessionUrl(controller.sessionId.getSnapshot())
+    if (initialSessionId === undefined || controller.sessionId.getSnapshot() !== null) syncSessionUrl(controller.sessionId.getSnapshot())
     const unsubscribeUrl = controller.sessionId.subscribe(() => {
       syncSessionUrl(controller.sessionId.getSnapshot())
     })
@@ -365,10 +374,10 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
   })
 
   const firstTurns = new Map<string, TaskDraft>()
-  async function createAndOpen(workspaceId: string, text: string, forkFromSessionId?: string, attachments?: string[], submitted?: TaskDraft, model?: string, permission?: PermissionSelection) {
+  async function createAndOpen(workspaceId: string, text: string, forkFromSessionId?: string, attachments?: string[], submitted?: TaskDraft, model?: string, permission?: PermissionSelection, forkAtMessageId?: string) {
     if (!execution) throw new Error('当前工作区无法执行任务')
     const selection = workspaceSelection?.getSnapshot()
-    const { sessionId, live } = await execution.createSession({ live: !forkFromSessionId, workspaceId, text, forkFromSessionId, attachments, references: submitted?.references, model, permission })
+    const { sessionId, live } = await execution.createSession({ live: !forkFromSessionId, workspaceId, text, forkFromSessionId, forkAtMessageId, attachments, references: submitted?.references, model, permission })
     if (!live) await controller.refreshSessions()
     // createAndOpen 修复卡（F4 裁升阻塞随 0.1.38）：用户显式提交的新建必
     // 开新会话（输入区呈现 + data-selected 落 + 默认审批态）——旧
@@ -424,6 +433,8 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
     const hasSidebarState = sidebar.status === 'ready' && (sidebar.pins.size > 0 || sidebar.groups.length > 0)
     // W-USE-2 T2：删除确认框 / 行内重命名 = 装配面持有的交互态（视图纯展示）。
     // 先清态再派发：错误吞进 .catch（sidecar 失败面 = 列表原样，零 toast 面）。
+    const [archivePending, setArchivePending] = useState<string>()
+    const [archiveError, setArchiveError] = useState(false)
     const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null)
     const [renamingId, setRenamingId] = useState<string | null>(null)
     // W-FILE-1 T3：「新建分组并移入」行内输入态（window.prompt 拆除——词表
@@ -437,9 +448,27 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
         </>}
         footer={config.settings?.themeHost && <SettingsTrigger onOpen={settingsEntry.set} />}
       >
-        <div ref={workspaceSlot.set} className="workspace-slot" />
+        {(!config.execution?.projectId || config.side) && <div ref={workspaceSlot.set} className="workspace-slot" />}
         <NavigationColumnView
-          sessions={list.rows}
+          renderProjects={config.execution?.projectId && !config.side ? children => (
+            <ProjectMenu onCurrent={projectName.set} controls={<div ref={workspaceSlot.set} className="workspace-slot" />}>{children}</ProjectMenu>
+          ) : config.execution?.workspaces?.length ? children => (
+            <section className="project-session-group" data-project-group="current">
+              <h2 className="project-group-label">项目会话</h2>
+              {children}
+            </section>
+          ) : undefined}
+          sessions={list.rows.filter(row => !sidebar.archives?.has(row.id))}
+          archived={list.rows.filter(row => sidebar.archives?.has(row.id))}
+          archivePending={archivePending}
+          archiveError={archiveError}
+          onArchive={connection.setArchived ? (id, archived) => {
+            if (archivePending) return
+            setArchivePending(id)
+            setArchiveError(false)
+            void controller.archiveSession(id, archived).catch(() => setArchiveError(true))
+              .finally(() => setArchivePending(undefined))
+          } : undefined}
           currentStatus={currentStatus}
           sections={hasSidebarState ? controller.sections() : undefined}
           listStatus={list.status}
@@ -447,7 +476,10 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
           searchResults={search.results}
           searchQuery={search.query}
           selectedId={selectedId}
-          onOpenSession={target => { void controller.openTarget(target) }}
+          onOpenSession={target => {
+            const anchor = target.messageId === undefined ? readAnchor(config.anchorStorage ?? null, 'main', target.sessionId) : null
+            void controller.openTarget(anchor ? { ...target, ...anchor } : target)
+          }}
           onSearch={query => { void controller.search(query) }}
           onRequestDelete={sessionId => { setPendingDeleteId(sessionId) }}
           pendingDeleteId={pendingDeleteId}
@@ -531,7 +563,7 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
     key: 'conversation',
     id: 'web-code.conversation',
     label: 'Conversation',
-    inject: (): { hooks: { sessionList: ObservableSnapshot<SessionListModel>; conversation: ObservableSnapshot<ConversationModel>; targetMessage: ObservableSnapshot<TargetMessageState | null>; sessionModel: ObservableSnapshot<SessionModelRef | null>; asks: ObservableSnapshot<PendingAskEntry[]>; projectTasks: ObservableSnapshot<ProjectTasksPayload>; execution?: ObservableSnapshot<ExecutionStatusModel>; workspaceSelection?: { getSnapshot(): string | null; subscribe(fn: () => void): () => void; select(workspaceId: string): void } } } => ({
+    inject: (): { hooks: { sessionList: ObservableSnapshot<SessionListModel>; conversation: ObservableSnapshot<ConversationModel>; targetMessage: ObservableSnapshot<TargetMessageState | null>; sessionModel: ObservableSnapshot<SessionModelRef | null>; asks: ObservableSnapshot<PendingAskEntry[]>; projectTasks: ObservableSnapshot<ProjectTasksPayload>; taskExecutions: WebCodeController['taskExecutions']; execution?: ObservableSnapshot<ExecutionStatusModel>; workspaceSelection?: { getSnapshot(): string | null; subscribe(fn: () => void): () => void; select(workspaceId: string): void } } } => ({
       hooks: {
         sessionList: controller.sessionList,
         conversation: controller.conversation,
@@ -557,7 +589,7 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
     const projectTasks = standard.useProjectTasks(snapshot => snapshot) // W-0141 卡 1：项目列投影（面板分节消费）
     const taskExecutions = standard.useTaskExecutions(snapshot => snapshot) // W-0144 CE2 卡 3：执行记录投影（关联区消费）
     const title = standard.useSessionList(list => list.rows.find(row => row.id === conversation.sessionId)?.title)
-    const [derive, setDerive] = useState<{ sessionId: string; title: string; workspaceId: string } | null>(null)
+    const [derive, setDerive] = useState<{ sessionId: string; title: string; workspaceId: string; messageId?: string; draftKey?: string } | null>(null)
     // W3 会话级权限态（宿主持有——模型类失败零复位 = 正交判据本体；Bypass
     // 开启跨会话常驻直到退出/切回）。会话级权限控件受控源。T06-B 显示单源
     // 化的 pending 轴在 fileApiWsId 定义后（此三 handler 闭包引用其 setter，
@@ -596,14 +628,30 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
       setPermissionRevision(undefined)
     }
     const projectId = config.execution?.projectId
-    const storageKey = projectId && modeDraftKey(projectId, config.modeId)
+    const storageKey = config.side ? 'atlasweb.side-draft.' + config.side
+      : config.execution && modeDraftKey(projectId ?? 'host', config.modeId)
     const [drafts] = useState(() => {
       const result = new Map<string, TaskDraft>()
       if (storageKey) {
         try {
           const saved = sessionStorage.getItem(storageKey)
-          if (saved) for (const [key, text] of JSON.parse(saved)) {
-            if (typeof key === 'string' && typeof text === 'string') result.set(key, {text})
+          if (saved) for (const [key, value] of JSON.parse(saved)) {
+            if (typeof key !== 'string') continue
+            if (typeof value === 'string') { result.set(key, { text: value }); continue }
+            if (!value || typeof value.text !== 'string') continue
+            const references = Array.isArray(value.references)
+              ? value.references.filter((path: unknown) => typeof path === 'string' && path.length <= 1024).slice(0, 24)
+              : undefined
+            const attachments = Array.isArray(value.attachments)
+              ? value.attachments.filter((item: NonNullable<TaskDraft['attachments']>[number]) =>
+                item && typeof item.key === 'string' && typeof item.name === 'string' &&
+                Number.isFinite(item.size) && typeof item.rel === 'string' && item.rel.startsWith('uploads/'))
+              : undefined
+            const pendingSteer = value.pendingSteer
+            const steering = pendingSteer && typeof pendingSteer.turnId === 'string' &&
+              typeof pendingSteer.id === 'string' && typeof pendingSteer.text === 'string'
+              ? { turnId: pendingSteer.turnId, id: pendingSteer.id, text: pendingSteer.text } : undefined
+            result.set(key, { text: value.text, references, attachments, pendingSteer: steering })
           }
         } catch { /* Storage may be disabled. */ }
       }
@@ -613,13 +661,13 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
       if (!storageKey) return
       function save() {
         try {
-          const entries = [...drafts].filter(([, draft]) => draft.text).map(([key, draft]) => [key, draft.text])
+          const entries = [...drafts].filter(([, draft]) => draft.text || draft.references?.length || draft.attachments?.length)
           if (entries.length) sessionStorage.setItem(storageKey!, JSON.stringify(entries))
           else sessionStorage.removeItem(storageKey!)
         } catch { /* Keep the in-memory draft if the browser refuses storage. */ }
       }
-      window.addEventListener('pagehide', save)
-      return () => window.removeEventListener('pagehide', save)
+      window.addEventListener('pagehide', save, true)
+      return () => window.removeEventListener('pagehide', save, true)
     }, [drafts, storageKey])
     const target = standard.useTargetMessage(snapshot => snapshot)
     const exec = standard.useExecution !== undefined ? standard.useExecution(snapshot => snapshot) : null
@@ -628,7 +676,10 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
     // W-USE-3 T4（S4）：编辑预填代际态（编辑钮 → 代际递增 → Composer 输入
     // 覆写 + 聚焦；同代际重渲染不覆写用户编辑）。
     const [sent, setSent] = useState<{ key: string; generation: number } | null>(null)
-    const [editPrefill, setEditPrefill] = useState<{ text: string; generation: number; draftKey: string } | null>(null)
+    const [sideConversation, setSideConversation] = useState<{ url: string; source: OpenTarget; open: boolean }>()
+    const sideTrigger = useRef<HTMLElement>()
+    const [draftBeforeEdit, setDraftBeforeEdit] = useState<{ key: string; text: string }>()
+    const [editPrefill, setEditPrefill] = useState<{ text: string; generation: number; draftKey: string; revealDraft?: boolean } | null>(null)
     // W-FILE-1 T1：文本查看态（openFile 派发落点；null = 关闭。URL 由渲染面
     // 以 fileApiWsId 同款构造——openFile 只存 {path, line}，零 URL 拷贝漂移）。
     const [fileText, setFileText] = useState<{ path: string; line?: number } | null>(null)
@@ -649,6 +700,18 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
     // 引擎 permission-mode 回显到达即 hydrate 一次；pending 窗内用户交互即
     // 接管显示（引擎态下一 turn.submit 提交）。引擎侧 persisted 授权语义
     // 零动（W2「模式按已确认的生命周期恢复」）。
+    const [conversationCapabilities, setConversationCapabilities] = useState<{ workspace: string; resumeAt: boolean; steer: boolean }>()
+    useEffect(() => {
+      if (!fileApiWsId || config.side) return
+      const abort = new AbortController()
+      const query = new URLSearchParams({ workspaceId: fileApiWsId })
+      void fetch('/execution/conversation-capabilities?' + query, { signal: abort.signal })
+        .then(response => response.ok ? response.json() : undefined)
+        .then(data => {
+          if (!abort.signal.aborted) setConversationCapabilities({ workspace: fileApiWsId, resumeAt: data?.resumeSessionAt === true, steer: data?.turnSteer === true })
+        }).catch(() => {})
+      return () => abort.abort()
+    }, [fileApiWsId, config.side])
     const [permissionEchoPending, setPermissionEchoPending] = useState(false)
     useEffect(() => {
       if (conversation.sessionId === null) { setPermissionEchoPending(false); return }
@@ -672,24 +735,36 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
     const displayPermission = permissionEchoPending ? { mode: 'default', bypassEnabled: false } : sessionPermission
     // W-DLV-1 T2：fileImages 装配（工单 §2 verbatim）——resolve 映射 workspace
     // 相对路径 → /api/file 查询（双层 encodeURIComponent = id 与 path 各自编码）。
-    const draftKey = JSON.stringify([fileApiWsId, conversation.sessionId])
+    const branchDraftKey = !conversation.sessionId && derive?.workspaceId === fileApiWsId ? derive?.draftKey : undefined
+    const draftKey = branchDraftKey ?? JSON.stringify([fileApiWsId, conversation.sessionId])
     const [modelsBySession, setModelsBySession] = useState<Record<string, string>>({})
     const nextModel = modelsBySession[draftKey] ?? ''
     const modelCatalog = useModelCatalog(config.execution?.transport, conversation.sessionId ? fileApiWsId : null)
     const nextModelUnavailable = Boolean(nextModel && !modelCatalog?.choices?.some(
       choice => choice.selectable && choice.ref === nextModel,
     ))
-    useEffect(() => { setEditPrefill(null); setFileText(null) }, [draftKey])
+    useEffect(() => { setEditPrefill(null); setDraftBeforeEdit(undefined); setFileText(null) }, [draftKey])
     const draft = useMemo(() => {
-      const value = drafts.get(draftKey) ?? { text: '' }
+      let value = drafts.get(draftKey)
+      if (!value) {
+        let text = ''
+        if (config.side && !conversation.sessionId) {
+          try {
+            const seedKey = 'atlasweb.side-seed.' + config.side
+            text = sessionStorage.getItem(seedKey) ?? ''
+            sessionStorage.removeItem(seedKey)
+          } catch { /* The user can still start with an empty prompt. */ }
+        }
+        value = { text }
+      }
       drafts.set(draftKey, value)
       return value
-    }, [draftKey, drafts])
+    }, [draftKey, drafts, config.side, conversation.sessionId])
     useEffect(() => {
       const id = conversation.sessionId
       if (!exec?.terminal || !id || controller.sessionId.getSnapshot() !== id) return
       const original = firstTurns.get(id)
-      firstTurns.delete(id)
+      if (exec.terminal.type !== 'turn.completed') firstTurns.delete(id)
       void controller.refreshSessions()
       if (original && exec.terminal.type !== 'turn.completed' && !conversation.messages.length && !feedback.id && !asks.length) {
         const key = JSON.stringify([fileApiWsId, null])
@@ -697,7 +772,10 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
         setStartupError(exec.terminal.type === 'turn.cancelled' ? 'cancelled' : exec.terminal.message ?? 'failed')
         controller.startNewSession()
       } else if (exec.terminal.type === 'turn.completed' && (original || conversation.status === 'error')) {
-        void controller.openSession(id)
+        void controller.openSession(id).then(() => {
+          if (controller.conversation.getSnapshot().sessionId === id &&
+              controller.conversation.getSnapshot().messages.length > 0) firstTurns.delete(id)
+        })
       }
     }, [exec?.terminal?.id])
     const [observed, setObserved] = useState<{ key: string; models: string[] }>()
@@ -718,7 +796,7 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
     const permissions = usePermissionMode(fileApiWsId ?? undefined, conversation.sessionId, running ?? exec?.terminal?.turnId, !!running)
     const effectivePermission = permissions?.effective
     const permissionStatus = exec?.streamError ? undefined : permissions?.failure
-      ? '自动模式未启用 · ' + permissionReason(permissions.failure) : effectivePermission
+      ? '自动审批未启用 · ' + permissionReason(permissions.failure) : effectivePermission
       ? '实际生效 · ' + (permissionLabels[effectivePermission] ?? effectivePermission)
       : running ? '等待 AtlasCode 回执' : exec?.terminal ? '本轮未收到权限模式回执' : undefined
     const [taskView, setTaskView] = useState<{ key: string; snapshot: unknown }>()
@@ -764,7 +842,7 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
     // workspace 可解析；null = 只读宿主 → Composer 附件面零渲染 fail-closed）。
     // POST /api/upload?filename&ws（raw body = File 本体；cookie 同源自带）；
     // 错误映射 zh 短文案（413/415/422 语义面 + 网络兜底），chip 内联明示。
-    const uploadAttachment = useMemo(() => {
+    const uploadAttachment = useMemo<AttachmentUploader | undefined>(() => {
       if (fileApiWsId === null) return undefined
       return async (file: File) => {
         let res: Response
@@ -811,9 +889,12 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
     // 目标与会话绑定：只把属于当前会话的定位锚传给视图（不跨会话泄露）。
     const bound = target !== null && target.sessionId === conversation.sessionId
     const workspaceTarget = useSyncExternalStore(workspaceSlot.subscribe, workspaceSlot.getSnapshot)
+    const currentProjectName = useSyncExternalStore(projectName.subscribe, projectName.getSnapshot)
     const thread = useRef<HTMLDivElement>(null)
     const [details, setDetails] = useState<{ key: string; source: HTMLButtonElement; turn?: NonNullable<typeof exec>['terminal'] }>()
-    useEffect(() => setDetails(undefined), [draftKey])
+    const [reviewSelection, setReviewSelection] = useState<{ key: string; review: LineReview }>()
+    const activeReview = reviewSelection?.key === draftKey ? reviewSelection.review : undefined
+    useEffect(() => { setDetails(undefined); setReviewSelection(undefined) }, [draftKey])
     const settingsSource = useSyncExternalStore(settingsEntry.subscribe, settingsEntry.getSnapshot, settingsEntry.getSnapshot)
     const pendingCount = asks.length + (exec?.phase === 'ready' ? exec.pendingApprovals.length : 0)
     // Restore keyboard focus only when a focused card was removed. A user
@@ -836,9 +917,73 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
     const finishedTurn = exec?.terminal?.turnId
     const receipt = finishedTurn ? report?.turns?.find(t => t.turnId === finishedTurn) : undefined
     const history = !exec?.terminal && !running ? report?.turns?.[0] : undefined
+    const engineTurn = report?.engineTurn
     const continueTask = (text: string) => {
       if (!draft.text.trim()) setEditPrefill(current => ({ draftKey, generation: (current?.generation ?? 0) + 1, text }))
       thread.current?.querySelector<HTMLTextAreaElement>('[data-exec-input]')?.focus()
+    }
+    const appendToDraft = (text: string) => {
+      const previous = draft.text
+      const next = previous.trim() ? previous + '\n\n' + text : text
+      draft.text = next
+      setDetails(undefined)
+      setEditPrefill(current => ({ draftKey, generation: (current?.generation ?? 0) + 1, text: next, revealDraft: true }))
+    }
+    const currentSide = sideConversation?.source.sessionId === conversation.sessionId ? sideConversation : undefined
+    const startSide = (text: string, messageId: string, source: HTMLButtonElement) => {
+      if (!fileApiWsId || !conversation.sessionId) return
+      const side = crypto.randomUUID()
+      const url = new URL(window.location.pathname, window.location.origin)
+      url.search = new URLSearchParams({ workspace: fileApiWsId, side }).toString()
+      try { sessionStorage.setItem('atlasweb.side-seed.' + side, text + '\n\n') }
+      catch { appendToDraft(text); return }
+      sideTrigger.current = source
+      setDetails(undefined)
+      setSideConversation({ url: url.toString(), source: { sessionId: conversation.sessionId, messageId }, open: true })
+    }
+    const closeSide = () => {
+      setSideConversation(current => current && { ...current, open: false })
+      requestAnimationFrame(() => sideTrigger.current?.focus())
+      void controller.refreshSessions()
+    }
+    const newThread = (messageId?: string, revisedText?: string) => {
+      const branchKey = messageId && conversation.sessionId
+        ? JSON.stringify([fileApiWsId, conversation.sessionId, messageId]) : undefined
+      if (branchKey && revisedText && !drafts.get(branchKey)?.text.trim()) drafts.set(branchKey, { text: revisedText })
+      setDerive(exec?.phase === 'ready' && conversation.sessionId && fileApiWsId
+        ? { sessionId: conversation.sessionId, title: title || '当前会话', workspaceId: fileApiWsId, messageId, draftKey: branchKey }
+        : null)
+      setEditPrefill(null)
+      setFileText(null)
+      controller.startNewSession()
+      requestAnimationFrame(() => thread.current?.querySelector<HTMLTextAreaElement>('[data-new-session-input]')?.focus())
+    }
+    useEffect(() => {
+      const keydown = (event: KeyboardEvent) => {
+        if (event.defaultPrevented || event.isComposing || event.repeat || event.altKey ||
+            !(event.ctrlKey || event.metaKey) || settingsSource || document.querySelector('[aria-modal="true"], dialog[open]')) return
+        const key = event.key.toLowerCase()
+        if (key === 'k' && !event.shiftKey) {
+          const search = document.querySelector<HTMLInputElement>('input[aria-label="搜索会话"]')
+          if (!search) return
+          event.preventDefault()
+          if (search.closest('[inert]')) document.querySelector<HTMLButtonElement>('[data-sessions-toggle]')?.click()
+          requestAnimationFrame(() => { search.focus(); search.select() })
+        } else if (event.shiftKey && key === 'o' && execution) {
+          event.preventDefault()
+          newThread()
+        } else if (event.shiftKey && key === 'l') {
+          const input = thread.current?.querySelector<HTMLTextAreaElement>('[data-exec-input], [data-new-session-input]')
+          if (input && !input.closest('[inert]')) { event.preventDefault(); input.focus() }
+        }
+      }
+      window.addEventListener('keydown', keydown)
+      return () => window.removeEventListener('keydown', keydown)
+    }, [conversation.sessionId, exec?.phase, fileApiWsId, title, settingsSource])
+    const useReview = (review: LineReview) => {
+      setReviewSelection({ key: draftKey, review })
+      setDetails(undefined)
+      requestAnimationFrame(() => thread.current?.querySelector<HTMLTextAreaElement>('[data-exec-input]')?.focus())
     }
     const decisions = exec && finishedTurn ? exec.settledApprovals.filter(item => item.turnId === finishedTurn) : []
     // A3 锚缺席明示：恢复目标（绑定了消息）在已加载消息中不存在 → 提示
@@ -860,7 +1005,7 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
         sessionModel={sessionModel?.status === 'resolved' ? sessionModel.ref : undefined}
         nextModel={nextModel} nextModelUnavailable={nextModelUnavailable}
         pendingCount={pendingCount} version={config.settings?.version} />}
-      <div className="atlas-workbench" hidden={!!settingsSource} inert={!!settingsSource}>
+      <div className="atlas-workbench" hidden={!!settingsSource} {...{ inert: settingsSource ? '' : undefined }}>
         <div className="atlas-thread" ref={thread} onFocusCapture={event => {
           wasPending.current = !!event.target.closest('[data-ask-card], [data-exec-approval]')
         }}>
@@ -870,21 +1015,14 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
           && config.execution.workspaces.length > 0 && workspaceTarget && createPortal(
           <WorkspaceListPanel
             workspaces={config.execution.workspaces}
-            personal={!!projectId}
+            insideProject={!!projectId}
             selectedId={wsSelected}
             onSelect={workspaceId => {
               setEditPrefill(null)
               setFileText(null)
               workspaceSelection.select(workspaceId)
             }}
-            onNew={conversation.sessionId === null ? undefined : () => {
-              setDerive(exec?.phase === 'ready' && conversation.sessionId && fileApiWsId
-                ? { sessionId: conversation.sessionId, title: title || '当前会话', workspaceId: fileApiWsId }
-                : null)
-              setEditPrefill(null)
-              setFileText(null)
-              controller.startNewSession()
-            }}
+            onNew={conversation.sessionId === null ? undefined : () => newThread()}
           />, workspaceTarget
         )}
         {/* W-USE-3 T3（S3）：重新生成 = 既有 POST turn 同路（onCancel 家规
@@ -899,7 +1037,9 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
         <MarkdownDelegateProvider fileImages={fileImages} openFile={openFile}>
           <ConversationView
             conversation={conversation}
-            sessionModelRef={sessionModel?.status === 'resolved' ? sessionModel.ref : undefined}
+            sessionModelRef={sessionModel?.status === 'resolved' ? sessionModel.ref
+              : observed?.key === draftKey ? observed.models.at(-1) : undefined}
+            observedModelRefs={observed?.key === draftKey ? observed.models : undefined}
             pendingAsks={asks}
             askFeedback={feedback}
             onContinueAsk={() => continueTask('请重新提出刚才未完成的问题。')}
@@ -907,7 +1047,7 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
             sentGeneration={sent?.key === draftKey ? sent.generation : 0}
             pendingTask={conversation.sessionId ? firstTurns.get(conversation.sessionId) : undefined}
             sessionTitle={title ?? undefined}
-            workspaceLabel={fileApiWsId === 'main' ? '主工作区' : fileApiWsId ?? undefined}
+            workspaceLabel={fileApiWsId === 'main' ? currentProjectName ?? '主工作区' : fileApiWsId ?? undefined}
             headerActions={<>
               {exec?.phase === 'ready' && <QueueList runningTurnId={exec.queue.runningTurnId}
                 progress={exec.streamError || exec.reconnecting ? '正在重连，执行状态待核实'
@@ -915,6 +1055,8 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
                   : exec.pendingApprovals.some(a => a.toolName === 'ExitPlanMode') ? '等待你确认方案'
                   : exec.pendingApprovals.length ? '等待你授权' : undefined}
                 queuedTurnIds={[]} onCancel={turnId => { void execution?.cancel(turnId).catch(() => {}) }} />}
+              {currentSide && !currentSide.open && <button type="button" aria-controls="atlas-side-conversation"
+                onClick={() => { setDetails(undefined); setSideConversation({ ...currentSide, open: true }) }}>旁支会话</button>}
               {pendingCount > 0 && <button type="button" data-pending-jump onClick={jumpToPending}>
                 待处理 {pendingCount} 项
               </button>}
@@ -925,25 +1067,34 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
                 </button>
               )}
             </>}
-            resultAction={exec && !running && fileApiWsId && (exec.terminal || history || report?.interruptions) && (
-              <div className="turn-receipt">
-                <strong>{exec.terminal?.type === 'turn.completed' ? '本轮执行结束'
+            resultAction={exec && !running && fileApiWsId && (exec.terminal || history || engineTurn || report?.interruptions) && (
+              <section className="turn-receipt" aria-label="回合结果">
+                <header className="turn-receipt-header">
+                <strong>{exec.terminal?.type === 'turn.completed' ? '本轮已完成'
                   : exec.terminal?.type === 'turn.failed' ? '执行失败'
                   : exec.terminal?.type === 'turn.cancelled' ? '本轮已停止'
+                  : engineTurn?.state === 'completed' ? '引擎记录 · 最近登记回合已完成'
+                  : engineTurn?.state === 'failed' ? '引擎记录 · 最近登记回合失败'
                   : '历史记录 · 当前执行状态未确认'}</strong>
                 {!exec.terminal && !!report?.interruptions?.questions && <span>历史提问中断 {report.interruptions.questions} 次</span>}
                 {!exec.terminal && !!report?.interruptions?.plans && <span>曾因未处于计划模式而无法批准方案</span>}
                 {decisions.length > 0 && <span data-turn-decisions>
-                  本轮审批 · {decisions.map(item => approvalLabels[item.decision]).join('、')}
+                  {Object.entries(decisions.reduce<Record<string, number>>((counts, item) => {
+                    counts[item.decision] = (counts[item.decision] ?? 0) + 1
+                    return counts
+                  }, {})).map(([decision, count]) => `${approvalLabels[decision as keyof typeof approvalLabels]} ${count} 项`).join(' · ')}
                 </span>}
+                </header>
                 {(receipt || history) && <TurnReceipt key={deliveryKey} workspace={fileApiWsId}
                   turn={(receipt ?? history)!} openFile={openFile} />}
                 {report && !receipt && !history && report.tools?.length ? <span>未找到可归属到本轮的文件记录。</span> : null}
+                <footer className="turn-receipt-actions">
                 <button type="button" data-latest-delivery onClick={event => setDetails({ key: draftKey, source: event.currentTarget, turn: exec.terminal })}>
                   {exec.terminal ? '查看本轮交付' : '查看历史交付'}
                 </button>
                 <button type="button" onClick={() => continueTask('请先核实已有成果和未完成项，再继续完善。')}>继续完善</button>
-              </div>
+                </footer>
+              </section>
             )}
             startPanel={conversation.status === 'idle' && exec && config.execution?.workspaces?.length
               ? <NewSessionPanel
@@ -955,9 +1106,9 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
                   selectedWorkspaceId={wsSelected}
                   createError={exec.error?.operation === 'createSession' ? exec.error : startupError ? {code: startupError, message: startupError, httpStatus: 502} : undefined}
                   transport={config.execution.transport}
-                  onCreate={(ws, text, fork, files, model, permission) => {
+                  onCreate={(ws, text, fork, files, model, permission, forkAt) => {
                     setStartupError(undefined)
-                    return createAndOpen(ws, text, fork, files, { ...draft, text }, model, permission).then(id => {
+                    return createAndOpen(ws, text, fork, files, { ...draft, text }, model, permission, forkAt).then(id => {
                       draft.references = []
                       if (id && model) setModelsBySession(previous => ({ ...previous, [JSON.stringify([ws, id])]: model }))
                     })
@@ -978,13 +1129,22 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
             anchorMissed={anchorMissed || undefined}
             anchorStorage={config.anchorStorage ?? null}
             streaming={displayStream(exec?.stream)}
+            completing={exec?.completing}
             onRetry={() => { void controller.retry() }}
             onRegenerate={execution !== null && exec !== null && !nextModelUnavailable
               ? (text: string) => { void execution!.submit(text, { model: nextModel || undefined }).catch(() => {}) }
               : undefined}
             onEditPrefill={execution !== null && exec !== null
-              ? (text: string) => { setEditPrefill(current => ({ text, draftKey, generation: (current?.generation ?? 0) + 1 })) }
+              ? (text: string) => {
+                if (draft.text.trim() && draft.text !== text) setDraftBeforeEdit(previous => previous?.key === draftKey ? previous : { key: draftKey, text: draft.text })
+                setEditPrefill(current => ({ text, draftKey, generation: (current?.generation ?? 0) + 1 }))
+              }
               : undefined}
+            onQuoteDraft={execution && exec && conversation.sessionId ? appendToDraft : undefined}
+            onForkAt={conversationCapabilities?.workspace === fileApiWsId && conversationCapabilities?.resumeAt && !running ? newThread : undefined}
+            onForkEdit={conversationCapabilities?.workspace === fileApiWsId && conversationCapabilities?.resumeAt && !running ? newThread : undefined}
+            onSideDraft={!config.side && execution && exec?.phase === 'ready' ? startSide : undefined}
+            messageLink={conversation.sessionId && fileApiWsId ? { workspaceId: fileApiWsId, sessionId: conversation.sessionId } : undefined}
             turnInFlight={exec !== null && (exec.queue.runningTurnId !== null || exec.queue.queuedTurnIds.length > 0) || undefined}
           />
         </MarkdownDelegateProvider>
@@ -997,14 +1157,18 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
             draft.references = [...new Set([...(draft.references ?? []), path])].slice(0, 24)
             setFileText(null)
           }} />}
-        {!!draft.references?.length && <div className="file-actions" aria-label="引用文件">
-          {draft.references.map(path => <button key={path} aria-label={'移除引用 ' + path} onClick={() => {
-            draft.references = draft.references?.filter(item => item !== path)
-            setSent(current => ({ key: draftKey, generation: current?.generation ?? 0 }))
-          }}>{path} ×</button>)}
+        {activeReview && <div className="file-actions active-review" aria-label="本轮关联评审">
+          <strong>本轮评审</strong>
+          <span data-active-review={activeReview.id}>{activeReview.path} · 第 {activeReview.first} 行 · {activeReview.note}</span>
+          <button type="button" onClick={() => setReviewSelection(undefined)}>移除评审关联</button>
+        </div>}
+        {draftBeforeEdit?.key === draftKey && <div className="file-actions">
+          <button type="button" onClick={() => {
+            setEditPrefill(current => ({ text: draftBeforeEdit.text, draftKey, generation: (current?.generation ?? 0) + 1 }))
+            setDraftBeforeEdit(undefined)
+          }}>恢复编辑前的草稿</button>
         </div>}
         {exec?.streamError && <div role="alert">执行连接已断开。<button type="button" disabled={exec.reconnecting} onClick={() => execution?.reconnect()}>{exec.reconnecting ? '正在重新连接…' : '重新连接'}</button></div>}
-        {observed?.key === draftKey && observed.models.length > 0 && <div className="atlas-model-status" role="status">实际模型 {observed.models.join('、')}</div>}
         {exec?.terminal?.type === 'turn.cancelled' && <div role="status">任务已取消</div>}
         {exec?.streamError?.code === 'workspaceUnauthorized' && (
           <div className="webcode-exec-command-error" data-exec-workspace-unauthorized role="alert">
@@ -1020,6 +1184,7 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
             phase={exec.phase}
             queue={exec.queue}
             disconnected={!!exec.streamError || exec.reconnecting}
+            steeringAvailable={conversationCapabilities?.workspace === fileApiWsId && conversationCapabilities?.steer}
             approvalScope={fileApiWsId && conversation.sessionId
               ? { workspaceId: fileApiWsId, sessionId: conversation.sessionId } : undefined}
             rulesAvailable={permissions?.rules}
@@ -1037,14 +1202,26 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
             planDecisions={exec.planDecisions}
             onLoadPlanArm={approvalId => { void execution?.loadPlanArm(approvalId) }}
             modeLabel={permissions?.effective}
+            hasReview={!!activeReview}
             commandError={exec.error?.operation === 'createSession' ? undefined : exec.error}
             prefill={editPrefill?.draftKey === draftKey ? editPrefill : undefined}
             // submit 拒绝透传给 Composer（保输入 + status.error 明示面）；
             // 其余命令错误面由 status.error 承载，此处防 unhandled rejection。
             onSubmit={async (text, attachments, permission) => {
-              await execution!.submit(text, { attachments, references: draft.references, permission, model: nextModel || undefined })
+              try {
+                await execution!.submit(text, { attachments, references: draft.references, permission,
+                  model: nextModel || undefined, reviewId: activeReview?.id })
+              } catch (error) {
+                if (activeReview && (error as { code?: string }).code === 'staleReview') {
+                  const source = thread.current?.querySelector<HTMLButtonElement>('[data-latest-delivery], .web-code-deliverables-title')
+                  if (source) setDetails({ key: draftKey, source })
+                }
+                throw error
+              }
+              if (activeReview) setReviewSelection(current => current?.review.id === activeReview.id ? undefined : current)
               if (controller.sessionId.getSnapshot() === conversation.sessionId) controller.clearAskFeedback()
               draft.references = []
+              setDraftBeforeEdit(undefined)
               setSent(prev => ({ key: draftKey, generation: (prev?.generation ?? 0) + 1 }))
             }}
             onRemove={turnId => { void execution!.remove(turnId).catch(() => {}) }}
@@ -1061,8 +1238,21 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
           />
         )}
         </div>
+        {sideConversation && <aside id="atlas-side-conversation" className="atlas-side-conversation"
+          aria-label="旁支会话" hidden={!currentSide?.open}>
+          <header>
+            <strong>旁支会话</strong>
+            <div>
+              <button type="button" onClick={() => { void controller.openTarget(sideConversation.source) }}>定位原文</button>
+              <button type="button" onClick={closeSide}>收起</button>
+            </div>
+          </header>
+          <iframe key={sideConversation.url} title="旁支会话内容" src={sideConversation.url} />
+        </aside>}
         <DeliverablesCard key={'delivery:' + draftKey} conversation={conversation} workspace={fileApiWsId}
-          revision={exec?.terminal?.id} openFile={openFile}
+          revision={exec?.terminal?.id} reconnecting={conversation.status === 'reconnecting' || exec?.reconnecting} openFile={openFile}
+          onReviewDraft={execution && exec && conversation.sessionId && fileApiWsId ? appendToDraft : undefined}
+          onUseReview={execution && exec && conversation.sessionId && fileApiWsId ? useReview : undefined}
           onReport={data => setDelivery({ key: deliveryKey, data })}
           request={details?.key === draftKey ? details : undefined} onClose={() => setDetails(undefined)}
           contextRevision={exec?.phase === 'ready' ? exec.pendingApprovals.length + exec.settledApprovals.length : undefined}
@@ -1072,7 +1262,9 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
               // W-0144 CE2 卡 4 前置：任务执行发起链（意图 POST → 回合提交——
               // take 语义 = 提交回合即绑定；false = 登记未成零 submit 零 spawn）。
               onExecuteTask: (taskId: string, expectedRevision: number) => {
-                void controller.launchTaskExecution(fileApiWsId!, conversation.sessionId, taskId, expectedRevision).then(ok => {
+                const sessionId = conversation.sessionId
+                if (sessionId === null) return
+                void controller.launchTaskExecution(fileApiWsId, sessionId, taskId, expectedRevision).then(ok => {
                   if (ok) void execution!.submit(`执行任务 #${taskId}`).catch(() => {})
                 })
               },

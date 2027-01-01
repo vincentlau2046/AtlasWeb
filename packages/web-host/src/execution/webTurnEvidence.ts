@@ -1,0 +1,113 @@
+import { execFile } from 'node:child_process'
+import { createHash, randomUUID } from 'node:crypto'
+import { realpathSync } from 'node:fs'
+import { readSidecarJson, writeSidecarJson } from '../sessionSidecar'
+
+export type AskEngineReceipt = 'consumed' | 'eof' | 'channelError' | 'cancelled' | 'unconfirmed'
+
+function cliQuery(cli: string, cwd: string, args: string[]) {
+  return new Promise<Record<string, unknown> | undefined>(resolve => {
+    execFile(cli, args,
+      { cwd, timeout: 5000, killSignal: 'SIGKILL', maxBuffer: 16 * 1024 }, (error, stdout) => {
+        if (!error) {
+          try { resolve(JSON.parse(stdout)); return } catch { /* Unrecognized CLI. */ }
+        }
+        resolve(undefined)
+      }).stdin?.end()
+  })
+}
+
+export async function queryTurnEvidenceCapabilities(cli: string, cwd: string) {
+  const data = await cliQuery(cli, cwd, ['turns', 'capabilities', '--json'])
+  if (data?.v !== 1) return
+  return {
+    diagnostic: data.ask_diagnostic === 1,
+    end: data.ask_end === 1,
+    consumed: data.ask_consumed === 1,
+    record: data.turn_record === 1,
+    ...(data.turn_steer === 1 && data.turn_record === 1 ? { steer: true } : {}),
+  }
+}
+
+export async function supportsHistoryNodeFork(cli: string, cwd: string): Promise<boolean> {
+  const data = await cliQuery(cli, cwd, ['sessions', 'capabilities', '--json'])
+  return data?.v === 1 && data.history_node_fork === 1
+}
+
+const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
+
+export function bindTurnEvidence(
+  capabilities: Awaited<ReturnType<typeof queryTurnEvidenceCapabilities>>,
+  workspaceId: string | undefined,
+  sessionId: string | undefined,
+  turnId: string = randomUUID(),
+) {
+  if (!workspaceId || !sessionId || !capabilities || !Object.values(capabilities).some(Boolean)) return
+  if (!uuid.test(sessionId) || !uuid.test(turnId)) return
+  const runId = randomUUID()
+  const args = [
+    '--web-turn-id', turnId, '--web-run-id', runId,
+    ...(capabilities.diagnostic ? ['--ask-diagnostic-version', '1'] : []),
+    ...(capabilities.end ? ['--ask-end-version', '1'] : []),
+    ...(capabilities.consumed ? ['--ask-consumed-version', '1'] : []),
+    ...(capabilities.record ? ['--turn-record-version', '1'] : []),
+    ...(capabilities.steer && capabilities.record ? ['--turn-steer-version', '1'] : []),
+  ]
+  let sequence = 0
+  return {
+    args,
+    steer: capabilities.steer === true && capabilities.record,
+    consumed: capabilities.consumed,
+    reportsAskState: capabilities.end || capabilities.consumed,
+    binding: capabilities.record ? { workspaceId, sessionId, turnId, runId } : undefined,
+    readAsk(line: string, accept: (askId: string, state: AskEngineReceipt) => boolean): boolean {
+      if (!line.includes('"ask_user_settled"')) return false
+      let event
+      try { event = JSON.parse(line) } catch { return false }
+      if (event?.type !== 'system' || event.subtype !== 'ask_user_settled' || event.v !== 1 ||
+          event.workspace_id !== workspaceId || event.session_id !== sessionId ||
+          event.turn_id !== turnId || event.run_id !== runId || typeof event.ask_id !== 'string' ||
+          !event.ask_id || !Number.isSafeInteger(event.sequence) || event.sequence <= sequence) return false
+      let state: AskEngineReceipt
+      if (capabilities.consumed && event.status === 'answered' && event.reason === 'answer_consumed') state = 'consumed'
+      else if (capabilities.end && event.status === 'closed' && event.reason === 'stdin_eof') state = 'eof'
+      else if (capabilities.end && event.status === 'failed' && event.reason === 'channel_error') state = 'channelError'
+      else return false
+      if (accept(event.ask_id, state)) sequence = event.sequence
+      return true
+    },
+  }
+}
+
+type TurnBinding = { workspaceId: string; sessionId: string; turnId: string; runId: string }
+type StoredBinding = TurnBinding & { kernelTurnId?: string; instance?: string }
+type TurnEvidenceState = 'completed' | 'failed' | 'unknown'
+
+function bindingFile(cwd: string, sessionId: string) {
+  const key = createHash('sha256').update(JSON.stringify([realpathSync(cwd), sessionId])).digest('hex')
+  return 'engine-turn-' + key + '.json'
+}
+
+export function saveTurnBinding(storage: string, cwd: string, binding: StoredBinding) {
+  try {
+    writeSidecarJson(storage, bindingFile(cwd, binding.sessionId), binding)
+  } catch {
+    console.warn('AtlasWeb could not save the engine turn binding')
+  }
+}
+
+export async function readTurnEvidence(cli: string, cwd: string, storage: string, sessionId: string, instance?: string) {
+  let binding: Partial<StoredBinding> | null
+  try { binding = readSidecarJson(storage, bindingFile(cwd, sessionId)) as Partial<StoredBinding> | null } catch { return }
+  if (!binding || binding.sessionId !== sessionId || !uuid.test(sessionId) ||
+      typeof binding.workspaceId !== 'string' || typeof binding.turnId !== 'string' ||
+      !uuid.test(binding.turnId) || typeof binding.runId !== 'string' || !uuid.test(binding.runId)) return
+  const data = await cliQuery(cli, cwd, ['turns', 'get', '--session-id', sessionId, '--turn-id', binding.turnId,
+    '--run-id', binding.runId, '--json', '--version-contract', '1'])
+  let state: TurnEvidenceState = 'unknown'
+  if (data?.v === 1 && data.terminal === true && data.workspace_id === binding.workspaceId &&
+      data.session_id === sessionId && data.turn_id === binding.turnId && data.run_id === binding.runId &&
+      (data.status === 'completed' || data.status === 'failed')) state = data.status
+  const turnId = instance && binding.instance === instance ? binding.kernelTurnId : undefined
+  return { state, turnId }
+}

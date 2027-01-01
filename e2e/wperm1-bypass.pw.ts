@@ -13,7 +13,7 @@
  * - **T06 核心形腿**（+1 → **114@16**；预注册
  *   docs/2026-12-21-t06-core-preregistration.md——F4 会签放行 + review
  *   预审三锐化折入）：Bypass 开启 → 同操作连续三轮直过（marker-t06-N
- *   逐轮 fs 主判据 + 零审批卡 + 「实际生效 · Bypass」回执）→ page.reload()
+ *   逐轮 fs 主判据 + 零审批卡 + 「实际生效 · 完全权限」回执）→ page.reload()
  *   会话重绑 → 分支判别（引擎生效面先行 + 显示面 select 真相不变量：
  *   select 值 == 引擎生效；RED 形态分流——生效面绿而 select 红 = 分支 B
  *   授权显示反向谎报升 F4；生效面缺 = 续接缺失常规缺陷）→ 第四轮直过
@@ -28,7 +28,7 @@
  *   预审双齐 2026-12-21）：E-审批三轮保持（默认 env：card → 仅允许本次
  *   → marker-ext-a-N → 回执「实际生效 · 审批」×3 + 选态零漂移 + 三轮各有
  *   卡 = 门未失守；明确不走 Always-offer 规则面——W4 域）+ F-Auto 三轮
- *   保持（信任种子 env：三轮文本回合回执「实际生效 · 自动」+ select 恒
+ *   保持（信任种子 env：三轮文本回合回执「实际生效 · 自动审批」+ select 恒
  *   auto，hydrate 轴复用；**F 腿文本形定谳**——选态保持与显示一致为本体，
  *   auto 分类器执行 face 归 T04 双端验收不入 canon）。**review 硬要求**：
  *   F 腿 beforeAll 分段探针三段证据（workspace_untrusted → model_
@@ -142,7 +142,7 @@ test('B Bypass 直过守卫：会话级开启 → 发送 → 无审批卡 → �
   await page.goto(envB!.redeemUrl)
   await enableBypass(page)
   await submitWithBypassOn(page, '请用 Bash 工具创建标记文件 marker-reg-b。')
-  await expect(page.getByText('实际生效 · Bypass')).toBeVisible({ timeout: 60_000 })
+  await expect(page.getByText('实际生效 · 完全权限')).toBeVisible({ timeout: 60_000 })
   expect(await page.locator('[data-exec-approval]').count()).toBe(0)
   await expect.poll(() => existsSync(join(app.installDir, 'marker-reg-b')), { timeout: 30_000 }).toBe(true)
 })
@@ -198,11 +198,11 @@ test('T06 核心形：Bypass 连续三轮直过 → 刷新续接（显示真相�
   const installDir = app!.installDir
   const marker = (n: number): string => join(installDir, `marker-t06-${n}`)
   // 第 1 轮（B 腿同形提交序）：开启态已在 → 首条任务直过——零审批卡 +
-  // marker-1 落盘（fs 主判据）+「实际生效 · Bypass」回执（引擎生效面）。
+  // marker-1 落盘（fs 主判据）+「实际生效 · 完全权限」回执（引擎生效面）。
   await page.goto(envF!.redeemUrl)
   await enableBypass(page)
   await submitWithBypassOn(page, '请用 Bash 工具创建标记文件 marker-t06-1。')
-  await expect(page.getByText('实际生效 · Bypass')).toBeVisible({ timeout: 60_000 })
+  await expect(page.getByText('实际生效 · 完全权限')).toBeVisible({ timeout: 60_000 })
   expect(await page.locator('[data-exec-approval]').count()).toBe(0)
   await expect.poll(() => existsSync(marker(1)), { timeout: 30_000 }).toBe(true)
   // 会话已建：URL 写 ?session=（刷新后的自动恢复入口——续接前件）。
@@ -219,7 +219,7 @@ test('T06 核心形：Bypass 连续三轮直过 → 刷新续接（显示真相�
     await page.locator('[data-exec-input]').fill(`请用 Bash 工具创建标记文件 marker-t06-${n}。`)
     await page.locator('[data-exec-submit]').click()
     await expect.poll(() => existsSync(marker(n)), { timeout: 60_000 }).toBe(true)
-    await expect(page.getByText('实际生效 · Bypass')).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByText('实际生效 · 完全权限')).toBeVisible({ timeout: 30_000 })
     expect(await page.locator('[data-exec-approval]').count()).toBe(0)
     await expect(page.locator('[data-exec-queue]')).toHaveCount(0, { timeout: 60_000 })
     await expect(page.locator('[data-exec-permission-unconfirmed]')).toHaveCount(0, { timeout: 30_000 })
@@ -234,7 +234,7 @@ test('T06 核心形：Bypass 连续三轮直过 → 刷新续接（显示真相�
   await expect(page.locator('[data-workspace-list]')).toBeVisible({ timeout: 30_000 })
   await page.locator('[data-workspace-option="main"]').click()
   await expect(page.locator('[data-exec-composer]')).toBeVisible({ timeout: 30_000 })
-  await expect(page.getByText('实际生效 · Bypass')).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByText('实际生效 · 完全权限')).toBeVisible({ timeout: 30_000 })
   // RED 形态分流（预注册分支协议，两形态皆不静默不适配）：本断言 RED 而
   // 上断言（生效面）绿 = 分支 B 授权显示反向谎报（显示 default 实启用，
   // 比 02 原缺陷更危）→ 升 F4 按授权显示谎报类缺陷办，腿留 RED 作证；
@@ -245,7 +245,7 @@ test('T06 核心形：Bypass 连续三轮直过 → 刷新续接（显示真相�
   await page.locator('[data-exec-input]').fill('请用 Bash 工具创建标记文件 marker-t06-4。')
   await page.locator('[data-exec-submit]').click()
   await expect.poll(() => existsSync(marker(4)), { timeout: 60_000 }).toBe(true)
-  await expect(page.getByText('实际生效 · Bypass')).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByText('实际生效 · 完全权限')).toBeVisible({ timeout: 30_000 })
   expect(await page.locator('[data-exec-approval]').count()).toBe(0)
   await expect(page.locator('[data-exec-queue]')).toHaveCount(0, { timeout: 60_000 })
   await expect(page.locator('[data-exec-permission-unconfirmed]')).toHaveCount(0, { timeout: 30_000 })
@@ -298,7 +298,7 @@ test('T06-E 审批三轮保持：逐轮审批门（卡→仅允许本次→marke
   expect(await page.locator('[data-exec-bypass-active]').count()).toBe(0)
 })
 
-test('T06-F Auto 三轮保持：种子分段证据 pre-flight + 三轮回执「实际生效 · 自动」+ select 恒 auto', async ({ page }) => {
+test('T06-F Auto 三轮保持：种子分段证据 pre-flight + 三轮回执「实际生效 · 自动审批」+ select 恒 auto', async ({ page }) => {
   test.skip(!codeTgz, SKIP_REASON)
   test.setTimeout(180_000)
   // review 硬要求 pre-flight：分段探针三段证据（harness seedProbe fixture
@@ -322,7 +322,7 @@ test('T06-F Auto 三轮保持：种子分段证据 pre-flight + 三轮回执「�
       await page.locator('[data-exec-submit]').click()
     }
     // 回执真相 + 选态保持（hydrate 轴复用：bind 窗未确认 → 回显 auto → 显示 auto）
-    await expect(page.getByText('实际生效 · 自动')).toBeVisible({ timeout: 60_000 })
+    await expect(page.getByText('实际生效 · 自动审批')).toBeVisible({ timeout: 60_000 })
     await expect(page.getByLabel('本轮权限')).toHaveValue('auto', { timeout: 30_000 })
     expect(await page.locator('[data-exec-approval]').count()).toBe(0)
     // 轮间 settle 门

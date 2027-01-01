@@ -141,7 +141,7 @@ test('auto+通道：计划回路开形（0.1.169 W-P40-7）——arm 照常呈�
   await page.getByRole('textbox', { name: '首条消息' }).fill('plan-proof 请先规划再执行（auto 腿）')
   const modeSelect = page.getByRole('combobox', { name: '本轮权限' })
   await expect(modeSelect).toBeVisible({ timeout: 15_000 })
-  await modeSelect.selectOption({ label: '自动' })
+  await modeSelect.selectOption({ label: '自动审批' })
   await page.getByRole('button', { name: '发送' }).click()
   await expect.poll(() => page.url().includes('session='), { timeout: 30_000 }).toBeTruthy()
 

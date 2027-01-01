@@ -18,8 +18,8 @@ export type TaskListEntry = {
   task_id: string
   subject: string
   status: 'pending' | 'in_progress' | 'completed'
-  owner: string | null
-  description: string | null
+  owner?: string | null
+  description?: string | null
   blocks: string[]
   blockedBy: string[]
 }

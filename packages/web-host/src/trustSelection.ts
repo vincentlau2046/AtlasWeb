@@ -251,7 +251,7 @@ export type ConfirmResult = {
  *  revision_conflict 恰一轮重读再写（同 operationId），再冲突 = 上浮用户
  *  （escalated）；cwd 一律来自暂存引用（页面路径忽略）。 */
 export async function confirmTrustOpen(deps: ConfirmDeps, input: ConfirmInput): Promise<ConfirmResult> {
-  const outcome = await deps.stash.run(input.ref, input.actor, input.operationId, async dir => {
+  const outcome = await deps.stash.run<ConfirmResult>(input.ref, input.actor, input.operationId, async dir => {
     if (input.decision === 'openOnly') {
       return { response: { trust: undefined, open: asOpen(await deps.switchProject(dir)) }, consumed: true }
     }
@@ -288,7 +288,7 @@ export async function confirmTrustOpen(deps: ConfirmDeps, input: ConfirmInput): 
     }
   })
   if ('error' in outcome) throw new Error(`trust selection ${outcome.error}`)
-  return outcome.response as ConfirmResult
+  return outcome.response
 }
 
 /** grant + revision_conflict 恰一轮重读再写（同 operationId——CLI 幂等零二次变

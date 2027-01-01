@@ -1,3 +1,4 @@
+import type { PermissionCapabilities } from '../src/execution/permissionMode'
 import { describe, test, expect, afterAll } from 'bun:test'
 import { createHash } from 'node:crypto'
 import { createExecutionRoutes, errorStatus } from '../src/execution/executionRoutes'
@@ -8,7 +9,7 @@ import { createLaunchAuth } from '../src/auth'
 import { createSessionHost, type SessionHost } from '../src/sessionHost'
 import { PermissionStateStore } from '../src/execution/permissionState'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
-import { join, tmpdir } from 'node:path'
+import { join } from 'node:path'
 import { tmpdir as osTmpdir } from 'node:os'
 
 // Route fixtures have no project on disk. Resolve a model deterministically
@@ -216,9 +217,9 @@ describe('格 5 v1.3: /execution/sessions 拆包 fail-closed', () => {
       ws.grantWorkspace('ws1', '/tmp/ws1')
       const upstream = fixtureUpstream({ actorId: () => 'conn-1', workspaceDir: (id) => ws.workspaceDir(id), runTurn: async () => 'completed' })
       upstream.bypassAvailable = async () => true
-      upstream.permissionCapabilities = async () => ({ auto: true, bypass: true, model: 'm1' })
+      upstream.permissionCapabilities = async (workspaceId): Promise<PermissionCapabilities> => ({ workspaceId, auto: true, bypass: true, model: 'm1', rules: false })
       const auth = createLaunchAuth({ secret: 'test-secret-0123456789abcdef' })
-      const host = createHttpHost({ sessionHost: createSessionHost({ productId: 'atlascode', scopes: [{ scopeId: 'main', storageDir: '/tmp/does-not-matter' }] }), auth, execution: { upstream, workspaceAuth: ws, permissionState: store, actorId: () => 'actor-a' } })
+      const host = createHttpHost({ sessionHost: createSessionHost({ productId: 'atlascode', scopes: [{ scopeId: 'main', storageDir: '/tmp/does-not-matter' }] }), auth, execution: { upstream, workspaceAuth: ws, permissionState: store } })
       hosts.push(host)
       const port = await new Promise<number>((resolve) => {
         host.listen(0, '127.0.0.1', () => {
@@ -259,9 +260,9 @@ describe('格 5 v1.3: /execution/sessions 拆包 fail-closed', () => {
       ws.grantWorkspace('ws1', '/tmp/ws1')
       const upstream = fixtureUpstream({ actorId: () => 'conn-1', workspaceDir: (id) => ws.workspaceDir(id), runTurn: async () => 'completed' })
       upstream.bypassAvailable = async () => true
-      upstream.permissionCapabilities = async () => ({ auto: true, bypass: true, model: 'm1' })
+      upstream.permissionCapabilities = async (workspaceId): Promise<PermissionCapabilities> => ({ workspaceId, auto: true, bypass: true, model: 'm1', rules: false })
       const auth = createLaunchAuth({ secret: 'test-secret-0123456789abcdef' })
-      const host = createHttpHost({ sessionHost: createSessionHost({ productId: 'atlascode', scopes: [{ scopeId: 'main', storageDir: '/tmp/does-not-matter' }] }), auth, execution: { upstream, workspaceAuth: ws, permissionState: store, actorId: () => 'actor-a' } })
+      const host = createHttpHost({ sessionHost: createSessionHost({ productId: 'atlascode', scopes: [{ scopeId: 'main', storageDir: '/tmp/does-not-matter' }] }), auth, execution: { upstream, workspaceAuth: ws, permissionState: store } })
       hosts.push(host)
       const port = await new Promise<number>((resolve) => {
         host.listen(0, '127.0.0.1', () => {
@@ -302,10 +303,10 @@ describe('格 5 v1.3: /execution/sessions 拆包 fail-closed', () => {
       ws.grantWorkspace('ws1', '/tmp/ws1')
       const upstream = fixtureUpstream({ actorId: () => 'conn-1', workspaceDir: (id) => ws.workspaceDir(id), runTurn: async () => 'completed' })
       upstream.bypassAvailable = async () => true
-      upstream.permissionCapabilities = async () => ({ auto: true, bypass: true, model: 'm1' })
+      upstream.permissionCapabilities = async (workspaceId): Promise<PermissionCapabilities> => ({ workspaceId, auto: true, bypass: true, model: 'm1', rules: false })
       upstream.createSession = async () => ({ sessionId: 'made-' + Math.random().toString(36).slice(2, 8) })
       const auth = createLaunchAuth({ secret: 'test-secret-0123456789abcdef' })
-      const host = createHttpHost({ sessionHost: createSessionHost({ productId: 'atlascode', scopes: [{ scopeId: 'main', storageDir: '/tmp/does-not-matter' }] }), auth, execution: { upstream, workspaceAuth: ws, permissionState: store, actorId: () => 'host-actor' } })
+      const host = createHttpHost({ sessionHost: createSessionHost({ productId: 'atlascode', scopes: [{ scopeId: 'main', storageDir: '/tmp/does-not-matter' }] }), auth, execution: { upstream, workspaceAuth: ws, permissionState: store } })
       hosts.push(host)
       const port = await new Promise<number>((resolve) => {
         host.listen(0, '127.0.0.1', () => {
@@ -414,7 +415,7 @@ describe('格 5: routes.createSession（POST /execution/sessions）', () => {
     const { routes } = makeEnvG5(async (input) => `made-${input.text}`)
     const r = await routes.createSession('ws1', 'hi')
     expect(r.status).toBe(200)
-    expect(r.body).toEqual({ sessionId: 'made-hi', permission: { applied: 'default' } })
+    expect(r.body).toEqual({ sessionId: 'made-hi', permission: { requested: undefined, applied: 'default' } })
   })
 
   test('upstream.createSession 抛（引擎失败）→ 502 engineSessionCreateFailed（消息透传）', async () => {
@@ -463,7 +464,7 @@ describe('格 5: httpHost × POST /execution/sessions 路由面', () => {
     })
     const ok = await post({ workspaceId: 'ws1', text: '首发' })
     expect(ok.status).toBe(200)
-    expect(await ok.json()).toEqual({ sessionId: 'made-首发', permission: { applied: 'default' } })
+    expect(await ok.json()).toEqual({ sessionId: 'made-首发', permission: { requested: undefined, applied: 'default' } })
     const denied = await post({ workspaceId: 'nope', text: 'hi' })
     expect(denied.status).toBe(403)
     const bad = await post({ workspaceId: 'ws1', text: '' })
@@ -592,7 +593,7 @@ test('权限选项由宿主验证，非本机、未确认和不支持的模式�
   const upstream2 = createExecutionUpstream({ actorId: () => 'conn-1', workspaceDir: id => workspaceAuth.workspaceDir(id), runTurn: async () => 'completed' })
   upstream2.bypassAvailable = async () => true
   upstream2.queryModels = async () => ({ state: 'ready', choices: [], effectiveDefault: { status: 'resolved', ref: 'fixture/model', source: 'user' } })
-  upstream2.permissionCapabilities = async () => ({ auto: true, bypass: true, model: 'm1' })
+  upstream2.permissionCapabilities = async (workspaceId): Promise<PermissionCapabilities> => ({ workspaceId, auto: true, bypass: true, model: 'm1', rules: false })
   const handleSubmit2 = upstream2.handleSubmit!
   upstream2.handleSubmit = (command, mode) => { modes.push(mode); return handleSubmit2(command, mode) }
   const w2Routes = createExecutionRoutes({ workspaceAuth, upstream: upstream2, permissionState: store, actorId: () => 'conn-1' })
@@ -616,7 +617,7 @@ describe('W43b planArm：同守卫链复用（卡 2）', () => {
     const workspaceAuth = createWorkspaceAuthorizer()
     workspaceAuth.grantWorkspace('ws1', '/tmp/ws1')
     const content = 'W43 路由计划正文'
-    const view = { kind: 'plan', digestState: 'complete', contentState: 'complete', content, version: sha256hex(content), canApprove: true }
+    const view = { kind: 'plan', digestState: 'complete', contentState: 'complete', content, version: sha256hex(content), canApprove: true } as const
     const previews: Record<string, unknown> = {
       'ref-plan': { reason: 'ordinary_ask', plan: view, canApprove: true },
       'ref-cmd': { command: 'echo cmd-preview', canApprove: true },
@@ -758,7 +759,7 @@ test('W47 T1 projcli 网关路由：workspace 门/变更 origin 门/outcome 映�
       if (req.domain === 'memory') return { kind: 'invalid-request', message: 'bad input' }
       return { kind: 'ok', value: { v: 1, items: [] } }
     },
-  } as never })
+  } })
   hosts.push(server)
   const origin = 'http://127.0.0.1:' + port
   const post = (body: object, authorizedOrigin = true): Promise<Response> => fetch(origin + '/execution/projcli', {

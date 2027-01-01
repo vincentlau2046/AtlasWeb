@@ -166,6 +166,26 @@ function respond(res, body) {
     const enterCall = { id: 'call_plan0', type: 'function', function: { name: 'EnterPlanMode', arguments: JSON.stringify({}) } }
     message = { role: 'assistant', content: null, tool_calls: [kind === 'plan_proof_exit' ? planCall : enterCall] }
     finish = 'tool_calls'
+  } else if (userText.includes('review-seed-fixture') || /review-(?:one|two)-fixture/.test(userText)) {
+    const currentTool = messages.at(-1)?.role === 'user' ? '' : lastToolCallId(messages)
+    const id = userText.includes('review-one-fixture') ? 'one' : userText.includes('review-two-fixture') ? 'two' : 'seed'
+    const toolId = 'review_fixture_' + id
+    const file = 'review.txt'
+    kind = 'review_fixture_' + id
+    if (currentTool === toolId) {
+      message = { role: 'assistant', content: 'REVIEW-' + id.toUpperCase() + '-DONE' }
+      finish = 'stop'
+    } else {
+      const name = id === 'seed' ? 'Write' : currentTool === toolId + '_read' ? 'Edit' : 'Read'
+      const args = { file_path: file, ...(name === 'Write' ? { content: 'First draft\nSecond draft\n' }
+        : name === 'Edit' ? { old_string: id === 'one' ? 'First draft' : 'Second draft',
+          new_string: id === 'one' ? 'First revised' : 'Second revised' } : {}) }
+      message = { role: 'assistant', content: null, tool_calls: [{
+        id: name === 'Read' ? toolId + '_read' : toolId,
+        type: 'function', function: { name, arguments: JSON.stringify(args) },
+      }] }
+      finish = 'tool_calls'
+    }
   } else if (userText.includes('w47-write-preview')) {
     // W47 T5b：CD0 file_preview 臂活体源——Write tool_use（engine 0.1.177+
     // file_preview 臂装配 → Web 卡面消费判据源；0.1.156 落钉 c 的「Write

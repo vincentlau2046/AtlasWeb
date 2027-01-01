@@ -104,6 +104,7 @@ export interface ExecutionStatusModel {
    * 重同步帧后清空）。
    */
   stream: { turnId: string | null; text: string }
+  completing?: { turnId: string; text: string }
   /** 事件 cursor（单调；reconnect 续传源）。 */
   terminal?: { id: string; type: string; turnId?: string; message?: string }
   lastCursor: string | null
@@ -239,21 +240,24 @@ export class ExecutionController {
     bind: ExecutionBinding & { turnId?: string },
     payload: Record<string, unknown>,
   ): Promise<void> {
+    const generation = this.attachGen
     const res = await this.transport.post(path, { ...envelope(), type, bind, payload })
+    const isCurrent = generation === this.attachGen
     if (res.status < 200 || res.status >= 300) {
-      const body = res.body as { message?: unknown } | null
+      const body = res.body as { message?: unknown; code?: unknown } | null
       const detail = typeof body?.message === 'string' && body.message.length > 0 ? body.message : 'no detail'
       const message = `${type} rejected: HTTP ${res.status} — ${detail}`
-      this.patch({ error: { code: 'commandRejected', message } })
-      throw new Error(message)
+      const code = body?.code === 'staleReview' || body?.code === 'reviewUnavailable' || body?.code === 'queueChanged' ? body.code : 'commandRejected'
+      if (isCurrent) this.patch({ error: { code, message } })
+      throw Object.assign(new Error(message), { code })
     }
-    if (this.model.getSnapshot().error !== undefined) this.patch({ error: undefined })
+    if (isCurrent && this.model.getSnapshot().error !== undefined) this.patch({ error: undefined })
   }
 
   /** 提交回合：submitId 客户端产一次（UUID）；reuse=true 复用上一次（E3 幂等重试）。
    *  W-UPLOAD-1 T3：attachments 透传（host 组 prompt 面；空数组 = 键不落
    *  wire 与零附件同形——wire 协议零新增回归守）。 */
-  async submit(text: string, opts?: { reuseLastSubmitId?: boolean; attachments?: string[]; references?: string[]; permission?: PermissionSelection; model?: string }): Promise<{ submitId: string }> {
+  async submit(text: string, opts?: { reuseLastSubmitId?: boolean; attachments?: string[]; references?: string[]; permission?: PermissionSelection; model?: string; reviewId?: string }): Promise<{ submitId: string }> {
     const binding = this.requireReady()
     const reuse = opts?.reuseLastSubmitId === true && this.lastSubmit !== undefined
     const submitId = reuse ? this.lastSubmit!.submitId : crypto.randomUUID()
@@ -262,7 +266,7 @@ export class ExecutionController {
     const attachments = opts?.attachments
     await this.postCommand('turn.submit', '/execution/turn.submit',
       { workspaceId: binding.workspaceId, sessionId: binding.sessionId },
-      { submitId, text, ...opts?.permission, ...(model !== undefined ? { model } : {}), ...(opts?.references?.length ? { references: opts.references } : {}), ...(attachments !== undefined && attachments.length > 0 ? { attachments } : {}) })
+      { submitId, text, ...opts?.permission, ...(opts?.reviewId ? { reviewId: opts.reviewId } : {}), ...(model !== undefined ? { model } : {}), ...(opts?.references?.length ? { references: opts.references } : {}), ...(attachments !== undefined && attachments.length > 0 ? { attachments } : {}) })
     return { submitId }
   }
 
@@ -377,7 +381,7 @@ export class ExecutionController {
    * 面——config.execution 缺则控制器不构造，见 index.tsx）。transport.post
    * 网络拒 → commandRejected 明示 + throw（终审 Important 2：不静默）。
    */
-  async createSession(input: { live?: boolean; workspaceId: string; text: string; forkFromSessionId?: string; attachments?: string[]; references?: string[]; model?: string; permission?: PermissionSelection }): Promise<{ sessionId: string; live?: boolean }> {
+  async createSession(input: { live?: boolean; workspaceId: string; text: string; forkFromSessionId?: string; forkAtMessageId?: string; attachments?: string[]; references?: string[]; model?: string; permission?: PermissionSelection }): Promise<{ sessionId: string; live?: boolean }> {
     let res: { status: number; body: unknown }
     try {
       // W-DLV-1 T1：forkFromSessionId 透传（派生面；undefined 键不落 wire）。
@@ -390,6 +394,7 @@ export class ExecutionController {
         ...(input.references?.length ? { references: input.references } : {}),
         ...(input.attachments?.length ? { attachments: input.attachments } : {}),
         ...(input.forkFromSessionId === undefined ? {} : { forkFromSessionId: input.forkFromSessionId }),
+        ...(input.forkAtMessageId === undefined ? {} : { forkAtMessageId: input.forkAtMessageId }),
       })
     } catch (error) {
       const message = `createSession rejected: ${error instanceof Error ? error.message : String(error)}`
@@ -397,10 +402,11 @@ export class ExecutionController {
       throw new Error(message)
     }
     if (res.status < 200 || res.status >= 300) {
-      const body = res.body as { message?: unknown } | null
+      const body = res.body as { message?: unknown; code?: unknown } | null
       const detail = typeof body?.message === 'string' && body.message.length > 0 ? body.message : 'no detail'
-      const message = `createSession rejected: HTTP ${res.status} — ${detail}`
-      this.patch({ error: { code: 'commandRejected', operation: 'createSession', httpStatus: res.status, message } })
+      const anchorError = body?.code === 'invalidForkAnchor' || body?.code === 'forkAnchorUnavailable'
+      const message = anchorError ? detail : `createSession rejected: HTTP ${res.status} — ${detail}`
+      this.patch({ error: { code: anchorError ? body.code as string : 'commandRejected', operation: 'createSession', httpStatus: res.status, message } })
       throw new Error(message)
     }
     const sessionId = (res.body as { sessionId?: unknown } | null)?.sessionId
@@ -572,7 +578,8 @@ export class ExecutionController {
             && typeof actorId === 'string' && typeof timestamp === 'number'
           ) {
             if (!settled.some(entry => entry.approvalId === approvalId)) {
-              settled = [...settled, { ...request, approvalId, turnId: turnId ?? '', decision, actorId, timestamp }].slice(-50)
+              const entry: SettledApprovalVM = { ...request, approvalId, turnId: turnId ?? '', decision, actorId, timestamp }
+              settled = [...settled, entry].slice(-50)
             }
           }
         }
@@ -619,8 +626,10 @@ export class ExecutionController {
       pendingApprovals: pending,
       settledApprovals: settled,
       ...(rec.type === 'turn.started' ? { terminal: undefined } : {}),
-      ...(['turn.completed', 'turn.cancelled', 'turn.failed'].includes(rec.type) ? { terminal: { id, type: rec.type, turnId: turnId ?? undefined, message: (rec.payload as {message?: string})?.message } } : {}),
+      ...(['turn.completed', 'turn.cancelled', 'turn.failed'].includes(rec.type) && (turnId === null || !s.queue.queuedTurnIds.includes(turnId)) ? { terminal: { id, type: rec.type, turnId: turnId ?? undefined, message: (rec.payload as {message?: string})?.message } } : {}),
       stream,
+      ...(rec.type === 'turn.completed' && turnId && s.stream.turnId === turnId && s.stream.text
+        ? { completing: { turnId, text: s.stream.text } } : {}),
       ...(cursor !== null ? { lastCursor: cursor } : {}),
     })
   }

@@ -1,6 +1,7 @@
 import { CheckpointPanel } from './CheckpointPanel'
 import { ChangesPanel, SessionContextPanel } from './ProjectContextPanels'
-import { PatchView } from './PatchView'
+import { LineReviews, useLineReviews, type LineReview } from './LineReviews'
+import { PatchView, type ReviewSelection } from './PatchView'
 import { WorkspaceFiles, WorkspaceGit } from './WorkspaceFiles'
 import { useEffect, useRef, useState } from 'react'
 import type { ConversationModel } from '../projection.ts'
@@ -9,11 +10,14 @@ export interface DeliverablesCardProps {
   conversation: ConversationModel
   workspace?: string | null
   revision?: string
+  reconnecting?: boolean
   tasks?: React.ReactNode
   contextRevision?: number
   request?: { source: HTMLButtonElement; turn?: { turnId?: string } }
   onClose?: () => void
   onReport?: (report?: Delivery) => void
+  onReviewDraft?: (draft: string) => void
+  onUseReview?: (review: LineReview) => void
   openFile?: (path: string) => void
 }
 
@@ -22,17 +26,29 @@ const SUMMARY_TAIL_CHARS = 240
 
 const labels = { added: '新建', modified: '修改', deleted: '删除' }
 export type Turn = {
+  snapshotId?: string
   requested?: string[]
   outcome?: 'completed' | 'failed' | 'cancelled'
   turnId?: string
   started: number
   ended: number
-  changes: { path: string; kind: keyof typeof labels; patch?: string }[]
+  changes: { path: string; kind: keyof typeof labels; patch?: string; afterHash?: string }[]
   limited: boolean
   unavailable?: boolean
 }
 
-function TurnChanges({ turn, openFile }: { turn: Turn; openFile?: (path: string) => void }) {
+function TurnChanges({ turn, openFile, onReviewDraft, onSaveReview, focusChange }: {
+  turn: Turn; openFile?: (path: string) => void; onReviewDraft?: (draft: string) => void
+  focusChange?: string
+  onSaveReview?: (selection: ReviewSelection & { path: string; snapshotId: string }) => Promise<void>
+}) {
+  const target = useRef<HTMLDetailsElement>(null)
+  useEffect(() => {
+    if (!focusChange || !target.current) return
+    const details = target.current
+    details.open = true
+    details.querySelector('summary')?.focus()
+  }, [focusChange])
   return (
     <section className="delivery-turn">
       <strong>{new Date(turn.started).toLocaleString('zh-CN')} – {new Date(turn.ended).toLocaleTimeString('zh-CN')}</strong>
@@ -40,12 +56,16 @@ function TurnChanges({ turn, openFile }: { turn: Turn; openFile?: (path: string)
       {turn.limited && <p>部分文件或差异超出显示范围。</p>}
       {!turn.unavailable && !turn.limited && !turn.changes.length && <p>本轮未检测到可展示的文本变化。</p>}
       {turn.changes.map(change => (
-        <details key={change.path} data-delivery-kind={change.kind}>
+        <details key={change.path} ref={change.path === focusChange ? target : undefined} data-delivery-kind={change.kind}>
           <summary><b>{labels[change.kind]}</b> {change.path}</summary>
           {change.kind !== 'deleted' && openFile &&
             <button type="button" onClick={() => openFile(change.path)}>查看当前文件</button>}
           {change.patch
-            ? <PatchView patch={change.patch} />
+            ? <PatchView patch={change.patch} review={onReviewDraft || onSaveReview
+              ? { path: change.path, capturedAt: turn.ended, onDraft: onReviewDraft,
+                  onSave: turn.snapshotId && change.afterHash && onSaveReview
+                    ? selection => onSaveReview({ ...selection, path: change.path, snapshotId: turn.snapshotId! }) : undefined,
+                } : undefined} />
             : <p>无法生成完整差异。</p>}
         </details>
       ))}
@@ -54,6 +74,7 @@ function TurnChanges({ turn, openFile }: { turn: Turn; openFile?: (path: string)
 }
 
 export type Delivery = {
+  engineTurn?: { state: 'completed' | 'failed' | 'unknown'; turnId?: string }
   interruptions?: { questions: number; plans: number }
   turns?: Turn[]
   edits: { path: string; before: string; after: string; truncated: boolean }[]
@@ -69,7 +90,7 @@ export function detailLayout(available: number, preferred: number, wide: boolean
   return { overlay: wide || room < 340, width: Math.max(340, Math.min(preferred, room)) }
 }
 
-export function DeliverablesCard({ onReport, conversation, workspace, revision, openFile, request, onClose, tasks, contextRevision }: DeliverablesCardProps) {
+export function DeliverablesCard({ onReport, onReviewDraft, onUseReview, conversation, workspace, revision, reconnecting, openFile, request, onClose, tasks, contextRevision }: DeliverablesCardProps) {
   const panel = useRef<HTMLDialogElement>(null)
   const [available, setAvailable] = useState(0)
   const expanded = !!request
@@ -77,6 +98,7 @@ export function DeliverablesCard({ onReport, conversation, workspace, revision, 
   const [attachments, setAttachments] = useState<{ id: string; files: { name: string; path: string; size: number; state: string }[] }[]>()
   const [attachmentError, setAttachmentError] = useState(false)
   const [selectedTurn, setSelectedTurn] = useState<number>()
+  const [focusChange, setFocusChange] = useState<string>()
   const [wide, setWide] = useState(false)
   const [preferred, setPreferred] = useState(420)
   const { overlay, width } = detailLayout(available, preferred, wide)
@@ -94,6 +116,7 @@ export function DeliverablesCard({ onReport, conversation, workspace, revision, 
     if (request?.turn) {
       setTab('delivery')
       setSelectedTurn(undefined)
+      setFocusChange(undefined)
       panel.current?.scrollTo(0, 0)
     }
     if (!request) setWide(false)
@@ -113,9 +136,10 @@ export function DeliverablesCard({ onReport, conversation, workspace, revision, 
   const [failed, setFailed] = useState(false)
   const [retry, setRetry] = useState(0)
   const id = conversation.sessionId
+  const reviews = useLineReviews(workspace, id, expanded && !!onUseReview, revision)
   const ready = conversation.messages.length > 0
   useEffect(() => {
-    if (!id || !workspace || !ready) return
+    if (!id || !workspace || !ready || reconnecting) return
     const abort = new AbortController()
     setFailed(false)
     setReport(undefined)
@@ -128,7 +152,7 @@ export function DeliverablesCard({ onReport, conversation, workspace, revision, 
         if (!abort.signal.aborted) { setReport(data); onReport?.(data) }
       }).catch(() => { if (!abort.signal.aborted) setFailed(true) })
     return () => abort.abort()
-  }, [id, workspace, revision, ready, retry])
+  }, [id, workspace, revision, ready, reconnecting, retry])
   useEffect(() => {
     if (!expanded || tab !== 'attachments' || !id || !workspace) return
     const abort = new AbortController()
@@ -164,8 +188,11 @@ export function DeliverablesCard({ onReport, conversation, workspace, revision, 
   const latest = report?.checks.at(-1)
   const targetTurn = request?.turn
   const matchingTurn = targetTurn?.turnId ? turns.find(turn => turn.turnId === targetTurn.turnId) : undefined
+  const reviewTurn = (entry: LineReview) => entry.resultSnapshotId && turns.find(turn =>
+    turn.snapshotId === entry.resultSnapshotId && turn.changes.some(change => change.path === entry.path && change.afterHash === entry.after))
   const historySelection = turns.find(turn => turn.started === selectedTurn)
   const currentTurn = historySelection ?? (targetTurn ? matchingTurn : turns[0])
+  const engineTurn = report?.engineTurn
   const worktree = tab === 'files' || tab === 'git'
   const delivery = tab === 'delivery' || tab === 'attachments'
   return (
@@ -226,11 +253,23 @@ export function DeliverablesCard({ onReport, conversation, workspace, revision, 
           report && <span> · 未见测试记录</span>}
       </p>}
       {failed && <div>交付记录暂时无法读取。<button onClick={() => setRetry(n => n + 1)}>重试</button></div>}
+      {engineTurn && <p data-engine-turn-receipt>
+        最近登记回合的引擎终态 · {{ completed: '已完成', failed: '失败', unknown: '未知' }[engineTurn.state]}
+        {engineTurn.state === 'unknown' && <button type="button" onClick={() => setRetry(n => n + 1)}>重新核实回合</button>}
+      </p>}
       {report?.interruptions && <div className="delivery-history">
         <strong>会话中的中断记录</strong>
         {report.interruptions.questions > 0 && <p>提问通道关闭 {report.interruptions.questions} 次，旧问题已失效。</p>}
         {report.interruptions.plans > 0 && <p>未处于计划模式，方案未获正式批准。可在对话中继续补充要求。</p>}
       </div>}
+      {onUseReview && <LineReviews {...reviews} onUse={onUseReview} canLocate={entry => !!reviewTurn(entry)}
+        onLocate={entry => {
+          const turn = reviewTurn(entry)
+          if (turn) {
+            setFocusChange(entry.path)
+            setSelectedTurn(turn.started)
+          }
+        }} />}
       {report?.limited && <p>记录过长，部分内容未显示。</p>}
       {!!report?.tools?.length && <details className="delivery-tools">
         <summary>工具过程 · 最近 {report.tools.length} 项</summary>
@@ -241,11 +280,14 @@ export function DeliverablesCard({ onReport, conversation, workspace, revision, 
       {turns.length > 0 && <>
         <p>工作区文本差异 · 最近 {turns.length} 轮，按执行前后比较，可能包含同期其他写入。</p>
         <select aria-label="选择轮次" value={currentTurn?.started ?? ''}
-          onChange={event => setSelectedTurn(event.target.value === '' ? undefined : Number(event.target.value))}>
+          onChange={event => {
+            setFocusChange(undefined)
+            setSelectedTurn(event.target.value === '' ? undefined : Number(event.target.value))
+          }}>
           {targetTurn && !matchingTurn && <option value="">选择历史记录</option>}
           {turns.map((turn, index) => <option key={turn.started} value={turn.started}>{index === 0 ? '最近一轮 · ' : ''}{new Date(turn.started).toLocaleString('zh-CN')}</option>)}
         </select>
-        {currentTurn && <TurnChanges key={currentTurn.started} turn={currentTurn} openFile={openFile} />}
+        {currentTurn && <TurnChanges key={currentTurn.started} turn={currentTurn} openFile={openFile} onReviewDraft={onReviewDraft} focusChange={focusChange} onSaveReview={onUseReview ? reviews.save : undefined} />}
         {paths.size > 0 && <strong>会话编辑片段</strong>}
       </>}
       {report?.edits.map((edit, index) => (

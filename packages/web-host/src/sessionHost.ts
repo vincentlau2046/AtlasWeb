@@ -29,6 +29,8 @@ import {
   createGroup,
   deleteGroup,
   readDeletedSessionIds,
+  readArchivedSessions,
+  writeArchivedSession,
   readGroups,
   readPins,
   readTitleOverrides,
@@ -38,7 +40,7 @@ import {
   writePin,
   writeTitleOverride,
 } from './sessionSidecar.ts'
-import { querySessionModel } from './sessionModelQuery'
+import { querySessionModel, type SessionModelQueryOptions } from './sessionModelQuery'
 
 /** W-USE-2 T2：sidecar 错误面（host 预验 fail-closed；路由按 code 分态）。 */
 function sidecarError(code: 'scopeDenied' | 'invalidRequest', message: string): Error {
@@ -56,7 +58,7 @@ export interface SessionHostOptions {
   /** 测试注入缝：覆盖底层 runtime（生产路径恒用上游 published factory）。 */
   runtimeOverride?: ReadonlySessionRuntime
   /** W-0139 卡 2：G2 会话持久态只读投影消费臂配置（capabilities --session-id）。 */
-  sessionModel?: { cliPath?: string; spawn?: import('./execution/upstream').SpawnSeam; timeoutMs?: number }
+  sessionModel?: Omit<SessionModelQueryOptions, 'sessionId'>
 }
 
 export interface SessionHost {
@@ -82,9 +84,11 @@ export interface SessionHost {
   // 零触碰——§0-7 判例）；投影过滤以「当前可见会话集」为权威（外域/陈旧 id
   // 剥除零泄漏；空组仍返回——管理面可见，T2 并入 groups）。
   sidebarState(request: { scopeId: string }): Promise<{
+    archives?: string[]
     pins: Array<{ sessionId: string; pinnedAt: string }>
     groups: Array<{ groupId: string; title: string; members: string[] }>
   }>
+  archiveSession(request: { scopeId: string; sessionId: string; archived: boolean }): Promise<void>
   pinSession(request: { scopeId: string; sessionId: string; pinned: boolean }): Promise<void>
   // W-SIDE-1 T2：分组面（groups.json sidecar，工单 §2 钉）。单归属强执；
   // deleteGroup 缺组幂等零错（v1.1 必改 1）；帽 fail-closed（groups ≤ 50 /
@@ -235,6 +239,7 @@ export function createSessionHost(options: SessionHostOptions): SessionHost {
       if (request.sessionId.length === 0) throw sidecarError('invalidRequest', 'sessionId must be non-empty')
       // tombstone 面：引擎转录零触碰（.atlasweb/ 命名空间内写）。
       writeDeletedSessionIds(dir, [request.sessionId])
+      writeArchivedSession(dir, request.sessionId, false)
       // W-SIDE-1 T1：写时级联清 pin（幂等——未 pin id no-op；读时剥除为
       // 第二道保险，见 sidebarState）。
       writePin(dir, request.sessionId, false)
@@ -291,7 +296,19 @@ export function createSessionHost(options: SessionHostOptions): SessionHost {
         ...group,
         members: group.members.filter(member => visible.has(member)),
       }))
-      return { pins, groups }
+      const archives = [...readArchivedSessions(dir)].filter(id => visible.has(id))
+      return { pins, groups, ...(archives.length ? { archives } : {}) }
+    },
+    async archiveSession(request) {
+      if (closed) throw new Error('closed')
+      if (!started) throw new Error('not started')
+      const dir = scopeDirs.get(request.scopeId)
+      if (dir === undefined) throw sidecarError('scopeDenied', 'scope denied')
+      const result = await runtime.listSessions({ scopeId: request.scopeId })
+      if (!filterDeleted(request.scopeId, result.sessions).some(row => row.sessionId === request.sessionId)) {
+        throw sidecarError('invalidRequest', 'session unavailable')
+      }
+      writeArchivedSession(dir, request.sessionId, request.archived)
     },
     async pinSession(request) {
       if (closed) throw new Error('closed')

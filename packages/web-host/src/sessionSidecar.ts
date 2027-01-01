@@ -95,6 +95,19 @@ export function writeDeletedSessionIds(scopeDir: string, sessionIds: readonly st
   writeSidecarJson(scopeDir, DELETED_FILE, { v: 0, deleted })
 }
 
+export function readArchivedSessions(scopeDir: string): Set<string> {
+  const raw = readSidecarJson(scopeDir, 'archived.json') as { sessionIds?: unknown } | null
+  return new Set(Array.isArray(raw?.sessionIds) ? raw.sessionIds.filter(id => typeof id === 'string') : [])
+}
+
+export function writeArchivedSession(scopeDir: string, sessionId: string, archived: boolean): void {
+  const ids = readArchivedSessions(scopeDir)
+  if (ids.has(sessionId) === archived) return
+  if (archived) ids.add(sessionId)
+  else ids.delete(sessionId)
+  writeSidecarJson(scopeDir, 'archived.json', { v: 0, sessionIds: [...ids].sort() })
+}
+
 /** 标题 override 写：并入既有 map（同 id 覆盖）。 */
 export function writeTitleOverride(scopeDir: string, sessionId: string, title: string): void {
   const titles = readTitleOverrides(scopeDir)

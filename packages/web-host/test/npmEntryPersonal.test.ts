@@ -573,7 +573,7 @@ describe('T2③ flag 路径负控', () => {
 /** 组清形：杀 proc 及其 /proc 直接子（SIGKILL 监督器会孤儿真 launchCli 子——
  *  子仍持端口域；测试残留零容忍，8941-8949 域同 gate 机共享）。 */
 function killTree(proc: ChildProcess): void {
-  for (const pid of childPids(proc.pid)) {
+  for (const pid of proc.pid === undefined ? [] : childPids(proc.pid)) {
     try {
       process.kill(pid, 'SIGKILL')
     } catch {
@@ -592,6 +592,8 @@ describe('T2④ 信号臂 + 邻接负控', () => {
     const home = tempHome()
     const proc = spawnEntry(home, ['--no-open']) // 工单钉形：bare 腿一律 --no-open
     try {
+      const pid = proc.pid
+      if (pid === undefined) throw new Error('personal mode process did not spawn')
       // resolve 信号 = 末行 Data directory（第二 write）：等它时先写的 redeem
       // 链接行必已在 buf。以 URL 行为信号则两 write 分 chunk 到达时（宿主高
       // 负载实证，mainline 实物核 ⑪）Data directory 落在 resolve 后不进 buf
@@ -599,13 +601,13 @@ describe('T2④ 信号臂 + 邻接负控', () => {
       const out = await entryStdout(proc, /Data directory:/)
       expect(out).toMatch(/Data directory/)
       expect(out).toMatch(/auth\/redeem\?token=/)
-      const kids = childPids(proc.pid)
+      const kids = childPids(pid)
       expect(kids.length).toBe(1) // 监督器单子（无 detached reaper 形）
       proc.kill('SIGINT')
       const { code } = await exited(proc)
       expect(code).toBe(0) // launchCli 优雅自收 exit 0 → 透传
       await Bun.sleep(50)
-      expect(childPids(proc.pid)).toEqual([]) // 零孤儿（reap 等退出后才退）
+      expect(childPids(pid)).toEqual([]) // 零孤儿（reap 等退出后才退）
     } finally {
       killTree(proc)
     }
@@ -615,11 +617,13 @@ describe('T2④ 信号臂 + 邻接负控', () => {
     const home = tempHome()
     const proc = spawnEntry(home, ['--no-open'])
     try {
+      const pid = proc.pid
+      if (pid === undefined) throw new Error('personal mode process did not spawn')
       // 瞄准「child 已 spawn」（handler 已装于 runPersonalMode 入口，先于
       // 自举/探测/spawn）；bun 模块加载窗（runPersonalMode 未起）userland
       // 不可覆盖且子尚不存在（默认死零孤儿风险）——非判别对象。
       const deadline = Date.now() + 10_000
-      while (childPids(proc.pid).length === 0) {
+      while (childPids(pid).length === 0) {
         if (Date.now() > deadline) throw new Error('child never spawned')
         await Bun.sleep(5)
       }
@@ -628,9 +632,11 @@ describe('T2④ 信号臂 + 邻接负控', () => {
       // 受控退：子映射码（0 优雅 / 143 TERM 默认死）或子未 spawn 时自身映射
       // （130 = 128+SIGINT）——零信号裸死
       expect(info.signal).toBeNull()
+      expect(info.code).not.toBeNull()
+      if (info.code === null) throw new Error('expected a controlled exit code')
       expect([0, 128 + 2, 128 + 15]).toContain(info.code)
       await Bun.sleep(100)
-      expect(childPids(proc.pid)).toEqual([]) // 启动窗 reap 亦零孤儿
+      expect(childPids(pid)).toEqual([]) // 启动窗 reap 亦零孤儿
     } finally {
       killTree(proc)
     }
@@ -662,6 +668,8 @@ describe('T2⑤ actor 兜底 + 引擎/cfg 缺席告警臂', () => {
     writeFileSync(join(home, '.atlas', '.credentials.json'), '{}')
     const proc = spawnEntry(home, ['--no-open'], { USER: '', LOGNAME: '' })
     try {
+      const pid = proc.pid
+      if (pid === undefined) throw new Error('personal mode process did not spawn')
       const errLines: string[] = []
       proc.stderr?.setEncoding('utf8')
       proc.stderr?.on('data', (c: string) => errLines.push(c))
@@ -674,7 +682,7 @@ describe('T2⑤ actor 兜底 + 引擎/cfg 缺席告警臂', () => {
       expect(out).toMatch(/auth\/redeem\?token=/)
       // PATH 操纵（去 atlas + 去 xdg-open/open）观测在 env 注入形：监督器已带
       // 净 PATH 消除面 spawn——此处以引擎告警行 + 就绪可达直证缺席非致命。
-      const kids = childPids(proc.pid)
+      const kids = childPids(pid)
       expect(kids.length).toBe(1)
       const cmdline = process.platform === 'darwin'
         ? execFileSync('/bin/ps', ['-ww', '-p', String(kids[0]), '-o', 'command='], { encoding: 'utf8' })

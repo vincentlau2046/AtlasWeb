@@ -89,6 +89,14 @@ export interface ApprovalCardProps {
   onDecide: (approvalId: string, decision: ApprovalCardDecision) => void
 }
 
+export type PlanCardProps = Pick<ApprovalCardProps,
+  'approvalId' | 'turnId' | 'planArm' | 'planDecision' | 'settledDecision' | 'modeLabel'
+  | 'disabled' | 'onLoadPlanArm' | 'onDecide'> & {
+  workspaceId: string
+  sessionId: string
+  renderMode?: 'raw' | 'safe'
+}
+
 const approvalActions = new Map([
   ['Bash', '执行终端命令'], ['Read', '读取文件'], ['Edit', '编辑文件'],
   ['MultiEdit', '批量编辑文件'], ['Write', '写入文件'], ['WebSearch', '搜索网页'],
@@ -111,7 +119,7 @@ export function ApprovalReasonLine({ reason }: { reason?: string }) {
   return (
     <div data-exec-approval-reason>
       {'触发原因：' + face.label}
-      {face.forced && <span className='webcode-approval-forced' data-exec-approval-forced>即使 Bypass 也需确认</span>}
+      {face.forced && <span className='webcode-approval-forced' data-exec-approval-forced>完全权限下仍需确认</span>}
     </div>
   )
 }
@@ -217,7 +225,7 @@ export function shouldLoadPlanArm(planArm: PlanCardArm | undefined): boolean {
  * - 安全渲染（P3）：原文态 React 文本转义；安全渲染态纯段落文本——零
  *   HTML 执行/远程图/外链/外部网络请求。
  */
-export function PlanCard({ approvalId, turnId, workspaceId, sessionId, planArm, planDecision, settledDecision, modeLabel, disabled, renderMode = 'raw', onLoadPlanArm, onDecide }: PlanCardProps & { renderMode?: 'raw' | 'safe' }) {
+export function PlanCard({ approvalId, turnId, workspaceId, sessionId, planArm, planDecision, settledDecision, modeLabel, disabled, renderMode = 'raw', onLoadPlanArm, onDecide }: PlanCardProps) {
   const [mode, setMode] = useState<'raw' | 'safe'>(renderMode)
   const [confirming, setConfirming] = useState<string>()
   useEffect(() => {
@@ -390,19 +398,19 @@ export function FilePreviewSection({ view }: { view: FilePreviewCardView }) {
   )
 }
 
-/** W45 卡 1 CS2b：Auto 分类器异常读数条目（B-form 分立——与硬拒绝块零归因
+/** W45 卡 1 CS2b：自动审批分类器异常读数条目（B-form 分立——与硬拒绝块零归因
  *  混域；n = a+b+c 恒等口径；正文零泄露——零 reason 透传）。 */
 export type AutoFailureEntry = { turnId: string; counts: { unparseable: number; timeout: number; service_error: number }; ts: number }
 
 export function AutoFailureDiagnosticsEntries({ entries }: { entries: AutoFailureEntry[] }) {
-  if (entries.length === 0) return <p data-cs2b-auto-failure-empty>本会话无 Auto 分类器异常记录。</p>
+  if (entries.length === 0) return <p data-cs2b-auto-failure-empty>本会话无 自动审批分类器异常记录。</p>
   return (
     <div className='webcode-approval-denials' data-cs2b-auto-failure>
       {entries.map((entry, i) => {
         const n = entry.counts.unparseable + entry.counts.timeout + entry.counts.service_error
         return (
           <div key={`${entry.ts}-${i}`} data-cs2b-auto-failure-entry>
-            <span>{`Auto 分类器异常 ${n} 次（unparseable×${entry.counts.unparseable} · timeout×${entry.counts.timeout} · service_error×${entry.counts.service_error}）`}</span>
+            <span>{`自动审批分类器异常 ${n} 次（unparseable×${entry.counts.unparseable} · timeout×${entry.counts.timeout} · service_error×${entry.counts.service_error}）`}</span>
             <code dir='ltr'>{`${entry.turnId.slice(0, 8)}`}</code>
             <small>{new Date(entry.ts).toLocaleTimeString()}</small>
           </div>
@@ -412,7 +420,7 @@ export function AutoFailureDiagnosticsEntries({ entries }: { entries: AutoFailur
   )
 }
 
-/** W45 卡 1 CS2b：Auto 分类器异常读面块（GET /execution/auto-failure-
+/** W45 卡 1 CS2b：自动审批分类器异常读面块（GET /execution/auto-failure-
  *  diagnostics——workspace 强制限定服务端执法；details 开启拉取，同族
  *  ApprovalDenials 形）。 */
 export function AutoFailureDiagnostics({ workspaceId, sessionId, revision }: { workspaceId: string; sessionId: string; revision: number }) {
@@ -429,7 +437,7 @@ export function AutoFailureDiagnostics({ workspaceId, sessionId, revision }: { w
     return () => abort.abort()
   }, [workspaceId, sessionId, open, revision])
   return <details onToggle={event => setOpen(event.currentTarget.open)} data-cs2b-auto-failure-block>
-    <summary>Auto 分类器诊断</summary>
+    <summary>自动审批分类器诊断</summary>
     {entries !== undefined && <AutoFailureDiagnosticsEntries entries={entries} />}
   </details>
 }

@@ -5,7 +5,7 @@ export type PermissionSelection = { permissionMode: 'auto' }
   //（settle 窗携带——已确认 Bypass 随键 + 版本校验，建会话单次转移）。
   | { permissionMode: 'bypassPermissions'; bypassConfirmed: true; authorizationRevision: number; draftKey?: string }
 export const permissionLabels: Record<string, string> = {
-  default: '审批', bypassPermissions: 'Bypass', auto: '自动',
+  default: '审批', bypassPermissions: '完全权限', auto: '自动审批',
   acceptEdits: '自动接受编辑', dontAsk: '拒绝需审批操作', plan: '计划',
 }
 
@@ -70,7 +70,7 @@ export function permissionReason(code?: string) {
  *  门原样投影，宿主零二次加解——CS-05）。 */
 export function autoDiagnosticFace(d?: { configured: boolean; modelRef: string | null; credentialStatus: string }): string | null {
   if (!d) return null
-  if (!d.configured) return d.modelRef ? `Auto 分类器未配置（引用 ${d.modelRef} 不可用）` : 'Auto 分类器未配置'
-  if (d.credentialStatus === 'missing') return 'Auto 分类器凭证未配置（missing）'
+  if (!d.configured) return d.modelRef ? `自动审批分类器未配置（引用 ${d.modelRef} 不可用）` : '自动审批分类器未配置'
+  if (d.credentialStatus === 'missing') return '自动审批分类器凭证未配置（missing）'
   return null
 }

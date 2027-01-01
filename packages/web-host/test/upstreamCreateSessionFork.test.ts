@@ -112,7 +112,7 @@ describe('W-DLV-1 T1: routes.createSession forkFromSessionId host 预验', () =>
 
     const plain = await routes.createSession('ws1', 'hi')
     expect(plain.status).toBe(200)
-    expect(plain.body).toEqual({ sessionId: 'made-plain', permission: { applied: 'default' } })
+    expect(plain.body).toEqual({ sessionId: 'made-plain', permission: { requested: undefined, applied: 'default' } })
 
   })
 
@@ -157,7 +157,7 @@ describe('W-DLV-1 T1: routes.createSession forkFromSessionId host 预验', () =>
     // 无 forkFrom 的创建不经 oracle（现状形零回归）。
     const plain = await routes.createSession('ws1', 'hi')
     expect(plain.status).toBe(200)
-    expect(plain.body).toEqual({ sessionId: 'made-plain', permission: { applied: 'default' } })
+    expect(plain.body).toEqual({ sessionId: 'made-plain', permission: { requested: undefined, applied: 'default' } })
 
   })
 

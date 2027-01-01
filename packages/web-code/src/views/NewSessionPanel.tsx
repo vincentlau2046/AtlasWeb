@@ -13,8 +13,8 @@ export interface NewSessionPanelProps {
   createError?: { code: string; message: string; httpStatus?: number }
   /** W-DLV-1 T1 派生源（在场 → 复选「从「<title>」派生」；null = 零复选，
    *  现状形零回归）。源 = exec ready ∧ 已 attach 会话 ∧ 列表行 title。 */
-  derive?: { sessionId: string; title: string } | null
-  onCreate(workspaceId: string, text: string, forkFromSessionId?: string, attachments?: string[], model?: string, permission?: PermissionSelection): void | Promise<void>
+  derive?: { sessionId: string; title: string; messageId?: string } | null
+  onCreate(workspaceId: string, text: string, forkFromSessionId?: string, attachments?: string[], model?: string, permission?: PermissionSelection, forkAtMessageId?: string): void | Promise<void>
   /** W3 会话级权限受控桥（缺省 = 旧本地形零回归）。 */
   permissionValue?: string
   bypassEnabled?: boolean
@@ -59,7 +59,7 @@ export function NewSessionPanel({ transport, draft, upload, workspaces, selected
   const [selection, setSelection] = useState<{ workspaceId: string; ref: string }>()
   const model = selection && selection.workspaceId === workspaceId ? selection.ref : ''
   const modelAvailable = current?.choices?.some(choice => choice.selectable && choice.ref === model)
-  const [deriveOn, setDeriveOn] = useState(false)
+  const [deriveOn, setDeriveOn] = useState(!!derive?.messageId)
   const [pending, setPending] = useState(false)
   if (!workspaces.length) return null
   return (
@@ -74,7 +74,11 @@ export function NewSessionPanel({ transport, draft, upload, workspaces, selected
       )}
       {!health && !pending && createError !== undefined && (
         <div className='webcode-new-session-error' data-new-session-error role='alert'>
-          {createError.code === 'cancelled' ? '任务已取消。' : createError.message.endsWith('atlasAuthRequired')
+          {createError.code === 'forkAnchorUnavailable' || createError.message.endsWith('forkAnchorUnavailable')
+            ? '当前引擎无法从历史节点派生。'
+            : createError.code === 'invalidForkAnchor' || createError.message.endsWith('invalidForkAnchor')
+            ? '原会话或选定回复已不可派生，请返回原文重新选择。'
+            : createError.code === 'cancelled' ? '任务已取消。' : createError.message.endsWith('atlasAuthRequired')
             ? '认证失败。请在终端运行 atlas，重新登录或更新模型服务的 API 密钥后再次发送。'
             : ['invalidModel', 'policy_denied', 'unknown_model'].some(code => createError.message.endsWith(code))
             ? '所选模型已不可用，请重新检测后选择，或使用 AtlasCode 默认模型。'
@@ -104,7 +108,7 @@ export function NewSessionPanel({ transport, draft, upload, workspaces, selected
             disabled={pending}
             onChange={e => setDeriveOn(e.target.checked)}
           />
-          <span>从「{derive.title}」派生</span>
+          <span>{derive.messageId ? `从「${derive.title}」选定的回复派生` : `从「${derive.title}」派生`}</span>
         </label>
       )}
       {current?.state === 'legacy' && <p>此版本 AtlasCode 仅支持跟随引擎默认模型。</p>}
@@ -120,6 +124,7 @@ export function NewSessionPanel({ transport, draft, upload, workspaces, selected
         disabled={workspaceId === null || !!health || Boolean(model && !modelAvailable)}
         draft={draft}
         upload={upload}
+        workspaceId={workspaceId ?? undefined}
         permissionValue={permissionValue}
         bypassEnabled={bypassEnabled}
         permissionUnconfirmed={permissionUnconfirmed}
@@ -132,7 +137,7 @@ export function NewSessionPanel({ transport, draft, upload, workspaces, selected
           if (workspaceId === null) return
           setPending(true)
           try {
-            await onCreate(workspaceId, text, deriveOn ? derive?.sessionId : undefined, attachments, model || undefined, permission)
+            await onCreate(workspaceId, text, deriveOn ? derive?.sessionId : undefined, attachments, model || undefined, permission, deriveOn ? derive?.messageId : undefined)
           } finally {
             setPending(false)
           }

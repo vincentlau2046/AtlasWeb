@@ -5,6 +5,7 @@
 // 零 <script> 钉 / 文件名形 / meta 头 + 页脚。快照源 = model 非 DOM
 // （虚拟滚动在案，DOM 快照丢窗外消息——工单 §0-2）。
 import { describe, expect, test } from 'bun:test'
+import { version } from '../../../package.json'
 import {
   collectStyles,
   renderSessionSnapshotHtml,
@@ -86,9 +87,7 @@ describe('W-SHARE-1 T1 renderSessionSnapshotHtml', () => {
     const html = renderSessionSnapshotHtml(seededConversation())
     expect(html).toContain('AtlasWeb 导出 · sid-1234 · ')
     expect(html).toMatch(/\d{4}-\d{2}-\d{2}/)
-    // 版本字面随波 bump（wui1 四点契约 0.1.57；契约腿 e2e/scripts/
-    // version-contract.test.ts 守 EXPORT_VERSION 恒等，此钉 = footer 渲染随行）。
-    expect(html).toContain('Exported from AtlasWeb 0.1.57')
+    expect(html).toContain(`Exported from AtlasWeb ${version}`)
   })
 
   test('collectStyles: injected sheets join cssText; poison entry (cross-origin-shaped) skips without breaking', () => {

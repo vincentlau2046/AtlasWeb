@@ -32,7 +32,7 @@ test('窄屏设置、历史返回、审批定位和草稿恢复', async ({ page 
     await expect(page.locator('[data-exec-input]')).toHaveValue(/penguin-confirm/)
     await page.locator('[data-ask-option="甲方案"] input').check()
     await page.locator('[data-ask-submit]').click()
-    await expect(page.locator('[data-ask-feedback]')).toContainText('回答已提交')
+    await expect(page.locator('[data-ask-feedback]')).toContainText(/回答已提交|引擎已接收回答/)
     await page.locator('[data-exec-submit]').click()
     await expect(page.locator('[data-exec-approval]')).toBeVisible({ timeout: 60000 })
     await page.locator('[data-sessions-toggle]').click()

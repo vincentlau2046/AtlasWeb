@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
 import { lstat, mkdir, mkdtemp, open, opendir, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -32,8 +32,15 @@ export function requestedFiles(text: string): string[] {
 }
 
 type Snapshot = { skipped: Set<string>; files: Map<string, Buffer>; limited: boolean; git: boolean }
-type Change = { path: string; kind: 'added' | 'deleted' | 'modified'; patch?: string }
-type Report = { requested?: string[]; outcome?: 'completed' | 'failed' | 'cancelled'; executionInstance?: string; turnId?: string; started: number; ended: number; changes: Change[]; limited: boolean; unavailable?: boolean }
+type Change = { path: string; kind: 'added' | 'deleted' | 'modified'; patch?: string; afterHash?: string }
+type Report = { snapshotId?: string; baseOid?: string | null; requested?: string[]; outcome?: 'completed' | 'failed' | 'cancelled'; executionInstance?: string; turnId?: string; started: number; ended: number; changes: Change[]; limited: boolean; unavailable?: boolean }
+
+export async function workspaceHead(root: string): Promise<string | null> {
+  try {
+    const { stdout } = await execute('git', ['rev-parse', '--verify', 'HEAD'], { cwd: root, timeout: 3000 })
+    return /^[a-f0-9]{40,64}$/.test(stdout.trim()) ? stdout.trim() : null
+  } catch { return null }
+}
 
 async function hasRepository(root: string) {
   for (let dir = root; ; dir = dirname(dir)) {
@@ -160,7 +167,8 @@ async function compare(root: string, before: Snapshot, after: Snapshot, report: 
     const patch = remaining > 0 ? await patchFor(path, old, current) : undefined
     if (patch && Buffer.byteLength(patch) <= remaining) {
       remaining -= Buffer.byteLength(patch)
-      report.changes.push({ path, kind, patch })
+      report.changes.push({ path, kind, patch,
+        afterHash: current && createHash('sha256').update(current).digest('hex') })
     } else {
       report.limited = true
       report.changes.push({ path, kind })
@@ -184,13 +192,17 @@ export function readDeliveryTurns(storage: string, root: string, id: string, cur
     currentInstance && executionInstance === currentInstance ? { ...record, turnId } : record)
 }
 
+export function turnSnapshotId(instance: string, turnId: string) {
+  return createHash('sha256').update(JSON.stringify([instance, turnId])).digest('hex')
+}
+
 export function withTurnDiff(run: ExecutionTurnRunner, storage: string, workspace: (id: string) => string | undefined, executionInstance?: string): ExecutionTurnRunner {
   return async deps => {
     const { workspaceId, sessionId } = deps.bind
     const dir = workspace(workspaceId)
     if (!dir) return run(deps)
     const root = await realpath(dir)
-    const before = await snapshot(root).catch(() => null)
+    const [before, baseOid] = await Promise.all([snapshot(root).catch(() => null), workspaceHead(root)])
     if (deps.signal.aborted) return 'cancelled'
     const started = Date.now()
     let outcome: Report['outcome']
@@ -199,7 +211,7 @@ export function withTurnDiff(run: ExecutionTurnRunner, storage: string, workspac
       if (result === 'completed' || result === 'cancelled' || result === 'failed') outcome = result
       return result
     } finally {
-      const report: Report = { executionInstance, turnId: deps.bind.turnId, started, ended: Date.now(), changes: [], limited: false }
+      const report: Report = { snapshotId: executionInstance ? turnSnapshotId(executionInstance, deps.bind.turnId) : randomUUID(), baseOid, executionInstance, turnId: deps.bind.turnId, started, ended: Date.now(), changes: [], limited: false }
       if (outcome) report.outcome = outcome
       const requested = requestedFiles(deps.text)
       if (requested.length) report.requested = requested

@@ -22,7 +22,7 @@ export interface SeedLine {
   uuid: string
   parentUuid: string | null
   timestamp: string
-  message: { role: 'user' | 'assistant'; content: string | Array<{ type: 'text'; text: string }> }
+  message: { role: 'user' | 'assistant'; content: string | Array<{ type: 'text'; text: string } | { type: 'thinking'; thinking: string; signature: string }> }
 }
 
 export function makeSeedDir(prefix: string, sessions: Record<string, SeedLine[]>): string {

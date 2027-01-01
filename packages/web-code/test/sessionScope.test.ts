@@ -13,6 +13,7 @@ import { describe, expect, test } from 'bun:test'
 import { WebCodeController } from '../src/controller.ts'
 import { createSessionScopeAdapter } from '../src/sessionScope.ts'
 import { apply, type WebCodeConfig } from '../src/index.tsx'
+import { connectionFixture } from './connectionFixture.ts'
 import type { AtlasConnection, AtlasFollowHandle } from '@atlasweb/web-connection'
 import type { StandardSourceBinding } from '@atlasweb/web-slots'
 
@@ -32,7 +33,7 @@ function stubHandle(): AtlasFollowHandle {
 
 /** Connection stub（seeded s1/s2）。 */
 function stubConnection(): AtlasConnection {
-  return {
+  return connectionFixture({
     credential: 'c',
     listWorkspaces: async () => ({ workspaces: [] }),
     deleteSession: async () => {},
@@ -54,7 +55,7 @@ function stubConnection(): AtlasConnection {
     }),
     follow: () => stubHandle(),
     close: async () => {},
-  }
+  })
 }
 
 function bindingOf(source: { getSnapshot(): unknown }): StandardSourceBinding {

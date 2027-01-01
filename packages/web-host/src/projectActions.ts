@@ -1,9 +1,12 @@
 import { randomUUID } from 'node:crypto'
-import { realpathSync } from 'node:fs'
+import { existsSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { desktop, launchTool, pickFolder } from './desktop'
 import { available, directory, ProjectRegistry } from './projectRegistry'
 import { confirmTrustOpen, type TrustSurface } from './trustSelection'
+import { personalPaths } from './personalMode'
+import { createSessionHost } from './sessionHost'
+import { readArchivedSessions } from './sessionSidecar'
 
 function switchProject(open: string) {
   return new Promise<string>((resolve, reject) => {
@@ -38,6 +41,26 @@ export async function projectAction(root: string, input: unknown, trust?: TrustS
   const requireActor = (): string => {
     if (typeof actor !== 'string' || actor.length === 0) throw new Error('actor required')
     return actor
+  }
+  if (action === 'sessions') {
+    requireActor()
+    if (!path || !registry.read().some(row => row.path === path) || !available(path)) throw new Error('Unknown workspace')
+    const canonical = directory(path)
+    const dataRoot = realpathSync(join(process.env.HOME!, '.atlasweb'))
+    const scopeDir = personalPaths(dataRoot, canonical).scopeDir
+    if (!existsSync(scopeDir)) return { sessions: [] }
+    const storageDir = realpathSync(scopeDir)
+    if (storageDir !== scopeDir) throw new Error('Invalid project storage')
+    const sessions = createSessionHost({ productId: 'atlascode', scopes: [{ scopeId: 'main', storageDir }] })
+    try {
+      await sessions.start()
+      const { sessions: rows } = await sessions.listSessions({ scopeId: 'main' })
+      const archived = readArchivedSessions(storageDir)
+      return { sessions: rows.filter(row => !archived.has(row.sessionId)).slice(0, 12)
+        .map(({ sessionId, title }) => ({ sessionId, title })) }
+    } finally {
+      await sessions.close()
+    }
   }
   if (action === 'pick') {
     if (picking) throw new Error('Already picking')

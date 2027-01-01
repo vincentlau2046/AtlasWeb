@@ -16,6 +16,8 @@ function status(over: Partial<ExecutionStatusModel> = {}): ExecutionStatusModel 
     queue: { runningTurnId: null, queuedTurnIds: [] },
     pendingApprovals: [],
     settledApprovals: [],
+    planArms: {},
+    planDecisions: {},
     stream: { turnId: null, text: '' },
     lastCursor: null,
     ...over,

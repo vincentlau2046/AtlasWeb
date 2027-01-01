@@ -45,7 +45,7 @@ const VERBS: Record<CliGatewayDomain, Set<string>> = {
 }
 
 // memory 变更 stdin 封闭键集合（SDD CX0d——未知键拒绝 host 侧同执法）。
-const MEMORY_INPUT_KEYS: Record<string, Set<string>> = new Map([
+const MEMORY_INPUT_KEYS = new Map<string, Set<string>>([
   ['create', new Set(['path', 'content', 'confirmed', 'expected_revision'])],
   ['update', new Set(['path', 'content', 'confirmed', 'expected_revision'])],
   ['delete', new Set(['path', 'confirmed', 'expected_revision'])],

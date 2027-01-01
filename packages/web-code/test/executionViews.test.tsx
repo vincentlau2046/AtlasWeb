@@ -13,6 +13,8 @@ const status = (over: Partial<ExecutionStatusModel> = {}): ExecutionStatusModel 
   queue: { runningTurnId: null, queuedTurnIds: [] },
   pendingApprovals: [],
   settledApprovals: [],
+  planArms: {},
+  planDecisions: {},
   stream: { turnId: null, text: '' },
   lastCursor: null,
   ...over,
@@ -153,12 +155,12 @@ describe('ApprovalCard + settled 展示', () => {
     expect(approvalReasonFace('forged')).toEqual({ label: '未报告' })
   })
 
-  test('W4-S1 强制徽标行：explicit/safety → 徽标在场（即使 Bypass 也需确认）；ordinary/未报告 → 零徽标', () => {
+  test('W4-S1 强制徽标行：explicit/safety → 徽标在场（完全权限下仍需确认）；ordinary/未报告 → 零徽标', () => {
     const forced = renderToString(<ApprovalReasonLine reason='safety_check' />)
     expect(forced).toContain('data-exec-approval-reason')
     expect(forced).toContain('触发原因：安全检查拦截')
     expect(forced).toContain('data-exec-approval-forced')
-    expect(forced).toContain('即使 Bypass 也需确认')
+    expect(forced).toContain('完全权限下仍需确认')
     const forced2 = renderToString(<ApprovalReasonLine reason='explicit_ask' />)
     expect(forced2).toContain('data-exec-approval-forced')
     const ordinary = renderToString(<ApprovalReasonLine reason='ordinary_ask' />)

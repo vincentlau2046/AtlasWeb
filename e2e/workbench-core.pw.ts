@@ -47,7 +47,11 @@ for (const approve of [true, false]) {
       await page.keyboard.press('Tab')
       for (const selector of ['[data-exec-input]', '[data-exec-attach]', '[aria-label="本轮权限"]', '[data-exec-submit]']) {
         await expect(page.locator(selector)).toBeFocused()
-        await expect(page.locator(selector)).toHaveCSS('outline-width', '2px')
+        const focusRing = selector === '[data-exec-input]'
+          ? page.locator('.webcode-exec-composer-input:has([data-exec-input]:focus-visible)')
+          : page.locator(selector)
+        await expect(focusRing).toHaveCSS('outline-style', 'solid')
+        await expect(focusRing).toHaveCSS('outline-width', '2px')
         if (selector !== '[data-exec-submit]') await page.keyboard.press('Tab')
       }
       const latest = page.locator('[data-latest-delivery]')
@@ -83,6 +87,46 @@ for (const approve of [true, false]) {
       await expect(latest).toBeFocused()
       await expect(input).toHaveValue('草稿保留')
       if (approve) {
+        const reply = page.locator('[data-role="assistant"]').filter({ hasText: 'W47-WRITE-DONE' })
+        await reply.getByText('W47-WRITE-DONE', { exact: true }).evaluate(element => {
+          const text = element.firstChild!
+          const range = document.createRange()
+          range.setStart(text, 4)
+          range.setEnd(text, 9)
+          const selection = window.getSelection()!
+          selection.removeAllRanges()
+          selection.addRange(range)
+        })
+        await reply.getByRole('button', { name: '引用到输入草稿' }).click()
+        await expect(input).toBeFocused()
+        await expect(input).toHaveValue('草稿保留\n\n引用 Atlas 回复\n\n> WRITE')
+        await latest.press('Enter')
+        await panel.locator('[data-delivery-kind="added"] > summary').press('Enter')
+        await panel.getByRole('button', { name: '选行评审' }).press('Enter')
+        const line = panel.getByRole('button', { name: '修改后第 1 行' })
+        await line.press('Enter')
+        await expect(line).toHaveAttribute('aria-pressed', 'true')
+        await panel.getByLabel('修订意见').fill('请补上换行。')
+        await page.screenshot({ path: testInfo.outputPath('line-review-narrow.png') })
+        await page.emulateMedia({ colorScheme: 'dark' })
+        await expect(page.locator('body[data-ds-dark-theme]')).toHaveCount(1)
+        await page.screenshot({ path: testInfo.outputPath('line-review-dark-narrow.png') })
+        await page.emulateMedia({ colorScheme: 'light' })
+        await page.setViewportSize({ width: 1440, height: 900 })
+        await panel.getByRole('button', { name: '最大化' }).click()
+        await expect.poll(() => panel.locator('.patch-review-note').evaluate(el => getComputedStyle(el).gridColumnStart)).toBe('2')
+        await expect(panel.getByLabel('修订意见')).toHaveValue('请补上换行。')
+        await page.screenshot({ path: testInfo.outputPath('line-review-desktop.png') })
+        await panel.getByRole('button', { name: '加入输入草稿' }).press('Enter')
+        await expect(panel).not.toBeVisible()
+        await expect(input).toBeFocused()
+        await expect(input).toHaveValue(/草稿保留[\s\S]*> WRITE[\s\S]*hello-w47\.txt · 修改后 · 第 1 行[\s\S]*> wui1-liveness[\s\S]*请补上换行。/)
+        await expect(input).toHaveAttribute('rows', '6')
+        await expect.poll(() => input.evaluate((el: HTMLTextAreaElement) => el.selectionStart === el.value.length)).toBe(true)
+        await expect(page.locator('[data-transcript]').getByText('W47-WRITE-DONE', { exact: true })).toHaveCount(1)
+        expect(readFileSync(result, 'utf8')).toBe('wui1-liveness')
+        await page.screenshot({ path: testInfo.outputPath('revision-draft-desktop.png') })
+        await page.setViewportSize({ width: 360, height: 800 })
         // Hide the follow-up capture. The previous write remains in history
         // and must not be presented as the follow-up's result.
         await page.route('**/execution/delivery?*', async route => {
@@ -93,9 +137,10 @@ for (const approve of [true, false]) {
             json: { ...body, turns: body.turns?.slice(1) },
           })
         })
-        await input.fill('w47-write-preview 请创建 hello-w47.txt')
+        await input.fill((await input.inputValue()) + '\n\nw47-write-preview 请核对 hello-w47.txt')
         await input.press('Enter')
-        await expect(page.getByText('W47-WRITE-DONE', { exact: true })).toHaveCount(2, { timeout: 60_000 })
+        await expect(page.locator('[data-transcript]').getByText('W47-WRITE-DONE', { exact: true })).toHaveCount(2, { timeout: 60_000 })
+        await expect(page.locator('[data-transcript]').getByText('修订意见：请补上换行。')).toBeVisible()
         await expect(latest).toBeVisible({ timeout: 60_000 })
         expect(readFileSync(result, 'utf8')).toBe('wui1-liveness')
         await latest.press('Enter')

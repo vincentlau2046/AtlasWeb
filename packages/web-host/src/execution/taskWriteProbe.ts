@@ -169,7 +169,7 @@ async function runWrite(
   const rec = seams?.spawn
     ? await seams.spawn(args, rp)
     : await nodeSpawn(cli, rp)(args, rp)
-  return mapReceipt({ stdout: rec.stdout, stderr: rec.stderr, code: rec.code, timedOut: rec.timedOut, spawnError: rec.spawnError, spawned: rec.spawned }, verb, expectedTaskId)
+  return mapReceipt(rec, verb, expectedTaskId)
 }
 
 export async function createTask(

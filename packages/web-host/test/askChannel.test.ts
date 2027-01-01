@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
-import { createSpawnCliSessionCreator, createSpawnCliTurnRunner, streamJsonAskRequest } from '../src/execution/upstream'
+import { createAskChannelBridge, createSpawnCliSessionCreator, createSpawnCliTurnRunner, streamJsonAskRequest } from '../src/execution/upstream'
 import { supportsAskChannel } from '../src/execution/taskSnapshot'
+import type { AskEngineReceipt } from '../src/execution/webTurnEvidence'
 
 // W-0140 卡 1：AC-06 答案通道消费面（P40 §8.2 契约钉形，Atlasweb-review 双签在案）。
 //
@@ -117,6 +118,56 @@ describe('runner ask 通道接线（分派后置 + onAskRequest 转发 + 答案�
       expect(has, `version ${version}`).toBe(expectFlag)
       if (expectFlag) expect(f.args()[f.args().indexOf('--ask-channel') + 1]).toBe('stream-json')
     }
+  })
+
+  test('协商回执绑定原进程，忽略异域、乱序和重复事件', async () => {
+    const f = fakeSpawn()
+    const sid = '79d53832-8d87-49ca-a552-3d2a24db52a0'
+    const receipts: unknown[] = []
+    const bridge = createAskChannelBridge((...receipt) => receipts.push(receipt))
+    const runner = createSpawnCliTurnRunner({
+      workspaceDir: () => '/tmp/ws1',
+      spawn: f.seam,
+      enableModelMetadata: true,
+      checkCli: (async () => ({ state: 'ready', version: '0.1.182' })) as never,
+      capabilities: async () => ({ workspaceId: 'engine-ws', model: null, auto: false, bypass: false, rules: false }),
+      turnEvidenceCapabilities: async () => ({ diagnostic: false, end: true, consumed: true, record: false }),
+      takeNewSession: () => true,
+      askBridge: bridge,
+    })
+    const p = runner({ ...runArgs, bind: { ...runArgs.bind, sessionId: sid }, requestApproval: async () => 'denied' })
+    await tick()
+    const arg = (key: string) => f.args()[f.args().indexOf(key) + 1]
+    expect(arg('--ask-end-version')).toBe('1')
+    expect(arg('--ask-consumed-version')).toBe('1')
+    expect(f.args()).not.toContain('--ask-diagnostic-version')
+    const request = { type: 'ask_user_request', session_id: sid, ask_id: 'ask1', questions: [{ question: '方案？' }] }
+    const receipt = { v: 1, type: 'system', subtype: 'ask_user_settled', workspace_id: 'engine-ws',
+      session_id: sid, turn_id: arg('--web-turn-id'), run_id: arg('--web-run-id'),
+      ask_id: 'ask1', sequence: 2, status: 'answered', reason: 'answer_consumed' }
+    f.emit(line(request))
+    expect(bridge.settle('ws1', sid, 'ask1', { answers: { '方案？': '甲' } })).toBe('settled')
+    expect(bridge.settle('ws1', sid, 'ask1', { answers: { '方案？': '乙' } })).toBe('alreadyAnswered')
+    expect(f.stdinWrites).toHaveLength(1)
+    f.emit(line({ ...receipt, workspace_id: 'other', sequence: 90 }))
+    f.emit(line({ ...receipt, session_id: 'other', sequence: 91 }))
+    f.emit(line({ ...receipt, run_id: 'other', sequence: 92 }))
+    f.emit(line({ ...receipt, ask_id: 'other', sequence: 93 }))
+    expect(receipts).toEqual([])
+    f.emit(line(receipt))
+    f.emit(line({ ...request, ask_id: 'ask2' }))
+    f.emit(line({ ...receipt, ask_id: 'ask2', sequence: 1, status: 'closed', reason: 'stdin_eof' }))
+    f.emit(line({ ...receipt, ask_id: 'ask2', sequence: 3, status: 'closed', reason: 'stdin_eof' }))
+    f.emit(line(receipt))
+    f.emit(line({ ...request, ask_id: 'ask3' }))
+    expect(bridge.settle('ws1', sid, 'ask3', { answers: { '方案？': '甲' } })).toBe('settled')
+    f.close(0)
+    await p
+    expect(receipts).toEqual([
+      ['ws1', sid, 'ask1', 'consumed'],
+      ['ws1', sid, 'ask2', 'eof'],
+      ['ws1', sid, 'ask3', 'unconfirmed'],
+    ])
   })
 
   test('onAskRequest 转发（载荷透传）+ 答案回写 allowedKeys 白名单构造 + 一次性（已答 = alreadyAnswered 零二次写）', async () => {
@@ -238,16 +289,16 @@ describe('runner ask 通道接线（分派后置 + onAskRequest 转发 + 答案�
     const stdoutListeners: Array<(c: Buffer) => void> = []
     const closeListeners: Array<(code: number | null) => void> = []
     const writes: string[] = []
-    let sinkState: 'ok' | 'backpressure' | 'ended' | 'throw' = 'backpressure'
+    const sink: { state: 'ok' | 'backpressure' | 'ended' | 'throw' } = { state: 'backpressure' }
     const child = {
       stdout: { on: (_: string, l: (c: Buffer) => void) => { stdoutListeners.push(l) } },
       stderr: { on: () => {} },
       stdin: {
-        get writableEnded() { return sinkState === 'ended' },
+        get writableEnded() { return sink.state === 'ended' },
         get destroyed() { return false },
         write: (s: string) => {
-          if (sinkState === 'throw') throw new Error('EPIPE')
-          if (sinkState === 'backpressure') { writes.push(s); return false } // 缓冲接受（非失败）
+          if (sink.state === 'throw') throw new Error('EPIPE')
+          if (sink.state === 'backpressure') { writes.push(s); return false } // 缓冲接受（非失败）
           writes.push(s)
           return true
         },
@@ -380,7 +431,6 @@ describe('runner ask 通道接线（分派后置 + onAskRequest 转发 + 答案�
         enableModelMetadata: true,
         checkCli: (async () => ({ state: 'ready', version: '0.1.166' })) as never,
         capabilities: async () => ({ workspaceId: 'ws1', model: 'm', auto: true, bypass: true, rules: true }),
-        bypassAvailable: async () => true,
         permissionMode: () => mode,
       })
       const p = runner({ ...runArgs, requestApproval: async () => 'denied' })
@@ -495,6 +545,7 @@ describe('creator ask 通道接线（创建轮 AC-06）', () => {
     f.emit(line({ type: 'result', subtype: 'success', is_error: false, session_id: preid, duration_ms: 1 }))
     f.close(0)
     const sid = await p
+    if (preid === undefined) throw new Error('expected a preassigned session ID')
     expect(sid).toBe(preid)
     // EOF 清理：close 后 pending 出表 → answer = unknown（ask 失败随回合亡）。
     f.emit(line({
@@ -554,6 +605,7 @@ describe('creator ask 通道接线（创建轮 AC-06）', () => {
     f.emit(line({ type: 'result', subtype: 'success', is_error: false, session_id: preid, duration_ms: 1 }))
     f.close(0)
     const sid = await p
+    if (preid === undefined) throw new Error('expected a preassigned session ID')
     expect(sid).toBe(preid)
   })
 
@@ -610,7 +662,7 @@ describe('routes answer API + pending 投影（W-0140 卡 1）', () => {
     auth.grantWorkspace('ws2', '/tmp/ws2')
     const answerCalls: Array<{ ws: string; sid: string; askId: string; payload: { answers: Record<string, string>; annotations?: Record<string, Record<string, unknown>> } }> = []
     let cb: ((ws: string, sid: string, entry: typeof askEntry) => void) | undefined
-    let close: (ws: string, sid: string, id: string) => void
+    let close: (ws: string, sid: string, id: string, state?: AskEngineReceipt) => void
     const upstream = {
       onAskClosed: (fn: typeof close) => { close = fn },
       onEvent: () => () => {},
@@ -622,7 +674,7 @@ describe('routes answer API + pending 投影（W-0140 卡 1）', () => {
       },
     } as never
     const routes = createExecutionRoutes({ upstream, workspaceAuth: auth })
-    return { routes, close: () => close('ws1', 'sess1', 'ask-1'), fire: (ws = 'ws1', sid = 'sess1', entry: typeof askEntry = askEntry) => cb?.(ws, sid, entry), answerCalls, auth }
+    return { routes, close: (state?: AskEngineReceipt) => close('ws1', 'sess1', 'ask-1', state), fire: (ws = 'ws1', sid = 'sess1', entry: typeof askEntry = askEntry) => cb?.(ws, sid, entry), answerCalls, auth }
   }
 
   test('关闭后移除问题，只保留本域失效回执，迟到回答无写入', async () => {
@@ -642,6 +694,19 @@ describe('routes answer API + pending 投影（W-0140 卡 1）', () => {
     fire()
     expect(routes.pendingAsks('ws1', 'sess1')).toEqual([askEntry])
     expect(routes.pendingAsks('ws1', 'other')).toEqual([]) // 域隔离（ws+sid 键）
+  })
+
+  test('已提交回执只被匹配的引擎终态替换，后续回答仍然只写一次', async () => {
+    const { routes, fire, close, answerCalls } = askRoutes()
+    fire()
+    const payload = { answers: { '用哪个库?': 'A' } }
+    expect(await routes.answerSessionAsk('ws1', 'sess1', 'ask-1', payload)).toEqual({ state: 'settled' })
+    expect(routes.askReceipts('ws1', 'sess1')).toEqual([{ askId: 'ask-1', state: 'submitted' }])
+    close('consumed')
+    close('channelError')
+    expect(routes.askReceipts('ws1', 'sess1')).toEqual([{ askId: 'ask-1', state: 'consumed' }])
+    expect(await routes.answerSessionAsk('ws1', 'sess1', 'ask-1', payload)).toEqual({ state: 'alreadyAnswered' })
+    expect(answerCalls).toHaveLength(1)
   })
 
   test('原子性校验链：缺题/未知键/非串值/annotations 异形 → invalidRequest throw 禁写 wire', async () => {

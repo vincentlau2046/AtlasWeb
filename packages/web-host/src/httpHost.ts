@@ -1,3 +1,4 @@
+import { realpath as realReviewPath } from 'node:fs/promises'
 import { getProviderInput, type createProviderSettings } from './execution/providerSettings'
 import { validMcpId, type createMcpPanel } from './execution/mcpPanel'
 import type { createCliGateway } from './execution/cliGateway'
@@ -24,10 +25,11 @@ import { createHash, randomUUID, timingSafeEqual } from 'node:crypto'
 import { lstatSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { extname, join, isAbsolute, sep } from 'node:path'
 import { isLoopbackRequest } from './fence'
+import { maxSteeringTextBytes } from './execution/turnSteering'
 import { pumpFollowEvents, SlowConsumerError } from './followPump'
 import type { LaunchAuth } from './auth'
 import type { SessionHost } from './sessionHost'
-import { createExecutionRoutes } from './execution/executionRoutes'
+import { createExecutionRoutes, type ExecutionRoutesOptions } from './execution/executionRoutes'
 import { readDelivery } from './execution/delivery'
 import { handleUpload } from './uploadRoute'
 import { serveWorkspaceFile } from './workspaceFile'
@@ -77,7 +79,10 @@ export interface HttpHostOptions {
     workspaceAuth: import('./execution/workspaceAuth').WorkspaceAuthorizer
     /** W-DLV-1 T1 L8 裁定 + W-MAINT-1 T3 域化：fork 目标 workspace 域判
      *  （见 ExecutionRoutesOptions.forkTargetInDomain）。 */
-    forkTargetInDomain?: (workspaceId: string, sessionId: string) => boolean | Promise<boolean>
+    forkTargetInDomain?: ExecutionRoutesOptions['forkTargetInDomain']
+    permissionState?: ExecutionRoutesOptions['permissionState']
+    actorId?: ExecutionRoutesOptions['actorId']
+    taskExecutionLaunch?: ExecutionRoutesOptions['taskExecutionLaunch']
   }
   /** W-0141 卡 1：项目列读 face（GET /execution/tasks-list——readTaskList
    *  探针产出透传；--cwd = workspaceAuth.workspaceDir 归一 canonical 源；
@@ -327,7 +332,10 @@ export function createHttpHost(options: HttpHostOptions): Server {
           const documentRequest = destination === 'document'
             || (destination === undefined && req.headers.accept?.includes('text/html'))
           if (staticRoot !== null && documentRequest) {
-            res.writeHead(303, { location: '/', 'referrer-policy': 'no-referrer' })
+            const session = url.searchParams.get('session')
+            const location = session && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(session)
+              ? '/?' + new URLSearchParams({ session }) : '/'
+            res.writeHead(303, { location, 'referrer-policy': 'no-referrer' })
             res.end()
             return
           }
@@ -380,6 +388,28 @@ export function createHttpHost(options: HttpHostOptions): Server {
             return
           }
           const sub = path.slice('/execution/'.length)
+          if (sub === 'reviews') {
+            res.setHeader('Cache-Control', 'no-store')
+            const body = await readJsonBody(req) as Record<string, unknown> | null
+            const { workspaceAuth, upstream, forkTargetInDomain } = options.execution!
+            const ws = body?.workspaceId
+            const session = body?.sessionId
+            const root = typeof ws === 'string' ? workspaceAuth.workspaceDir(ws) : undefined
+            if (!root || typeof ws !== 'string' || typeof session !== 'string' || !upstream.reviews ||
+                origin !== 'http://' + req.headers.host || !isLoopbackRequest({ host: req.headers.host, origin }) ||
+                !await forkTargetInDomain?.(ws, session)) {
+              sendJson(res, 403, { error: 'reviewUnavailable' })
+              return
+            }
+            try {
+              sendJson(res, 200, await upstream.reviews.save(await realReviewPath(root), session, body!))
+            } catch (error) {
+              const code = (error as { code?: string }).code
+              sendJson(res, code === 'staleReview' ? 409 : 400,
+                { error: code === 'staleReview' ? 'staleReview' : code === 'reviewLimit' ? 'reviewLimit' : 'invalidReview' })
+            }
+            return
+          }
           if (sub === 'approval-save' || sub === 'permission-rules-revoke') {
             res.setHeader('Cache-Control', 'no-store')
             if (origin !== 'http://' + req.headers.host || !isLoopbackRequest({ host: req.headers.host, origin })) {
@@ -418,7 +448,7 @@ export function createHttpHost(options: HttpHostOptions): Server {
               return
             }
             const body = await readJsonBody(req) as Record<string, unknown> | null
-            const { workspaceAuth } = options.execution!
+            const { workspaceAuth, taskExecutionLaunch } = options.execution!
             const wsLaunch = body?.workspaceId
             if (typeof wsLaunch !== 'string' || !workspaceAuth.isGranted(wsLaunch)) {
               sendJson(res, 403, { error: 'workspaceNotGranted' })
@@ -429,11 +459,11 @@ export function createHttpHost(options: HttpHostOptions): Server {
             const expectedRevision = body?.expectedRevision
             if (typeof sessionId !== 'string' || sessionId === '' || typeof taskId !== 'string' || taskId === ''
               || !Number.isSafeInteger(expectedRevision) || (expectedRevision as number) < 0
-              || options.execution.taskExecutionLaunch === undefined) {
+              || taskExecutionLaunch === undefined) {
               sendJson(res, 400, { error: 'invalidRequest' })
               return
             }
-            options.execution.taskExecutionLaunch.setIntent(sessionId, taskId, expectedRevision as number)
+            taskExecutionLaunch.setIntent(sessionId, taskId, expectedRevision as number)
             sendJson(res, 200, { ok: true })
             return
           }
@@ -639,7 +669,7 @@ export function createHttpHost(options: HttpHostOptions): Server {
               return
             }
             const status = result.code === 'invalid_request' ? 400
-              : result.code === 'scope_denied' || result.code === 'workspaceNotGranted' ? 403
+              : result.code === 'scope_denied' ? 403
               : result.code === 'task_not_found' ? 404
               : result.code === 'revision_conflict' || result.code === 'hook_rejected' ? 409
               : result.code === 'outcome_unknown' ? 502
@@ -690,7 +720,41 @@ export function createHttpHost(options: HttpHostOptions): Server {
               rec.draftKey,
               rec.authorizationRevision,
               credentialActor(req, cookieName),
+              rec.forkAtMessageId,
             )
+            sendJson(res, result.status, result.body)
+            return
+          }
+          if (sub === 'steer') {
+            res.setHeader('Cache-Control', 'no-store')
+            if (origin !== 'http://' + req.headers.host || !isLoopbackRequest({ host: req.headers.host, origin })) {
+              sendJson(res, 403, { error: 'localConfirmationRequired' })
+              return
+            }
+            const { workspaceId, sessionId, turnId, requestId, text } = (await readJsonBody(req) ?? {}) as Record<string, unknown>
+            if (typeof workspaceId !== 'string' || typeof sessionId !== 'string' || !sessionId ||
+                typeof turnId !== 'string' || !turnId || typeof requestId !== 'string' ||
+                !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(requestId) ||
+                typeof text !== 'string' || !text.trim() || Buffer.byteLength(text, 'utf8') > maxSteeringTextBytes) {
+              sendJson(res, 400, { state: 'rejected', reason: 'invalid_request' })
+              return
+            }
+            const { upstream, workspaceAuth } = options.execution!
+            if (!workspaceAuth.isGranted(workspaceId)) {
+              sendJson(res, 403, { state: 'rejected', reason: 'stale_binding' })
+              return
+            }
+            const result = upstream.turnSteering?.send({ workspaceId, sessionId, turnId, requestId, text })
+            sendJson(res, 200, result ?? { state: 'rejected', reason: 'turn_settled' })
+            return
+          }
+          if (sub === 'queue-drafts') {
+            res.setHeader('Cache-Control', 'no-store')
+            if (origin !== 'http://' + req.headers.host || !isLoopbackRequest({ host: req.headers.host, origin })) {
+              sendJson(res, 403, { error: 'localConfirmationRequired' })
+              return
+            }
+            const result = executionRoutes.editQueuedDraft(await readJsonBody(req))
             sendJson(res, result.status, result.body)
             return
           }
@@ -936,6 +1000,14 @@ export function createHttpHost(options: HttpHostOptions): Server {
             sendEnvelope(res, 'pendingAsks', 'main', productId, { asks: executionRoutes.pendingAsks(ws, sessionId), receipts: executionRoutes.askReceipts(ws, sessionId) })
             return
           }
+          if (sub === 'conversation-capabilities') {
+            res.setHeader('Cache-Control', 'no-store')
+            const upstream = options.execution!.upstream
+            const [fork, steer] = isLoopbackRequest({ host: req.headers.host, origin })
+              ? await Promise.all([upstream.forkAnchorAvailable?.(ws), upstream.steerAvailable?.(ws)]) : []
+            sendJson(res, 200, { resumeSessionAt: fork === true, turnSteer: steer === true })
+            return
+          }
           if (sub === 'approval-preview') {
             res.setHeader('Cache-Control', 'no-store')
             const session = url.searchParams.get('sessionId') ?? ''
@@ -1009,6 +1081,24 @@ export function createHttpHost(options: HttpHostOptions): Server {
             sendJson(res, 404, { state: 'unavailable' })
             return
           }
+          if (sub === 'reviews') {
+            res.setHeader('Cache-Control', 'no-store')
+            const session = url.searchParams.get('sessionId') ?? ''
+            const reviewId = url.searchParams.get('source')
+            const root = workspaceAuth.workspaceDir(ws)
+            const { upstream, forkTargetInDomain } = options.execution!
+            if (!root || !upstream.reviews || !await forkTargetInDomain?.(ws, session)) {
+              sendJson(res, 404, { error: 'reviewUnavailable' })
+              return
+            }
+            try {
+              const canonical = await realReviewPath(root)
+              sendJson(res, 200, reviewId
+                ? await upstream.reviews.source(canonical, session, reviewId)
+                : { reviews: upstream.reviews.list(canonical, session) })
+            } catch { sendJson(res, 404, { error: 'reviewUnavailable' }) }
+            return
+          }
           if (sub === 'delivery' || sub === 'attachments') {
             res.setHeader('Cache-Control', 'no-store')
             const id = url.searchParams.get('sessionId') ?? ''
@@ -1017,12 +1107,43 @@ export function createHttpHost(options: HttpHostOptions): Server {
             try {
               if (root && storage && /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(id)
                 && await options.execution!.forkTargetInDomain?.(ws, id)) {
-                sendJson(res, 200, sub === 'attachments' ? await readAttachments(storage, root, id)
-                  : await readDelivery(storage, root, id, options.execution!.upstream.deliveryInstance))
+                if (sub === 'attachments') {
+                  sendJson(res, 200, await readAttachments(storage, root, id))
+                } else {
+                  const { upstream } = options.execution!
+                  const [report, engineTurn] = await Promise.all([
+                    readDelivery(storage, root, id, upstream.deliveryInstance),
+                    upstream.turnEvidence?.(ws, id),
+                  ])
+                  sendJson(res, 200, { ...report, engineTurn })
+                }
                 return
               }
             } catch { /* Missing or inaccessible transcript. */ }
             sendJson(res, 404, { error: 'delivery unavailable' })
+            return
+          }
+          if (sub === 'steer') {
+            res.setHeader('Cache-Control', 'no-store')
+            if (!isLoopbackRequest({ host: req.headers.host, origin })) {
+              sendJson(res, 403, { ready: false })
+              return
+            }
+            const sessionId = url.searchParams.get('sessionId') ?? ''
+            const turnId = url.searchParams.get('turnId') ?? ''
+            const requestId = url.searchParams.get('requestId') ?? undefined
+            const state = options.execution!.upstream.turnSteering?.read({ workspaceId: ws, sessionId, turnId }, requestId)
+            sendJson(res, 200, state ?? { ready: false })
+            return
+          }
+          if (sub === 'queue-drafts') {
+            res.setHeader('Cache-Control', 'no-store')
+            const sessionId = url.searchParams.get('sessionId') ?? ''
+            if (!sessionId || !isLoopbackRequest({ host: req.headers.host, origin })) {
+              sendJson(res, 403, { error: 'localConfirmationRequired' })
+              return
+            }
+            sendJson(res, 200, { entries: executionRoutes.queuedDrafts(ws, sessionId) })
             return
           }
           if (sub === 'queue') {
@@ -1291,6 +1412,27 @@ export function createHttpHost(options: HttpHostOptions): Server {
             const code = (error as { code?: string }).code
             if (code === 'scopeDenied') sendContractError(res, 403, 'scopeDenied', 'scope denied', scopeId, productId)
             else if (code === 'resourceLimit') sendContractError(res, 429, 'resourceLimit', 'resource limit', scopeId, productId)
+            else sendJson(res, 500, { error: 'internal', code })
+          }
+          return
+        }
+        const archiveMatch = path.match(/^\/sessions\/([^/]+)\/archive$/)
+        if (req.method === 'PUT' && archiveMatch) {
+          const scopeId = url.searchParams.get('scopeId') ?? 'main'
+          const sessionId = decodeURIComponent(archiveMatch[1]!)
+          const body = await readJsonBody(req)
+          const archived = (body as { archived?: unknown } | null)?.archived
+          if (typeof archived !== 'boolean') {
+            sendContractError(res, 400, 'invalidRequest', 'archived must be a boolean', scopeId, productId)
+            return
+          }
+          try {
+            await sessionHost.archiveSession({ scopeId, sessionId, archived })
+            sendEnvelope(res, 'archiveSession', scopeId, productId, { sessionId, archived })
+          } catch (error) {
+            const code = (error as { code?: string }).code
+            if (code === 'scopeDenied') sendContractError(res, 403, 'scopeDenied', 'scope denied', scopeId, productId)
+            else if (code === 'invalidRequest') sendContractError(res, 400, 'invalidRequest', 'session unavailable', scopeId, productId)
             else sendJson(res, 500, { error: 'internal', code })
           }
           return

@@ -6,7 +6,7 @@
 // 块/消息可见渲染。A2：目标消息定位（未挂载 → 滚到索引 → 测高后对齐）+
 // data-search-target 标记与稳定 data-message-id 同行绑定。
 // W-UI1 T2：Phosphor 具名导入（§技能出处表图标行锚）。
-import { ArrowClockwise, Copy, PencilSimple } from '@phosphor-icons/react'
+import { ArrowClockwise, Copy, GitBranch, GitFork, LinkSimple, PencilSimple, Quotes } from '@phosphor-icons/react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { DisclosureRow, IconThinkOutlineRegular, MarkdownText, Pill, TextShimmer, Tooltip, writeClipboard } from '@atlasweb/web-primitives'
@@ -14,7 +14,7 @@ import type { MarkdownLabels } from '@atlasweb/web-primitives'
 import type { PendingAskEntry } from '../controller.ts'
 import { AskCard } from './AskCard.tsx'
 import type { BlockVM, ConversationModel, MessageVM } from '../projection.ts'
-import { writeAnchor, type ReadingAnchor } from '../readingAnchor.ts'
+import { readAnchor, writeAnchor, type ReadingAnchor } from '../readingAnchor.ts'
 import { computeVisibleRange, REPLAY_OVERSCAN, REPLAY_WINDOW_SIZE, type WindowRange } from '../windowing.ts'
 import { AtlasWorkMark } from './brandMark.tsx'
 import { ShareMenu } from './ShareMenu.tsx'
@@ -58,6 +58,7 @@ export interface ConversationViewProps {
    * 无在流回合）。in-flight assistant 行（缓冲文本 + 光标）——展示加速面，
    * 权威行仍由投影消息流承载（completed 后缓冲清、权威行接管）。
    */
+  completing?: { turnId: string; text: string }
   streaming?: { turnId: string | null; text: string } | null
   /**
    * W-USE-3 T3（S3）：重新生成——同文新回合提交（既有 POST turn 通道，不
@@ -69,6 +70,11 @@ export interface ConversationViewProps {
    * （Composer prefill 代际键控注入）。缺省 = 零钮（handler-optional 同族）。
    */
   onEditPrefill?: (text: string) => void
+  onQuoteDraft?: (text: string) => void
+  messageLink?: { workspaceId: string; sessionId: string }
+  onForkAt?: (messageId: string) => void
+  onForkEdit?: (messageId: string, text: string) => void
+  onSideDraft?: (text: string, messageId: string, source: HTMLButtonElement) => void
   /**
    * W-USE-3 T3（S3）：回合在途面（装配面从 exec.queue 供——runningTurnId
    * 在场或队列非空）。streaming turnId（首 delta 起才有）之前的提交窗由本
@@ -81,6 +87,7 @@ export interface ConversationViewProps {
    * P-T01 = 投影为历史事实非 resume 期预测）。
    */
   sessionModelRef?: string
+  observedModelRefs?: string[]
   /**
    * W-SHARE-1（F4 回票 §5-8）：markdown 远端图渲染开关，转发 MarkdownText
    * `remoteImages`。缺省 true（live 语义零变）；静态导出传 false——导出件
@@ -179,20 +186,22 @@ interface RegenerateAffordance {
 interface EditAffordance {
   text: string
   onEditPrefill: (text: string) => void
+  historical?: boolean
 }
 
 /**
  * W-USE-3 T4（S4 编辑预填，近似形）：编辑动作钮——复制钮同族；tooltip/aria
  * 双面诚实显文同 S3（真截断无引擎入口——T0-② 定谳，近似形不假装）。
  */
-function EditButton({ text, onEditPrefill }: { text: string; onEditPrefill: (text: string) => void }) {
+function EditButton({ text, onEditPrefill, historical }: EditAffordance) {
+  const label = historical ? '修改这条消息并派生会话' : '编辑：历史保留，将追加新回合'
   return (
-    <Tooltip label='历史保留，将追加新回合' side='top' delayMs={200}>
+    <Tooltip label={label} side='top' delayMs={200}>
       <button
         type='button'
         className='web-code-copy-btn web-code-edit-btn'
         data-edit-prefill='true'
-        aria-label='编辑：历史保留，将追加新回合'
+        aria-label={label}
         onClick={() => onEditPrefill(text)}
       >
         <PencilSimple size={16} aria-hidden='true' />
@@ -202,7 +211,22 @@ function EditButton({ text, onEditPrefill }: { text: string; onEditPrefill: (tex
 }
 
 /** Meta + body content of one message row. */
-function MessageBody({ message, regenerate, edit, remoteImages }: { message: MessageVM; regenerate?: RegenerateAffordance; edit?: EditAffordance; remoteImages?: boolean }) {
+function MessageBody({ message, regenerate, edit, remoteImages, onQuoteDraft, messageLink, onSideDraft, onForkAt }: {
+  message: MessageVM; regenerate?: RegenerateAffordance; edit?: EditAffordance; remoteImages?: boolean; onQuoteDraft?: (text: string) => void; messageLink?: ConversationViewProps['messageLink']; onSideDraft?: ConversationViewProps['onSideDraft']; onForkAt?: ConversationViewProps['onForkAt']
+}) {
+  const body = useRef<HTMLDivElement>(null)
+  const [linkState, setLinkState] = useState<'copied' | 'failed'>()
+  useEffect(() => {
+    if (!linkState) return
+    const timer = setTimeout(() => setLinkState(undefined), 2000)
+    return () => clearTimeout(timer)
+  }, [linkState])
+  function copyLink() {
+    if (!messageLink) return
+    const url = new URL(window.location.pathname, window.location.origin)
+    url.search = new URLSearchParams({ workspace: messageLink.workspaceId, session: messageLink.sessionId, message: message.id }).toString()
+    void writeClipboard(url.toString()).then(copied => setLinkState(copied ? 'copied' : 'failed'))
+  }
   if (message.role === 'assistant' && message.blocks.some(b => b.kind === 'activity') &&
       message.blocks.every(b => b.kind === 'thinking' || (b.kind === 'activity' && !b.status))) {
     const activities = message.blocks.filter(b => b.kind === 'activity')
@@ -214,6 +238,18 @@ function MessageBody({ message, regenerate, edit, remoteImages }: { message: Mes
     </details>
   }
   const copyText = messagePlainText(message)
+  const quote = message.role === 'assistant' && !!copyText && onQuoteDraft
+  function quotedText() {
+    const selection = window.getSelection()
+    const range = selection?.rangeCount && !selection.isCollapsed ? selection.getRangeAt(0) : undefined
+    const block = range && Array.from(body.current?.children ?? []).find(
+      node => node.classList.contains('web-code-text') && node.contains(range.startContainer) && node.contains(range.endContainer),
+    )
+    const text = (block && selection?.toString().trim()) || copyText
+    const limit = 6000
+    const excerpt = text.slice(0, limit) + (text.length > limit ? '\n[后文已截断]' : '')
+    return '引用 Atlas 回复\n\n' + excerpt.split('\n').map(line => '> ' + line).join('\n')
+  }
   const raw = message.createdAt
   const time = raw ? new Date(/^\d{13}$/.test(raw) ? Number(raw) : raw) : null
   return (
@@ -223,22 +259,51 @@ function MessageBody({ message, regenerate, edit, remoteImages }: { message: Mes
         {time && Number.isFinite(time.getTime()) && (
           <time dateTime={time.toISOString()} title={time.toLocaleString()}>{time.toTimeString().slice(0, 5)}</time>
         )}
+        {messageLink && copyText.length > 0 && <Tooltip label="复制消息链接" side="top" delayMs={200}>
+          <button type="button" className="web-code-message-link" aria-label="复制消息链接" onClick={copyLink}>
+            <LinkSimple size={15} aria-hidden="true" />
+          </button>
+        </Tooltip>}
+        {message.role === 'assistant' && copyText.length > 0 && onSideDraft &&
+          <Tooltip label="在旁支会话提问" side="top" delayMs={200}>
+            <button type="button" className="web-code-message-link" aria-label="在旁支会话提问"
+              onMouseDown={event => event.preventDefault()}
+              onClick={event => onSideDraft(quotedText(), message.id, event.currentTarget)}>
+              <GitFork size={15} aria-hidden="true" />
+            </button>
+          </Tooltip>}
+        {message.role === 'assistant' && copyText.length > 0 && onForkAt &&
+          message.blocks.every(block => block.kind === 'text' || block.kind === 'thinking') &&
+          /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(message.id) &&
+          <Tooltip label="从此回复派生会话" side="top" delayMs={200}>
+            <button type="button" className="web-code-message-link" aria-label="从此回复派生会话"
+              onClick={() => onForkAt(message.id)}><GitBranch size={15} aria-hidden="true" /></button>
+          </Tooltip>}
+        {linkState && <span role="status">{linkState === 'copied' ? '链接已复制' : '无法复制链接'}</span>}
       </div>
-      <div className='web-code-message-body'>
+      <div className='web-code-message-body' ref={body}>
         {message.blocks.map((block, index) => <BlockRow key={index} block={block} remoteImages={remoteImages} />)}
       </div>
       {/* W-USE-3 T3（S3）/T4（S4）：重新生成/编辑钮（仅最后一条 user 消息行
           获此 props）。W-USE-2 T3（S4）：hover/focus-visible 显隐归 CSS；
           activity-only（原文空）零钮——无内容可复制不冒充可复制面。 */}
-      {edit !== undefined && <EditButton text={edit.text} onEditPrefill={edit.onEditPrefill} />}
+      {edit !== undefined && <EditButton {...edit} />}
       {regenerate !== undefined && <RegenerateButton text={regenerate.text} disabled={regenerate.disabled} onRegenerate={regenerate.onRegenerate} />}
+      {quote && <Tooltip label="引用到输入草稿" side="top" delayMs={200}>
+        <button type="button" className="web-code-copy-btn web-code-quote-btn" aria-label="引用到输入草稿"
+          onMouseDown={event => event.preventDefault()} onClick={() => onQuoteDraft?.(quotedText())}>
+          <Quotes size={16} aria-hidden="true" />
+        </button>
+      </Tooltip>}
       {copyText.length > 0 && <CopyButton text={copyText} />}
     </>
   )
 }
 
 /** One message row (plain-list path). */
-function MessageRow({ message, searchTarget = false, regenerate, edit, remoteImages }: { message: MessageVM; searchTarget?: boolean; regenerate?: RegenerateAffordance; edit?: EditAffordance; remoteImages?: boolean }) {
+function MessageRow({ message, searchTarget = false, regenerate, edit, remoteImages, onQuoteDraft, messageLink, onSideDraft, onForkAt }: {
+  message: MessageVM; searchTarget?: boolean; regenerate?: RegenerateAffordance; edit?: EditAffordance; remoteImages?: boolean; onQuoteDraft?: (text: string) => void; messageLink?: ConversationViewProps['messageLink']; onSideDraft?: ConversationViewProps['onSideDraft']; onForkAt?: ConversationViewProps['onForkAt']
+}) {
   return (
     <div
       className='web-code-message'
@@ -246,7 +311,7 @@ function MessageRow({ message, searchTarget = false, regenerate, edit, remoteIma
       data-role={message.role}
       data-search-target={searchTarget || undefined}
     >
-      <MessageBody message={message} regenerate={regenerate} edit={edit} remoteImages={remoteImages} />
+      <MessageBody message={message} regenerate={regenerate} edit={edit} remoteImages={remoteImages} onQuoteDraft={onQuoteDraft} messageLink={messageLink} onSideDraft={onSideDraft} onForkAt={onForkAt} />
     </div>
   )
 }
@@ -387,6 +452,8 @@ export function ConversationView(props: ConversationViewProps) {
     [props.conversation.messages, props.targetMessageId])
   const conversation = { ...props.conversation, messages }
   const scrollRef = useRef<HTMLDivElement | null>(null)
+  const tailRef = useRef<HTMLDivElement | null>(null)
+  const lastRead = useRef<ReadingAnchor | null>(null)
   const [awayFromTail, setAwayFromTail] = useState(false)
   const [scrollTop, setScrollTop] = useState(0)
   const pinnedToTail = useRef(true)
@@ -408,6 +475,37 @@ export function ConversationView(props: ConversationViewProps) {
   // replaces the fallback slice height). W-USE-2 T1：流式文本增长同样触发
   // 尾钉（每 delta 重钉，读者上滚即让位）。
   const streaming = props.streaming ?? null
+  const assistantTail = useMemo(() => {
+    const messages = props.conversation.messages
+    const parts: string[] = []
+    for (let index = messages.length - 1; index >= Math.max(0, messages.length - 24); index--) {
+      const row = messages[index]!
+      if (row.role === 'user') break
+      if (row.role === 'assistant') {
+        const text = messagePlainText(row)
+        if (text) parts.unshift(text)
+      }
+    }
+    return { parts, joined: parts.join('').trim() }
+  }, [props.conversation.messages])
+  const alreadyRecorded = (text: string) => {
+    const observed = text.trim()
+    return observed.length > 0 && (assistantTail.parts.some(part => part.trim().startsWith(observed)) || assistantTail.joined.endsWith(observed))
+  }
+  const shownLive = streaming && !alreadyRecorded(streaming.text) ? streaming : null
+  const completing = props.completing && !alreadyRecorded(props.completing.text) ? props.completing : null
+  const handoffKey = props.completing && JSON.stringify([conversation.sessionId, props.completing.turnId])
+  const [recordedHandoff, setRecordedHandoff] = useState<string>()
+  const [slowHandoff, setSlowHandoff] = useState<string>()
+  useLayoutEffect(() => {
+    if (handoffKey && !completing) setRecordedHandoff(handoffKey)
+  }, [handoffKey, completing])
+  const shownCompleting = handoffKey !== recordedHandoff && completing?.turnId !== shownLive?.turnId ? completing : null
+  useEffect(() => {
+    if (!shownCompleting) return
+    const timer = setTimeout(() => setSlowHandoff(handoffKey), 3000)
+    return () => clearTimeout(timer)
+  }, [handoffKey, shownCompleting])
   // W-USE-3 T3（S3）：重新生成作用面 = 最后一条 user 消息（尾序扫描）；在途
   // 回合（流式缓冲 turnId 在场）禁用。handler 缺席 = 零钮（只读宿主）。
   const regenerate = props.onRegenerate
@@ -428,11 +526,25 @@ export function ConversationView(props: ConversationViewProps) {
       ? { text: messagePlainText(message), disabled: turnRunning, onRegenerate: regenerate }
       : undefined
   )
-  const editFor = (message: MessageVM): EditAffordance | undefined => (
-    editPrefill !== undefined && message.id === lastUserId
-      ? { text: messagePlainText(message), onEditPrefill: editPrefill }
-      : undefined
-  )
+  const historicalAnchors = useMemo(() => {
+    const anchors = new Map<string, string>()
+    if (!props.onForkEdit) return anchors
+    let previous: string | undefined
+    for (const row of props.conversation.messages) {
+      if (row.role === 'assistant' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(row.id) &&
+          row.blocks.some(block => block.kind === 'text' && block.text.trim()) &&
+          row.blocks.every(block => block.kind === 'text' || block.kind === 'thinking')) previous = row.id
+      if (row.role === 'user' && previous && messagePlainText(row).trim()) anchors.set(row.id, previous)
+    }
+    return anchors
+  }, [props.conversation.messages, props.onForkEdit])
+  const editFor = (message: MessageVM): EditAffordance | undefined => {
+    const anchor = historicalAnchors.get(message.id)
+    if (anchor && props.onForkEdit) {
+      return { text: messagePlainText(message), historical: true, onEditPrefill: text => props.onForkEdit?.(anchor, text) }
+    }
+    if (editPrefill !== undefined && message.id === lastUserId) return { text: messagePlainText(message), onEditPrefill: editPrefill }
+  }
   useLayoutEffect(() => {
     pinnedToTail.current = true
     setAwayFromTail(false)
@@ -444,6 +556,7 @@ export function ConversationView(props: ConversationViewProps) {
       if (pinnedToTail.current) element.scrollTop = element.scrollHeight
     })
     observer.observe(element)
+    if (tailRef.current) observer.observe(tailRef.current)
     return () => observer.disconnect()
   }, [])
   const listHeight = virtualizer.getTotalSize()
@@ -454,7 +567,7 @@ export function ConversationView(props: ConversationViewProps) {
     /* v8 ignore next -- the ref is always attached by effect time: the scroll container renders unconditionally. */
     if (element === null || !pinnedToTail.current) return
     element.scrollTop = element.scrollHeight
-  }, [conversation.messages, virtualized, streaming?.text, listHeight, props.sentGeneration])
+  }, [conversation.messages, virtualized, streaming?.text, shownCompleting?.text, listHeight, props.sentGeneration])
 
   // A2 定位：目标未挂载 → 滚到索引 → 测高收敛对齐（每帧实测 gap，未达
   // 目标偏移继续修正——估高/虚拟化测高多帧才能稳定，单次双 RAF 修正可被
@@ -498,20 +611,26 @@ export function ConversationView(props: ConversationViewProps) {
     }
   }, [props.targetMessageId, props.targetGeneration, props.targetOffsetPx, conversation.messages, virtualizer])
 
-  // A3 锚持久化：滚动静默 250ms 后写当前阅读位（顶层可见行 + 偏移）。
-  // scope 单一（'main'）——锚键含 scope 命名空间，多 scope 展开时由此处供给。
   const anchorStorage = props.anchorStorage
+  const sessionId = conversation.sessionId
   useEffect(() => {
-    const sessionId = conversation.sessionId
-    if (anchorStorage === null || anchorStorage === undefined || sessionId === null || total === 0) return
+    if (!anchorStorage || !sessionId || total === 0) return
     const timer = setTimeout(() => {
       const element = scrollRef.current
-      if (element === null) return
-      const anchor = currentAnchor(element)
-      if (anchor !== null) writeAnchor(anchorStorage, 'main', sessionId, anchor)
-    }, 250)
+      if (element) writeAnchor(anchorStorage, 'main', sessionId, pinnedToTail.current ? null : currentAnchor(element))
+    }, 180)
     return () => clearTimeout(timer)
-  }, [scrollTop, conversation.sessionId, total, anchorStorage])
+  }, [scrollTop, sessionId, total, anchorStorage])
+  useLayoutEffect(() => {
+    if (!anchorStorage || !sessionId) return
+    lastRead.current = readAnchor(anchorStorage, 'main', sessionId)
+    const flush = () => writeAnchor(anchorStorage, 'main', sessionId, lastRead.current)
+    window.addEventListener('pagehide', flush, true)
+    return () => {
+      window.removeEventListener('pagehide', flush, true)
+      flush()
+    }
+  }, [anchorStorage, sessionId])
 
   const range = props.visibleRange ?? computeVisibleRange(
     total, scrollTop, 600, 64, { size: REPLAY_WINDOW_SIZE, overscan: REPLAY_OVERSCAN },
@@ -523,7 +642,7 @@ export function ConversationView(props: ConversationViewProps) {
           {props.workspaceLabel && <small>{props.workspaceLabel}</small>}
           <strong className="web-code-session-title">{props.sessionTitle || props.pendingTask?.text || (conversation.status === 'idle' ? (props.startPanel ? '新会话' : '会话记录') : '未命名会话')}</strong>
         </div>
-        {props.sessionModelRef !== undefined && <span className='web-code-session-model' data-session-model={props.sessionModelRef}>{props.sessionModelRef}</span>}
+        {props.sessionModelRef !== undefined && <span className='web-code-session-model' data-session-model={props.sessionModelRef} title={props.observedModelRefs?.length ? '实际运行 · ' + props.observedModelRefs.join('、') : props.sessionModelRef}>{props.sessionModelRef}</span>}
         <span data-conn-status={conversation.status}>{{
           idle: '待选择', live: '已连接', replay: props.pendingTask ? '任务已提交' : '正在加载', 'paging-walk': '加载历史',
           reconnecting: '重新连接中', reset: '正在恢复', closed: '连接已关闭', error: '连接异常',
@@ -581,6 +700,7 @@ export function ConversationView(props: ConversationViewProps) {
         onScroll={event => {
           const element = event.currentTarget
           pinnedToTail.current = element.scrollHeight - element.scrollTop - element.clientHeight < 40
+          if (total > 0) lastRead.current = pinnedToTail.current ? null : currentAnchor(element)
           setAwayFromTail(!pinnedToTail.current)
           setScrollTop(element.scrollTop)
         }}
@@ -613,9 +733,9 @@ export function ConversationView(props: ConversationViewProps) {
                   data-message-id={message.id}
                   data-role={message.role}
                   data-search-target={message.id === props.targetMessageId || undefined}
-                  style={{ position: 'absolute', top: 0, left: 0, width: '100%', transform: `translateY(${item.start}px)` }}
+                  style={{ position: 'absolute', top: 0, left: 0, right: 0, transform: `translateY(${item.start}px)` }}
                 >
-                  <MessageBody message={message} regenerate={regenerateFor(message)} edit={editFor(message)} remoteImages={props.remoteImages} />
+                  <MessageBody message={message} regenerate={regenerateFor(message)} edit={editFor(message)} remoteImages={props.remoteImages} onQuoteDraft={props.onQuoteDraft} messageLink={props.messageLink} onSideDraft={props.onSideDraft} onForkAt={props.onForkAt} />
                 </div>
               )
             })}
@@ -623,31 +743,44 @@ export function ConversationView(props: ConversationViewProps) {
         )}
         {total > 0 && !virtualized && (
           conversation.messages.slice(range.start, range.end).map(message => (
-            <MessageRow key={message.id} message={message} searchTarget={message.id === props.targetMessageId} regenerate={regenerateFor(message)} edit={editFor(message)} remoteImages={props.remoteImages} />
+            <MessageRow key={message.id} message={message} searchTarget={message.id === props.targetMessageId} regenerate={regenerateFor(message)} edit={editFor(message)} remoteImages={props.remoteImages} onQuoteDraft={props.onQuoteDraft} messageLink={props.messageLink} onSideDraft={props.onSideDraft} onForkAt={props.onForkAt} />
           ))
         )}
         {/* W-USE-2 T1（S1）：in-flight assistant 行——展示加速缓冲 + 光标。
             纯文本 pre-wrap（半截 markdown 不中途渲染，completed 后权威行以
             MarkdownText 接管排版）；光标装饰面 aria-hidden（§2 a11y：流式
             追加不逐字进读屏；turn.completed 播报归 app 级 status 区）。 */}
-        {streaming !== null && (
-          <div className='web-code-message web-code-stream-row' data-stream-row='true' data-role='assistant'>
-            <div className='web-code-message-body'>
-              {streaming.text}
-              <span className='web-code-stream-cursor' data-stream-cursor='true' aria-hidden='true' />
+        <div className="transcript-tail" ref={tailRef}>
+          {shownCompleting && <div className="web-code-message web-code-stream-row"
+            data-stream-handoff={shownCompleting.turnId} data-role="assistant">
+            <div className="web-code-message-body">{shownCompleting.text}</div>
+            {slowHandoff === handoffKey && <div className="transcript-sync" role="status">
+              正在同步会话记录
+              {props.onRetry && <button type="button" onClick={props.onRetry}>重新同步</button>}
+            </div>}
+          </div>}
+          {shownLive && (
+            <div className="web-code-message web-code-stream-row" data-stream-row="true" data-role="assistant">
+              <div className="web-code-message-body">
+                {shownLive.text}
+                <span className="web-code-stream-cursor" data-stream-cursor="true" aria-hidden="true" />
+              </div>
             </div>
-          </div>
-        )}
-        {props.resultAction}
+          )}
+          {props.resultAction}
+        </div>
       </div>
       {(props.askFeedback?.offline || props.askFeedback?.status) && (
         <div className="question-feedback" role="status" data-ask-feedback>
           {props.askFeedback.offline ? '暂时无法核实提问，正在重新连接…' : props.askFeedback.status && ({
-            sending: '正在提交回答…', submitted: '回答已提交', closed: '提问已中断，原请求已失效。',
+            sending: '正在提交回答…', submitted: '回答已提交', consumed: '引擎已接收回答',
+            closed: '提问已中断，原请求已失效。', eof: '引擎的提问输入已关闭。',
+            channelError: '提问通道发生故障。', cancelled: '回合已停止，原提问已失效。',
+            unconfirmed: '回答已提交，进程结束前未收到引擎回执。',
             unknown: '暂时无法确认回答状态，正在核实。请勿重复提交。',
             invalid: '回答格式有误，请检查后再提交。', unavailable: '当前提问不可用，请核实会话状态。'
           })[props.askFeedback.status]}
-          {!props.askFeedback.offline && ['closed', 'unavailable'].includes(props.askFeedback.status ?? '') &&
+          {!props.askFeedback.offline && ['closed', 'eof', 'channelError', 'cancelled', 'unconfirmed', 'unavailable'].includes(props.askFeedback.status ?? '') &&
             <button type="button" onClick={props.onContinueAsk}>继续对话</button>}
         </div>
       )}
@@ -665,6 +798,7 @@ export function ConversationView(props: ConversationViewProps) {
           const element = scrollRef.current
           if (!element) return
           pinnedToTail.current = true
+          lastRead.current = null
           element.scrollTop = element.scrollHeight
           setAwayFromTail(false)
         }}>↓ 回到最新</button>

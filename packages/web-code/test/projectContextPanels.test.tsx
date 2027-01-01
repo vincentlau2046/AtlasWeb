@@ -4,7 +4,7 @@
 import { describe, expect, test } from 'bun:test'
 import { renderToString } from 'react-dom/server'
 import {
-  ChangesPanel, SessionContextPanel, ProjectContextPanel, UsageFace,
+  ChangesPanel, SessionContextPanel, ProjectContextPanel, UsageFace, type UsageView,
   gateChanges, gateGoal, gateUsage, gateProjection, gateContextValue, gateMemoryList,
 } from '../src/views/ProjectContextPanels.tsx'
 

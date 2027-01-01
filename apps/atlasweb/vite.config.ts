@@ -6,6 +6,7 @@
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
+import appPackage from './package.json'
 
 const repoRoot = fileURLToPath(new URL('../..', import.meta.url))
 const vendorAlias = Object.fromEntries([
@@ -22,6 +23,7 @@ const vendorAlias = Object.fromEntries([
 
 export default defineConfig({
   plugins: [react()],
+  define: { __ATLASWEB_VERSION__: JSON.stringify(appPackage.version) },
   resolve: {
     alias: vendorAlias,
   },

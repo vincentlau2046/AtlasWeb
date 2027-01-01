@@ -94,6 +94,7 @@ describe('launchCli control 接线（W-WEB-1 AW-T1 T2）', () => {
       expect(stored.v).toBe(0)
       expect(stored.port, 'port ≡ ready.port').toBe(ctx.ready.port)
       expect(stored.host).toBe('127.0.0.1')
+      if (ctx.child.pid === undefined) throw new Error('expected a running child PID')
       expect(stored.pid, 'pid ≡ child.pid').toBe(ctx.child.pid)
       expect(Number.isNaN(Date.parse(stored.startedAt)), 'startedAt ISO 可解析').toBe(false)
       expect(stored.controlToken, '32B base64url 形（43 字符）').toMatch(/^[A-Za-z0-9_-]{43}$/)

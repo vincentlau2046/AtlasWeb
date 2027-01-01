@@ -239,6 +239,37 @@ describe('executionRoutes B2 面 · 事件单 tap + 队列/证据/回放', () =>
     routes.dispose()
   })
 
+  test('queued edits are bound to the draft revision and cannot remove a running turn', async () => {
+    const texts: string[] = []
+    const { routes } = makeKernelEnv(deps => texts.push(deps.text))
+    const first = await routes.dispatch(submit() as never)
+    const firstId = (first.body as { bind: { turnId: string } }).bind.turnId
+    const next = await routes.dispatch(submit() as never)
+    const nextId = (next.body as { bind: { turnId: string } }).bind.turnId
+    const [draft] = routes.queuedDrafts('ws1', 's1')
+    expect(draft).toMatchObject({ turnId: nextId, text: 'hi', revision: 0 })
+    const edit = { workspaceId: 'ws1', sessionId: 's1', turnId: nextId, draftId: draft!.draftId, text: 'revised', expectedRevision: 0 }
+    expect(routes.editQueuedDraft({ ...edit, workspaceId: 'missing' }).status).toBe(403)
+    expect(routes.editQueuedDraft({ ...edit, sessionId: 'other' }).status).toBe(409)
+    expect(routes.editQueuedDraft({ ...edit, draftId: uuid() }).status).toBe(409)
+    expect(routes.editQueuedDraft(edit)).toMatchObject({ status: 200, body: { text: 'revised', revision: 1 } })
+    expect(routes.editQueuedDraft(edit)).toMatchObject({ status: 409, body: { error: 'stale', current: { revision: 1 } } })
+
+    const command = (type: string, turnId: string) => ({
+      v: 0, type, id: uuid(), ts: Date.now(),
+      bind: { workspaceId: 'ws1', sessionId: 's1', turnId },
+      payload: { targetTurnId: turnId },
+    }) as never
+    expect((await routes.dispatch(command('queue.remove', firstId))).status).toBe(409)
+    expect(routes.queueSnapshot('ws1', 's1').runningTurnId).toBe(firstId)
+    expect((await routes.dispatch(command('turn.cancel', firstId))).status).toBe(200)
+    await waitFor(() => texts.length === 2 ? texts : undefined)
+    expect(texts).toEqual(['hi', 'revised'])
+    expect(routes.editQueuedDraft({ ...edit, expectedRevision: 1 }).body).toEqual({ error: 'started' })
+    await routes.dispatch(command('turn.cancel', nextId))
+    routes.dispose()
+  })
+
   test('queue.remove ≡ cancelled 终态（不静默移除）+ 取消后不启动', async () => {
     const { routes } = makeKernelEnv()
     const first = await routes.dispatch(submit() as never)

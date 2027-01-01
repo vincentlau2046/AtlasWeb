@@ -29,10 +29,11 @@ export function TurnReceipt({ workspace, turn, openFile }: {
   const [results, setResults] = useState(new Map<string, Finding>())
   const [revision, refresh] = useState(0)
   const files = receiptFiles(turn)
+  const fileKey = JSON.stringify(files)
   useEffect(() => {
     const abort = new AbortController()
-    setResults(new Map())
-    void Promise.all(receiptFiles(turn).map(async path => {
+    const paths: string[] = JSON.parse(fileKey)
+    void Promise.all(paths.map(async path => {
       let finding: Finding = 'unknown'
       try {
         const res = await fetch(url(workspace, path), { method: 'HEAD', cache: 'no-store', signal: abort.signal })
@@ -42,7 +43,7 @@ export function TurnReceipt({ workspace, turn, openFile }: {
       return [path, finding] as const
     })).then(rows => { if (!abort.signal.aborted) setResults(new Map(rows)) })
     return () => abort.abort()
-  }, [workspace, turn, revision])
+  }, [workspace, fileKey, revision])
   if (!files.length && !turn.changes.length && !turn.unavailable && !turn.limited) return null
   return <section className="receipt-files" aria-label="交付核实">
     <strong role="status">{fileSummary(turn.requested ?? [], results)}</strong>
@@ -50,7 +51,7 @@ export function TurnReceipt({ workspace, turn, openFile }: {
       const result = results.get(path)
       const change = turn.changes.find(item => item.path === path)
       return <div key={path} data-receipt-file={path}>
-        <span>{change ? kinds[change.kind] + ' · ' : '约定 · '}{path}</span>
+        <span className="receipt-file-name" title={path}><small>{change ? kinds[change.kind] : '约定'}</small>{path}</span>
         <span>{result ? findings[result] : '核实中'}</span>
         {result === 'available' && <>
           {openFile && <button type="button" onClick={() => openFile(path)}>查看</button>}
@@ -58,9 +59,12 @@ export function TurnReceipt({ workspace, turn, openFile }: {
         </>}
       </div>
     })}
-    <small>按当前工作区核实。同期变化可能包含其他写入，文件可读性不代表验证通过。</small>
-    {turn.changes.some(c => c.kind === 'deleted') && <small>有文件已删除，请查看差异。</small>}
-    {(turn.unavailable || turn.limited || turn.changes.length > files.length) && <small>文件变化未全部展示。</small>}
-    {files.length > 0 && <button type="button" onClick={() => refresh(n => n + 1)}>重新核实文件</button>}
+    <details className="receipt-file-check">
+      <summary>核实说明</summary>
+      <p>按当前工作区核实文件可读性。检查结果和实际差异请查看本轮交付。</p>
+      {turn.changes.some(c => c.kind === 'deleted') && <p>有文件已删除。</p>}
+      {(turn.unavailable || turn.limited || turn.changes.length > files.length) && <p>文件变化未全部展示。</p>}
+      {files.length > 0 && <button type="button" onClick={() => refresh(n => n + 1)}>重新核实文件</button>}
+    </details>
   </section>
 }

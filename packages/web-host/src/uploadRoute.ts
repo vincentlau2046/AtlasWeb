@@ -38,7 +38,7 @@ export function kindForExt(ext: string): 'image' | 'text' | 'pdf' | undefined {
   return IMAGE_EXTS.has(ext) ? 'image' : TEXT_EXTS.has(ext) ? 'text' : ext === 'pdf' ? 'pdf' : undefined
 }
 
-function rejectJson(res: ServerResponse, status: number, body: Record<string, string>): void {
+function rejectJson(res: ServerResponse, status: number, body: Record<string, string | number>): void {
   res.writeHead(status, {
     'content-type': 'application/json; charset=utf-8',
     'cache-control': 'no-store',

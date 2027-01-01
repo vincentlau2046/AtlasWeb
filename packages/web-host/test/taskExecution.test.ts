@@ -12,6 +12,7 @@ import { describe, expect, test } from 'bun:test'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import type { TaskExecutionEventProjection, TaskExecutionLaunchRecord } from '../src/execution/taskExecution'
 import type { SpawnSeam } from '../src/execution/upstream'
 
 // ---------------------------------------------------------------------------
@@ -74,7 +75,7 @@ describe('taskExecutionLaunchArgs · §1 argv 冻结形（分立旗标族，零 
 describe('parseLaunchFailure · §2 reason 封闭枚举（stderr 单行判别）', () => {
   test('五 reason 闭集各一腿（逐字行形 → reason）', async () => {
     const { parseLaunchFailure } = await import('../src/execution/taskExecution')
-    for (const reason of ['revision_conflict', 'already_claimed', 'already_resolved', 'blocked', 'task_not_found']) {
+    for (const reason of ['revision_conflict', 'already_claimed', 'already_resolved', 'blocked', 'task_not_found'] as const) {
       expect(parseLaunchFailure(launchFailLine(reason))).toBe(reason)
     }
   })
@@ -169,14 +170,14 @@ describe('createSpawnCliTurnRunner · CE2 launch 臂（options 注入先例形�
   test('te 在场 → argv 追加五旗标（executionId/turnId = randomUUID 形；base 现役形零破坏）', async () => {
     const { createSpawnCliTurnRunner } = await import('../src/execution/upstream')
     const f = fakeSpawn([line({ type: 'result', subtype: 'success' })], 0)
-    const launches: Array<Record<string, unknown>> = []
+    const launches: TaskExecutionLaunchRecord[] = []
     const runner = createSpawnCliTurnRunner({
       workspaceDir: () => '/tmp/ws1',
       spawn: f.seam,
       pdeathsig: 'off',
       taskExecutionFor: () => teBinding,
-      trustProbe: async () => 'trusted',
-      onTaskExecutionLaunch: (rec) => { launches.push(rec as Record<string, unknown>) },
+      trustProbe: async () => 'trusted' as const,
+      onTaskExecutionLaunch: (rec) => { launches.push(rec) },
     })
     await runner(baseDeps() as never)
     expect(f.calls.length).toBe(1)
@@ -214,7 +215,7 @@ describe('createSpawnCliTurnRunner · CE2 launch 臂（options 注入先例形�
       workspaceDir: () => '/tmp/ws1',
       spawn: f.seam,
       pdeathsig: 'off',
-      trustProbe: async () => { probeCalls += 1; return 'trusted' },
+      trustProbe: async () => { probeCalls += 1; return 'trusted' as const },
     })
     await runner(baseDeps() as never)
     expect(f.calls.length).toBe(1)
@@ -230,7 +231,7 @@ describe('createSpawnCliTurnRunner · CE2 launch 臂（options 注入先例形�
       spawn: f.seam,
       pdeathsig: 'off',
       taskExecutionFor: () => teBinding,
-      trustProbe: async () => 'untrusted',
+      trustProbe: async () => 'untrusted' as const,
     })
     await expect(runner(baseDeps() as never)).rejects.toThrow(/taskExecutionTrustRequired/)
     expect(f.calls.length).toBe(0)
@@ -244,7 +245,7 @@ describe('createSpawnCliTurnRunner · CE2 launch 臂（options 注入先例形�
       spawn: f.seam,
       pdeathsig: 'off',
       taskExecutionFor: () => teBinding,
-      trustProbe: async () => 'unknown',
+      trustProbe: async () => 'unknown' as const,
     })
     await expect(runner(baseDeps() as never)).rejects.toThrow(/taskExecutionTrustRequired/)
     expect(f.calls.length).toBe(0)
@@ -259,7 +260,7 @@ describe('createSpawnCliTurnRunner · CE2 launch 臂（options 注入先例形�
         spawn: f.seam,
         pdeathsig: 'off',
         taskExecutionFor: () => teBinding,
-        trustProbe: async () => 'trusted',
+        trustProbe: async () => 'trusted' as const,
       })
       await expect(runner(baseDeps() as never)).rejects.toThrow(new RegExp(`taskExecutionLaunchFailed:${reason}`))
     }
@@ -274,7 +275,7 @@ describe('createSpawnCliTurnRunner · CE2 launch 臂（options 注入先例形�
       spawn: f.seam,
       pdeathsig: 'off',
       taskExecutionFor: () => teBinding,
-      trustProbe: async () => 'trusted',
+      trustProbe: async () => 'trusted' as const,
     })
     await expect(runner(baseDeps() as never)).rejects.toThrow(/taskExecutionLaunchFailed:blocked/)
     await expect(runner(baseDeps() as never)).rejects.toThrow(/blockedBy/)
@@ -288,7 +289,7 @@ describe('createSpawnCliTurnRunner · CE2 launch 臂（options 注入先例形�
       spawn: f.seam,
       pdeathsig: 'off',
       taskExecutionFor: () => teBinding,
-      trustProbe: async () => 'trusted',
+      trustProbe: async () => 'trusted' as const,
     })
     // startupIssue 识别面外 → issue undefined → 现役形 resolve 'failed'（非 throw）。
     expect(await runner(baseDeps() as never)).toBe('failed')
@@ -299,7 +300,7 @@ describe('createSpawnCliTurnRunner · CE2 launch 臂（options 注入先例形�
       spawn: f2.seam,
       pdeathsig: 'off',
       taskExecutionFor: () => teBinding,
-      trustProbe: async () => 'trusted',
+      trustProbe: async () => 'trusted' as const,
     })
     await expect(runner2(baseDeps() as never)).rejects.toThrow(/atlasAuthRequired/)
     await expect(runner2(baseDeps() as never)).rejects.not.toThrow(/taskExecutionLaunchFailed/)
@@ -313,7 +314,7 @@ describe('createSpawnCliTurnRunner · CE2 launch 臂（options 注入先例形�
       spawn: f.seam,
       pdeathsig: 'off',
       taskExecutionFor: () => teBinding,
-      trustProbe: async () => 'trusted',
+      trustProbe: async () => 'trusted' as const,
     })
     await runner(baseDeps() as never)
     expect(f.stdinEnds()).toBe(1)
@@ -339,7 +340,7 @@ describe('streamJsonTaskExecution · §3.1 回合事件解析形（fail-closed �
     expect(ev!.status).toBe('running')
     // drain 附字段透传形（schema 钉面五字段——ts/uuid/session_id 不校验不投影）。
     expect(Object.keys(ev!).sort()).toEqual(['executionId', 'sequence', 'status', 'turnId'])
-    for (const status of ['running', 'completed', 'failed']) {
+    for (const status of ['running', 'completed', 'failed'] as const) {
       expect(streamJsonTaskExecution(line({ type: 'system', subtype: 'task_execution', v: 1, execution_id: FX.executionId, turn_id: FX.turnId, sequence: 2, status }))?.status).toBe(status)
     }
   })
@@ -405,7 +406,7 @@ describe('三元组投影校验（AC-4 判据：任一 mismatch = fail-closed �
 })
 
 describe('runner 事件消费臂 · pump 分派（approval_denied 同族形）', () => {
-  function fakeSpawn(lines: string[] | ((rec: Record<string, unknown>) => string[]), exitCode: number, holder: { rec?: Record<string, unknown> }): { seam: SpawnSeam; stdinEnds: () => number } {
+  function fakeSpawn(lines: string[] | ((rec: TaskExecutionLaunchRecord) => string[]), exitCode: number, holder: { rec?: TaskExecutionLaunchRecord }): { seam: SpawnSeam; stdinEnds: () => number } {
     type Listener = (chunk: Buffer) => void
     const stdoutListeners: Listener[] = []
     const closeListeners: Array<(code: number | null) => void> = []
@@ -421,7 +422,11 @@ describe('runner 事件消费臂 · pump 分派（approval_denied 同族形）',
       queueMicrotask(() => {
         // lines 工厂在 seam 调用时求值（收 launchRecord 真值）——onTaskExecutionLaunch
         // 先于 doSpawn，holder.rec 已填，事件行可按真实预派 id 构造。
-        const resolved = typeof lines === 'function' ? lines(holder.rec ?? {}) : lines
+        const record = holder.rec
+        if (typeof lines === 'function' && record === undefined) {
+          throw new Error('fixture process started before the task launch was recorded')
+        }
+        const resolved = typeof lines === 'function' ? lines(record!) : lines
         stdoutListeners.forEach((l) => l(Buffer.from(resolved.join(''))))
         closeListeners.forEach((l) => l(exitCode))
       })
@@ -447,20 +452,20 @@ describe('runner 事件消费臂 · pump 分派（approval_denied 同族形）',
   }
   // launch 预派值 = runner randomUUID（onTaskExecutionLaunch 先于 doSpawn——
   // 事件行工厂在 seam 调用时按 rec 真值构造匹配流）。
-  async function capturedRunner(lines: string[] | ((rec: Record<string, unknown>) => string[]), exitCode = 0): Promise<{ rec: Record<string, unknown>; projections: Array<Record<string, unknown>>; stdinEnds: () => number }> {
+  async function capturedRunner(lines: string[] | ((rec: TaskExecutionLaunchRecord) => string[]), exitCode = 0): Promise<{ rec: TaskExecutionLaunchRecord; projections: Array<TaskExecutionEventProjection & { rec?: TaskExecutionLaunchRecord }>; stdinEnds: () => number }> {
     const { createSpawnCliTurnRunner } = await import('../src/execution/upstream')
-    const holder: { rec?: Record<string, unknown> } = {}
+    const holder: { rec?: TaskExecutionLaunchRecord } = {}
     const f = fakeSpawn(lines, exitCode, holder)
-    let rec: Record<string, unknown> | undefined
-    const projections: Array<Record<string, unknown>> = []
+    let rec: TaskExecutionLaunchRecord | undefined
+    const projections: Array<TaskExecutionEventProjection & { rec?: TaskExecutionLaunchRecord }> = []
     const runner = createSpawnCliTurnRunner({
       workspaceDir: () => '/tmp/ws1',
       spawn: f.seam,
       pdeathsig: 'off',
       taskExecutionFor: () => teBinding,
-      trustProbe: async () => 'trusted',
-      onTaskExecutionLaunch: (r) => { rec = r as Record<string, unknown>; holder.rec = rec },
-      onTaskExecutionEvent: (r, p) => { projections.push({ rec: r as Record<string, unknown>, ...p as Record<string, unknown> }) },
+      trustProbe: async () => 'trusted' as const,
+      onTaskExecutionLaunch: (r) => { rec = r; holder.rec = rec },
+      onTaskExecutionEvent: (r, p) => { projections.push({ rec: r, ...p }) },
     })
     await runner(baseDeps() as never)
     if (rec === undefined) throw new Error('launch record missing')
@@ -474,16 +479,17 @@ describe('runner 事件消费臂 · pump 分派（approval_denied 同族形）',
       line({ type: 'result', subtype: 'success' }),
     ])
     expect(projections.length).toBe(2)
-    expect(projections[0]).toMatchObject({ kind: 'task_execution', sequence: 1, status: 'running' })
-    expect(projections[0]!.turnId).toBe(rec!.turnId)
-    expect(projections[0]!.executionId).toBe(rec!.executionId)
+    expect(projections[0]).toMatchObject({
+      kind: 'task_execution', sequence: 1, status: 'running',
+      turnId: rec.turnId, executionId: rec.executionId,
+    })
     expect(projections[1]).toMatchObject({ kind: 'task_execution_result', executionId: rec!.executionId, taskId: '7', finalStatus: 'completed', revisionAfter: 3 })
   })
 
   test('AC-3 逐字回带钉：匹配事件 turn_id ≡ argv 预派（投影携带核对值）', async () => {
     const { rec, projections } = await capturedRunner(r => [teEvent(1, { execution_id: r.executionId, turn_id: r.turnId }), line({ type: 'result', subtype: 'success' })])
     // 回带核对 = 投影事件 turn_id ≡ launch 登记面 turn_id（宿主预派锚）。
-    expect(projections[0]!.turnId).toBe(rec!.turnId)
+    expect(projections[0]).toMatchObject({ kind: 'task_execution', turnId: rec.turnId })
   })
 
   test('mismatch fail-closed：execution_id 串线 / turn_id 伪带 / result task_id 异源 → rejected:mismatch 零采信', async () => {
@@ -495,8 +501,7 @@ describe('runner 事件消费臂 · pump 分派（approval_denied 同族形）',
     ])
     expect(projections.length).toBe(3)
     for (const p of projections) {
-      expect(p.kind).toBe('rejected')
-      expect(p.reason).toBe('mismatch')
+      expect(p).toMatchObject({ kind: 'rejected', reason: 'mismatch' })
     }
   })
 
@@ -508,7 +513,7 @@ describe('runner 事件消费臂 · pump 分派（approval_denied 同族形）',
       teEvent(1, { execution_id: r.executionId, turn_id: r.turnId }),
       line({ type: 'result', subtype: 'success' }),
     ])
-    const kinds = projections.map(p => [p.kind, p.sequence, p.reason])
+    const kinds = projections.map(p => [p.kind, 'sequence' in p ? p.sequence : undefined, 'reason' in p ? p.reason : undefined])
     expect(kinds).toEqual([
       ['task_execution', 1, undefined],
       ['rejected', undefined, 'duplicate'],
@@ -520,12 +525,12 @@ describe('runner 事件消费臂 · pump 分派（approval_denied 同族形）',
   test('无 launch 绑定回合收到 te 事件 → rejected:unbound（异常流防御，零投影正常面）', async () => {
     const { createSpawnCliTurnRunner } = await import('../src/execution/upstream')
     const f = fakeSpawn([teEvent(1), line({ type: 'result', subtype: 'success' })], 0, {})
-    const projections: Array<Record<string, unknown>> = []
+    const projections: TaskExecutionEventProjection[] = []
     const runner = createSpawnCliTurnRunner({
       workspaceDir: () => '/tmp/ws1',
       spawn: f.seam,
       pdeathsig: 'off',
-      onTaskExecutionEvent: (_r, p) => { projections.push(p as Record<string, unknown>) },
+      onTaskExecutionEvent: (_r, p) => { projections.push(p) },
     })
     await runner(baseDeps() as never)
     expect(projections.length).toBe(1)
@@ -536,17 +541,17 @@ describe('runner 事件消费臂 · pump 分派（approval_denied 同族形）',
     // final_status=failed 但引擎 result 行 success + exit 0 → 现役形 'completed'
     // （schema §3.2：终态回执 = 观测投影，非任务/回合终态权威）。
     const { createSpawnCliTurnRunner } = await import('../src/execution/upstream')
-    const holder: { rec?: Record<string, unknown> } = {}
+    const holder: { rec?: TaskExecutionLaunchRecord } = {}
     const f = fakeSpawn(r => [teEvent(1, { execution_id: r.executionId, turn_id: r.turnId }), terEvent({ execution_id: r.executionId, final_status: 'failed' }), line({ type: 'result', subtype: 'success' })], 0, holder)
-    const projections: Array<Record<string, unknown>> = []
+    const projections: Array<TaskExecutionEventProjection & { rec?: TaskExecutionLaunchRecord }> = []
     const runner = createSpawnCliTurnRunner({
       workspaceDir: () => '/tmp/ws1',
       spawn: f.seam,
       pdeathsig: 'off',
       taskExecutionFor: () => teBinding,
-      trustProbe: async () => 'trusted',
-      onTaskExecutionLaunch: (r) => { holder.rec = r as Record<string, unknown> },
-      onTaskExecutionEvent: (_r, p) => { projections.push(p as Record<string, unknown>) },
+      trustProbe: async () => 'trusted' as const,
+      onTaskExecutionLaunch: (r) => { holder.rec = r },
+      onTaskExecutionEvent: (_r, p) => { projections.push(p) },
     })
     await expect(runner(baseDeps() as never)).resolves.toBe('completed')
     expect(projections.some(p => p.kind === 'task_execution_result' && p.finalStatus === 'failed')).toBe(true)
@@ -639,9 +644,9 @@ describe('createExecutionUpstream · taskExecutionFor 组合根读面（take 语
         actorId: () => 'conn-1',
         workspaceDir: () => dir,
         deliveryStorage: dir,
-        spawn: (c, a, o) => (++n === 1 ? seams[0]! : seams[1]!).seam(c, a, o),
+        spawn: (...args: Parameters<SpawnSeam>) => (++n === 1 ? seams[0]! : seams[1]!).seam(...args),
         pdeathsig: 'off',
-        trustProbe: async () => 'trusted',
+        trustProbe: async () => 'trusted' as const,
         taskExecutionFor: () => {
           // take 语义（组合根闭包形——launchCli 顶层 Map 同构）：首次取走，次回零。
           if (taken > 0) return undefined

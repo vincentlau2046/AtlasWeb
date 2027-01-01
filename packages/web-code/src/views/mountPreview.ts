@@ -9,7 +9,7 @@ export async function mountPreview(target: HTMLElement, response: Response, opti
     const worker = await import('pdfjs-dist/build/pdf.worker.min.mjs?url')
     pdf.GlobalWorkerOptions.workerSrc = worker.default
     options.signal.throwIfAborted()
-    const task = pdf.getDocument({ data: await response.arrayBuffer(), isEvalSupported: false })
+    const task = pdf.getDocument({ data: await response.arrayBuffer() })
     const dispose = () => { void task.destroy().catch(() => {}) }
     options.signal.addEventListener('abort', dispose, { once: true })
     try {

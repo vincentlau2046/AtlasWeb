@@ -21,6 +21,11 @@ interface Fixture {
   launchToken: string
   credential: string
   transcript: string
+  fireAsk(workspaceId: string, sessionId: string, entry: {
+    askId: string
+    toolName: string
+    questions: ReadonlyArray<Record<string, unknown>>
+  }): void
   stop(): Promise<void>
 }
 
@@ -71,7 +76,10 @@ async function startFixture(): Promise<Fixture> {
   const server = createHttpHost({ sessionHost, auth, execution: {
     upstream: {
       onEvent: () => () => {},
-      handleCommand: async () => ({ type: 'turn.failed', v: 0, id: 'x', ts: 0, cursor: 'x', bind: {}, payload: {} }),
+      replaySince: () => { throw new Error('Unexpected fixture replay') },
+      createSession: async () => { throw new Error('Unexpected fixture session creation') },
+      reapAll: async () => {},
+      handleCommand: async () => ({ type: 'turn.failed', v: 0, id: 'x', ts: 0, cursor: 'x', bind: { workspaceId: 'ws1', sessionId: 'sess-1' }, payload: { message: 'fixture command failed' } }),
       onAskRequests: (fn: typeof fireAsk) => { fireAsk = fn!; return () => {} },
       answerAsk: () => askResults.shift() ?? 'unknown',
     },

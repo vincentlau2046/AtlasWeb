@@ -193,7 +193,7 @@ function serveInner(
       res.end()
       return
     }
-    const stream = createReadStream(undefined, { fd, autoClose: true })
+    const stream = createReadStream('', { fd, autoClose: true })
     stream.pipe(res)
   } catch {
     try { closeSync(fd) } catch { /* fd 已闭——幂等收尾 */ }

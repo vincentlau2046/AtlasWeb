@@ -40,7 +40,7 @@ test('AC-06 gate 腿 e 活体：Auto 模式完整提问回路——卡片呈现 
   // 权限切「自动」（trustSeed ∧ autoCapable 双种子 → auto available——未信任态 combobox disabled 的销项面）。
   const modeSelect = page.getByRole('combobox', { name: '本轮权限' })
   await expect(modeSelect).toBeVisible({ timeout: 15_000 })
-  await modeSelect.selectOption({ label: '自动' })
+  await modeSelect.selectOption({ label: '自动审批' })
   await page.getByRole('button', { name: '发送' }).click()
 
   // 会话 id（URL 深链）。

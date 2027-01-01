@@ -30,6 +30,7 @@ import {
   cleanupInstalled,
   installTgz,
   launchInstalledBinPersonal,
+  makeMessage,
   mkdtempSafe,
   requireCandidateTgz,
   type InstalledApp,
@@ -45,6 +46,51 @@ const PONG_PROMPT = 'Reply with exactly the single word PONG and nothing else.'
 let installed: InstalledApp
 test.beforeAll(() => { installed = installTgz(requireCandidateTgz()) })
 test.afterAll(() => { if (installed) cleanupInstalled(installed) })
+
+test('项目聚合：分组读取真实转录，跨项目打开指定会话', async ({ page }) => {
+  const env = await personalTrustEnv()
+  try {
+    const dataDir = join(env.home, '.atlasweb')
+    const seed = (workspace: string, id: string, title: string) => {
+      const { scopeDir } = personalPaths(dataDir, workspace)
+      mkdirSync(scopeDir, { recursive: true })
+      writeFileSync(join(scopeDir, id + '.jsonl'), [
+        JSON.stringify({ type: 'custom-title', sessionId: id, customTitle: title }) + '\n',
+        makeMessage({ uuid: id + '-message', role: 'user', text: title }, null, id, '2027-01-01T01:00:00.000Z'),
+      ].join(''))
+    }
+    seed(env.decoy, 'project-first', '项目甲审核')
+    seed(env.canonical, 'project-second', '项目乙回归')
+    await page.setViewportSize({ width: 1440, height: 860 })
+    await page.goto(env.handle.redeemUrl)
+    const bootOrigin = new URL(page.url()).origin
+    const current = page.locator('[data-project-group="current"]')
+    const recent = page.locator('[data-project-group="recent"]').filter({ hasText: basename(env.canonical) })
+    await expect(current.locator('[data-session-id="project-first"]')).toBeVisible()
+    await expect(current.getByText('项目乙回归')).toHaveCount(0)
+    await recent.locator('summary').click()
+    const target = recent.locator('[data-project-session="project-second"]')
+    await expect(target).toBeVisible()
+    await expect(recent.getByText('项目甲审核')).toHaveCount(0)
+    // The host accepts only a registered project, even when the browser knows another path.
+    const denied = await page.evaluate(async path => fetch('/api/projects', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'sessions', path }),
+    }).then(response => response.status), env.home)
+    expect(denied).toBe(400)
+    await target.click()
+    await expect(page.locator('[data-trust-dialog]')).toBeVisible()
+    await page.locator('[data-trust-open-only]').click()
+    await expect.poll(() => new URL(page.url()).origin, { timeout: 30000 }).not.toBe(bootOrigin)
+    await expect(page.locator('[data-transcript]')).toContainText('项目乙回归', { timeout: 30000 })
+    await expect(page.locator('[data-transcript]')).not.toContainText('项目甲审核')
+    expect(new URL(page.url()).searchParams.get('session')).toBe('project-second')
+    await page.screenshot({ path: test.info().outputPath('project-conversations.png'), animations: 'disabled' })
+  } finally {
+    await env.handle.close()
+    rmSync(env.home, { recursive: true, force: true })
+  }
+})
 
 interface TrustEnv {
   home: string

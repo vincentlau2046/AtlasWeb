@@ -607,3 +607,31 @@ test('unrecoverable connection offers retry', async ({ page }) => {
     host.close()
   }
 })
+
+test('切换会话时迟到的历史响应不会覆盖当前内容', async ({ page }) => {
+  const host = await openInstalledApp(page)
+  let release!: () => void
+  const allowed = new Promise<void>(resolve => { release = resolve })
+  let requested!: () => void
+  const started = new Promise<void>(resolve => { requested = resolve })
+  try {
+    await page.route('**/sessions/short-0001/replay?*', async route => {
+      requested()
+      await allowed
+      await route.continue()
+    }, { times: 1 })
+    await page.locator('[data-session-id="short-0001"] .web-code-nav-main').click()
+    await started
+    await openLongSession(page, host)
+    await expect(page.locator('[data-transcript] [data-message-id="m360"]')).toBeVisible()
+    const oldResponse = page.waitForResponse(response => response.url().includes('/sessions/short-0001/replay?'))
+    release()
+    await oldResponse
+    await expect(page.locator('[data-session-list] [data-session-id="long-0360"]')).toHaveAttribute('data-selected', 'true')
+    await expect(page.locator('[data-transcript] [data-message-id="m360"]')).toBeVisible()
+    await expect(page).toHaveURL(/session=long-0360/)
+  } finally {
+    release()
+    host.close()
+  }
+})

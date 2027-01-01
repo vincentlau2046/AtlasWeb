@@ -1,4 +1,4 @@
-import { PaperPlaneRight, Plus } from '@phosphor-icons/react'
+import { File as FileIcon, PaperPlaneRight, Plus } from '@phosphor-icons/react'
 import { PermissionRules } from './PermissionRules'
 import type { PermissionSelection } from '../execution/permissionMode'
 // B 附表 §3 —— 执行面对话输入区：输入 + 排队区（QueueList）+ 待批卡
@@ -12,11 +12,11 @@ import type { PermissionSelection } from '../execution/permissionMode'
 // §5-9）；上传中 spinner + 发送 disabled；错误 chip 内联文案 + 可移除
 // 重传。提交 = text + ready rels 随 body，成功 chips 清空（盘面文件保留
 // §5-6）。upload 注入缺省 = 附件面零渲染（只读宿主 fail-closed 同族）。
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { observeComposition } from '@atlasweb/web-primitives'
 import { QueueList } from './QueueList.tsx'
 import { ApprovalCard, ApprovalDenials, AutoFailureDiagnostics, type ApprovalCardDecision } from './ApprovalCard.tsx'
-import { autoDiagnosticFace } from '../execution/permissionMode.ts'
+import { autoDiagnosticFace, permissionLabels } from '../execution/permissionMode.ts'
 import type { ExecutionPhase, ExecutionStatusModel } from '../execution/executionController.ts'
 
 /** 上传注入契约：index.tsx 装配 /api/upload 面（workspace 解析 + cookie 同源）。 */
@@ -42,6 +42,7 @@ interface Chip {
 
 export interface TaskDraft {
   references?: string[]
+  pendingSteer?: { turnId: string; id: string; text: string }
   text: string
   attachments?: Pick<Chip, "key" | "name" | "size" | "rel">[]
 }
@@ -57,6 +58,7 @@ export interface ComposerProps {
   phase: ExecutionPhase
   queue: ExecutionStatusModel['queue']
   disconnected?: boolean
+  steeringAvailable?: boolean
   autoAvailable?: boolean
   autoReason?: string
   autoDiagnostic?: { configured: boolean; modelRef: string | null; credentialStatus: string }
@@ -74,11 +76,12 @@ export interface ComposerProps {
   modeLabel?: string
   /** 命令面拒绝明示（status.error；probe 失败走 phase='error' 零渲染，不可达此处）。 */
   commandError?: { code: string; message: string }
+  hasReview?: boolean
   /**
    * W-USE-3 T4（S4）：编辑预填（代际键控——generation 变更才覆写输入并聚焦；
    * 同代际重渲染不覆写用户编辑）。缺省 = 无预填形。
    */
-  prefill?: { text: string; generation: number }
+  prefill?: { text: string; generation: number; revealDraft?: boolean }
   /** W-UPLOAD-1 T3：附件随回合提交（ready rels；无附件 = 二参不传，wire 原形）。 */
   onSubmit: (text: string, attachments?: string[], permission?: PermissionSelection) => void | Promise<void>
   onCancel?: (turnId: string) => void
@@ -118,10 +121,40 @@ export function saveRuleFailureMessage(error: string | undefined, decision?: str
   return `${saveRuleCause(error)}本次执行状态：${state}。`
 }
 
-export function Composer({ modelControl, modelUnavailable, draft, phase, queue, disconnected, autoAvailable, autoReason, autoDiagnostic, bypassAvailable, permissionStatus, rulesAvailable, approvalScope, pendingApprovals, settledApprovals, planArms, planDecisions, onLoadPlanArm, modeLabel, commandError, prefill, onSubmit, onCancel, onRemove, onDecide, upload, permissionValue, bypassEnabled, permissionUnconfirmed, authorizationRevision, draftKey, onPermissionSelect, onBypassConfirm, onBypassExit }: ComposerProps) {
+export function Composer({ modelControl, modelUnavailable, draft, phase, queue, disconnected, steeringAvailable, autoAvailable, autoReason, autoDiagnostic, bypassAvailable, permissionStatus, rulesAvailable, approvalScope, pendingApprovals, settledApprovals, planArms, planDecisions, onLoadPlanArm, modeLabel, commandError, hasReview, prefill, onSubmit, onCancel, onRemove, onDecide, upload, permissionValue, bypassEnabled, permissionUnconfirmed, authorizationRevision, draftKey, onPermissionSelect, onBypassConfirm, onBypassExit }: ComposerProps) {
   const [ruleBusy, setRuleBusy] = useState<string>()
   const [ruleMessage, setRuleMessage] = useState('')
   const [ruleRevision, setRuleRevision] = useState(0)
+
+  const workspaceId = approvalScope?.workspaceId
+  const sessionId = approvalScope?.sessionId
+  const turnId = queue.runningTurnId
+  const scopeKey = JSON.stringify([workspaceId, sessionId, turnId])
+  const [readySteer, setReadySteer] = useState<string>()
+  useEffect(() => {
+    if (!steeringAvailable || !workspaceId || !sessionId || !turnId || disconnected) return
+    const query = new URLSearchParams({ workspaceId, sessionId, turnId })
+    const request = new AbortController()
+    let timer: ReturnType<typeof setTimeout> | undefined
+    async function check() {
+      try {
+        const response = await fetch('/execution/steer?' + query, { signal: request.signal })
+        const result = response.ok ? await response.json() : undefined
+        if (!request.signal.aborted && result?.ready) {
+          setReadySteer(scopeKey)
+          return
+        }
+      } catch { /* The execution status displays connection errors. */ }
+      if (!request.signal.aborted) timer = setTimeout(check, 500)
+    }
+    void check()
+    return () => { request.abort(); clearTimeout(timer) }
+  }, [steeringAvailable, workspaceId, sessionId, turnId, disconnected, scopeKey])
+
+  const steering = steeringAvailable && !disconnected && readySteer === scopeKey && workspaceId && sessionId && turnId
+    ? { turnId, send: (text: string, requestId: string, signal: AbortSignal) =>
+        steerTurn({ workspaceId, sessionId, turnId, requestId, text }, signal) }
+    : undefined
 
   async function saveRule(approvalId: string, scope: 'session' | 'workspace') {
     if (!approvalScope || ruleBusy) return
@@ -146,7 +179,7 @@ export function Composer({ modelControl, modelUnavailable, draft, phase, queue, 
   if (phase !== 'ready') return null
   return (
     <div className='webcode-exec-composer' data-exec-composer>
-      <QueueList runningTurnId={onCancel ? queue.runningTurnId : null} onCancel={onCancel} queuedTurnIds={queue.queuedTurnIds} onRemove={onRemove} />
+      <QueueList runningTurnId={onCancel ? queue.runningTurnId : null} onCancel={onCancel} queuedTurnIds={queue.queuedTurnIds} scope={approvalScope} disconnected={disconnected} onRemove={onRemove} />
       {pendingApprovals.map(approval => (
         <ApprovalCard key={approval.approvalId} approvalId={approval.approvalId} turnId={approval.turnId} toolName={approval.toolName} path={approval.path} previewUrl={approvalScope && !approval.path ? '/execution/approval-preview?' + new URLSearchParams({ ...approvalScope, approvalId: approval.approvalId }) : undefined} disabled={disconnected} ruleBusy={ruleBusy === approval.approvalId}
           planArm={planArms?.[approval.approvalId]} planDecision={planDecisions?.[approval.approvalId]} onLoadPlanArm={onLoadPlanArm} modeLabel={modeLabel}
@@ -154,7 +187,9 @@ export function Composer({ modelControl, modelUnavailable, draft, phase, queue, 
           settledDecision={settledApprovals.find(entry => entry.approvalId === approval.approvalId && (entry.decision === 'approved' || entry.decision === 'denied'))?.decision as 'approved' | 'denied' | undefined}
           onSaveRule={rulesAvailable ? scope => { void saveRule(approval.approvalId, scope) } : undefined} onDecide={onDecide} />
       ))}
-      <div className="session-tools">
+      {(approvalScope || settledApprovals.length > 0) && <details className="session-tools">
+        <summary>执行记录{settledApprovals.length > 0 && ` · ${settledApprovals.length} 项审批`}</summary>
+        <div className="session-tools-body">
         {approvalScope && <ApprovalDenials workspaceId={approvalScope.workspaceId} sessionId={approvalScope.sessionId} revision={pendingApprovals.length + settledApprovals.length} />}
         {approvalScope && <AutoFailureDiagnostics workspaceId={approvalScope.workspaceId} sessionId={approvalScope.sessionId} revision={pendingApprovals.length + settledApprovals.length} />}
         {settledApprovals.length > 0 && <details className="approval-history">
@@ -168,17 +203,62 @@ export function Composer({ modelControl, modelUnavailable, draft, phase, queue, 
           ))}
         </details>}
         {rulesAvailable && approvalScope && <PermissionRules workspaceId={approvalScope.workspaceId} revision={ruleRevision}/>}
-      </div>
+        </div>
+      </details>}
       {commandError !== undefined && (
-        <div className='webcode-exec-command-error' data-exec-error role='alert'>操作失败，请检查连接后重试。
-          <details><summary>错误详情</summary>{commandError.message}</details>
+        <div className='webcode-exec-command-error' data-exec-error role='alert'>
+          {commandError.code === 'staleReview' ? '文件版本已改变，请在交付面板重新选行。'
+            : commandError.code === 'queueChanged' ? '此消息已离开队列，请查看当前执行状态。'
+            : commandError.code === 'reviewUnavailable' ? '此评审意见当前不可提交，请在交付面板查看状态。'
+            : <>操作失败，请检查连接后重试。<details><summary>错误详情</summary>{commandError.message}</details></>}
         </div>
       )}
       {ruleMessage && <div role="status">{ruleMessage}</div>}
-      <ComposerInput modelControl={modelControl} modelUnavailable={modelUnavailable} autoAvailable={autoAvailable} autoReason={autoReason} autoDiagnostic={autoDiagnostic} bypassAvailable={bypassAvailable} permissionStatus={permissionStatus} disabled={disconnected} draft={draft} onSubmit={onSubmit} prefill={prefill} upload={upload}
+      <ComposerInput modelControl={modelControl} modelUnavailable={modelUnavailable} autoAvailable={autoAvailable} autoReason={autoReason} autoDiagnostic={autoDiagnostic} bypassAvailable={bypassAvailable} permissionStatus={permissionStatus} disabled={disconnected} draft={draft} hasReview={hasReview} onSubmit={onSubmit} prefill={prefill} upload={upload} workspaceId={approvalScope?.workspaceId} steering={steering} steeringSession={approvalScope?.sessionId}
         permissionValue={permissionValue} bypassEnabled={bypassEnabled} permissionUnconfirmed={permissionUnconfirmed} authorizationRevision={authorizationRevision} draftKey={draftKey} onPermissionSelect={onPermissionSelect} onBypassConfirm={onBypassConfirm} onBypassExit={onBypassExit} />
     </div>
   )
+}
+
+type SteeringResult = { state: string; reason?: string }
+
+async function waitForSteer(query: URLSearchParams, signal: AbortSignal, result?: SteeringResult): Promise<SteeringResult> {
+  let unavailable = 0
+  while (!signal.aborted) {
+    if (result?.state && result.state !== 'queued' && result.state !== 'accepted') return result
+    await new Promise(resolve => setTimeout(resolve, 500))
+    if (signal.aborted) break
+    try {
+      const response = await fetch('/execution/steer?' + query, {
+        signal: AbortSignal.any([signal, AbortSignal.timeout(1500)]),
+      })
+      const receipt = response.ok ? await response.json() : undefined
+      if (receipt?.state) {
+        result = receipt
+        unavailable = 0
+        continue
+      }
+      if (receipt?.ready === false) break
+    } catch { /* Keep checking the existing request rather than resending it. */ }
+    if (++unavailable >= 8) break
+  }
+  return { state: 'unknown' }
+}
+
+async function steerTurn(request: {
+  workspaceId: string; sessionId: string; turnId: string; requestId: string; text: string
+}, signal: AbortSignal): Promise<SteeringResult> {
+  const { text: _text, ...scope } = request
+  const query = new URLSearchParams(scope)
+  let result: SteeringResult | undefined
+  try {
+    const response = await fetch('/execution/steer', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(request),
+      signal: AbortSignal.any([signal, AbortSignal.timeout(4000)]),
+    })
+    result = await response.json()
+  } catch { /* The response might have been lost after the process received the request. */ }
+  return waitForSteer(query, signal, result)
 }
 
 function formatSize(bytes: number): string {
@@ -193,7 +273,7 @@ function extLabel(name: string): string {
   return (ext.length > 0 ? ext : 'file').toUpperCase().slice(0, 4)
 }
 
-export function ComposerInput({ modelControl, modelUnavailable, onSubmit, prefill, upload, first = false, disabled = false, draft, autoAvailable, autoReason, autoDiagnostic, bypassAvailable, permissionStatus, permissionValue = 'default', bypassEnabled = false, permissionUnconfirmed, authorizationRevision, draftKey, onPermissionSelect, onBypassConfirm, onBypassExit }: {
+export function ComposerInput({ modelControl, modelUnavailable, onSubmit, prefill, upload, workspaceId, steering, steeringSession, first = false, disabled = false, draft, hasReview = false, autoAvailable, autoReason, autoDiagnostic, bypassAvailable, permissionStatus, permissionValue = 'default', bypassEnabled = false, permissionUnconfirmed, authorizationRevision, draftKey, onPermissionSelect, onBypassConfirm, onBypassExit }: {
   modelControl?: React.ReactNode
   modelUnavailable?: boolean
   first?: boolean
@@ -205,8 +285,12 @@ export function ComposerInput({ modelControl, modelUnavailable, onSubmit, prefil
   disabled?: boolean
   draft?: TaskDraft
   onSubmit: (text: string, attachments?: string[], permission?: PermissionSelection) => void | Promise<void>
-  prefill?: { text: string; generation: number }
+  prefill?: { text: string; generation: number; revealDraft?: boolean }
+  hasReview?: boolean
   upload?: AttachmentUploader
+  workspaceId?: string
+  steeringSession?: string
+  steering?: { turnId: string; send: (text: string, requestId: string, signal: AbortSignal) => Promise<SteeringResult> }
   /** W3 会话级权限选择（受控——宿主态，模型类失败零复位；缺省 = 旧本地形零回归）。 */
   permissionValue?: string
   bypassEnabled?: boolean
@@ -224,6 +308,118 @@ export function ComposerInput({ modelControl, modelUnavailable, onSubmit, prefil
   const [chips, setChips] = useState<Chip[]>(() => draft?.attachments?.map(item => ({ ...item, status: 'ready' })) ?? [])
   const inputRef = useRef<HTMLTextAreaElement | null>(null)
   const [pending, setPending] = useState(false)
+  const [steerMessage, setSteerMessage] = useState('')
+  const [steerSending, setSteerSending] = useState(false)
+  const steerRequest = useRef<AbortController>()
+  const repeatsSteer = steerSending && draft?.pendingSteer?.text === text
+  useEffect(() => {
+    const attempt = draft?.pendingSteer
+    if (!draft || !attempt || !workspaceId || !steeringSession) {
+      setSteerSending(false)
+      setSteerMessage('')
+      return
+    }
+    const request = new AbortController()
+    setSteerSending(true)
+    setSteerMessage('正在等模型接收补充指令…')
+    const query = new URLSearchParams({ workspaceId, sessionId: steeringSession,
+      turnId: attempt.turnId, requestId: attempt.id })
+    void waitForSteer(query, request.signal)
+      .then(result => {
+        if (request.signal.aborted || draft.pendingSteer?.id !== attempt.id) return
+        setSteerSending(false)
+        if (result.state === 'applied') {
+          draft.pendingSteer = undefined
+          if (draft.text === attempt.text) draft.text = ''
+          setText(current => current === attempt.text ? '' : current)
+          setSteerMessage('模型已接收补充指令')
+        } else if (result.state === 'rejected' || result.state === 'not_applied') {
+          setSteerMessage('本轮未应用补充指令，草稿已保留。')
+        } else setSteerMessage('暂未核实模型是否接收，草稿已保留。')
+      })
+    return () => request.abort()
+  }, [draft, workspaceId, steeringSession])
+  useEffect(() => () => steerRequest.current?.abort(), [draft, workspaceId, steeringSession])
+
+  async function sendSteering() {
+    if (!steering || !draft || pending || steerSending || !text.trim()) return
+    const previous = draft.pendingSteer
+    const attempt = previous?.turnId === steering.turnId && previous.text === text
+      ? previous : { turnId: steering.turnId, text, id: crypto.randomUUID() }
+    draft.pendingSteer = attempt
+    const request = new AbortController()
+    steerRequest.current = request
+    setSteerSending(true)
+    setSteerMessage('正在等模型接收补充指令…')
+    try {
+      const result = await steering.send(text, attempt.id, request.signal)
+      if (request.signal.aborted) return
+      if (result.state === 'applied') {
+        draft.pendingSteer = undefined
+        if (draft.text === text) draft.text = ''
+        setText(current => current === text ? '' : current)
+        setSteerMessage('模型已接收补充指令')
+      } else {
+        setSteerMessage(result.state === 'unknown' ? '暂未核实模型是否接收，草稿已保留。'
+          : result.reason === 'turn_settled' || result.state === 'not_applied'
+            ? '本轮未应用补充指令，草稿已保留。'
+            : '本轮拒绝了补充指令，草稿已保留。')
+      }
+    } finally {
+      if (steerRequest.current === request) steerRequest.current = undefined
+      if (!request.signal.aborted) setSteerSending(false)
+    }
+  }
+  const [mention, setMention] = useState<{ start: number; end: number; query: string }>()
+  const [fileResults, setFileResults] = useState<{ query: string; paths: string[]; failed?: boolean }>()
+  const [activeFile, setActiveFile] = useState(0)
+  const [, refreshReferences] = useState(0)
+  const referenceListId = useId()
+  const references = draft?.references ?? []
+  const mentionQuery = mention?.query
+  const paths = mention && fileResults?.query === mention.query
+    ? fileResults.paths.filter(path => !references.includes(path)).slice(0, 8) : []
+
+  useEffect(() => {
+    if (!workspaceId || mentionQuery === undefined) return
+    const request = new AbortController()
+    const timer = setTimeout(() => {
+      const query = new URLSearchParams({ workspaceId, q: mentionQuery })
+      void fetch('/api/workspace/search?' + query, { signal: request.signal })
+        .then(async response => {
+          if (!response.ok) throw new Error('file search unavailable')
+          const { entries } = await response.json() as { entries: { path: string; directory: boolean }[] }
+          if (!request.signal.aborted) setFileResults({ query: mentionQuery, paths: entries.filter(entry => !entry.directory).map(entry => entry.path) })
+        })
+        .catch(() => { if (!request.signal.aborted) setFileResults({ query: mentionQuery, paths: [], failed: true }) })
+    }, mentionQuery ? 150 : 0)
+    return () => { clearTimeout(timer); request.abort() }
+  }, [workspaceId, mentionQuery])
+
+  function readMention(input: HTMLTextAreaElement) {
+    const end = input.selectionStart
+    const match = input.value.slice(0, end).match(/(?:^|\s)@([^\s@]{0,128})$/)
+    if (!workspaceId || !draft || references.length >= 24 || !match || end !== input.selectionEnd) {
+      setMention(undefined)
+      return
+    }
+    setActiveFile(0)
+    setMention({ start: end - match[1]!.length - 1, end, query: match[1]! })
+  }
+
+  function chooseReference(path: string) {
+    if (!mention || !draft) return
+    draft.references = [...references, path]
+    const next = text.slice(0, mention.start) + text.slice(mention.end)
+    draft.text = next
+    setText(next)
+    const position = mention.start
+    setMention(undefined)
+    requestAnimationFrame(() => {
+      inputRef.current?.focus()
+      inputRef.current?.setSelectionRange(position, position)
+    })
+  }
   // W3 会话级权限受控形：selection/bypassConfirmed 本地态废除（模型类失败
   // 回退重挂即丢 = 02/02b 残留缺陷根）——选择与 Bypass 开启态由宿主持有，
   // 受控桥接（props 缺省 = 旧本地形零回归）。对话框 open 态本地（确认动作
@@ -266,11 +462,22 @@ export function ComposerInput({ modelControl, modelUnavailable, onSubmit, prefil
   // W-USE-3 T4（S4）：代际键控——仅新 prefill 代际覆写输入 + 聚焦；同代际
   // 重渲染不进本 effect（用户编辑不被无关重渲染抹除）。
   const prefillGeneration = prefill?.generation
+  const revealPrefill = useRef<string>()
   useEffect(() => {
     if (prefill === undefined) return
+    revealPrefill.current = prefill.revealDraft ? prefill.text : undefined
     setText(prefill.text)
+    setMention(undefined)
     inputRef.current?.focus()
   }, [prefillGeneration]) // prefill 本体故意不入 deps——覆写只认代际
+  useEffect(() => {
+    if (revealPrefill.current !== text) return
+    revealPrefill.current = undefined
+    const input = inputRef.current
+    if (input !== document.activeElement || !input) return
+    input.setSelectionRange(text.length, text.length)
+    input.scrollTop = input.scrollHeight
+  }, [text, prefillGeneration])
 
   const revokeOf = (chip: Chip) => {
     if (chip.objectUrl && previews.current.delete(chip.objectUrl)) URL.revokeObjectURL(chip.objectUrl)
@@ -343,15 +550,26 @@ export function ComposerInput({ modelControl, modelUnavailable, onSubmit, prefil
     <form
       className={first ? 'webcode-exec-composer-input webcode-new-session-form' : 'webcode-exec-composer-input'}
       data-new-session-form={first || undefined}
-      aria-busy={pending}
+      aria-busy={pending || steerSending}
+      onDragOver={event => {
+        if (!upload || pending || disabled || !event.dataTransfer.types.includes('Files')) return
+        event.preventDefault()
+        event.dataTransfer.dropEffect = 'copy'
+      }}
+      onDrop={event => {
+        if (!upload || pending || disabled || !event.dataTransfer.files.length) return
+        event.preventDefault()
+        for (const file of Array.from(event.dataTransfer.files)) runUpload(file)
+      }}
       onSubmit={event => {
         event.preventDefault()
-        if (pending || disabled || modelUnavailable || blockedByPermission || uploading || chips.some(c => c.status === 'error')) return
-        if (!text.trim() && !readyRels.length) {
+        if (pending || repeatsSteer || disabled || modelUnavailable || blockedByPermission || uploading || chips.some(c => c.status === 'error')) return
+        if (!text.trim() && !readyRels.length && !references.length && !hasReview) {
           inputRef.current?.focus()
           return
         }
         setPending(true)
+        setMention(undefined)
         void (async () => {
           await onSubmit(text, readyRels.length ? readyRels : undefined,
             bypass && bypassConfirmed && typeof authorizationRevision === 'number' ? { permissionMode: 'bypassPermissions', bypassConfirmed: true, authorizationRevision, ...(first ? { draftKey } : {}) }
@@ -360,14 +578,23 @@ export function ComposerInput({ modelControl, modelUnavailable, onSubmit, prefil
           // setBypassConfirmed(false) 复位废除——权限选择与 Bypass 开启态
           // 跨失败/跨提交常驻，正交判据本体）。
           if (draft && draft.text === text) { draft.text = ''; draft.attachments = [] }
-          setText('')
+          setText(current => current === text ? '' : current)
           clearChips()
         })().catch(() => { /* The controller reports the failure. Keep the draft. */ })
           .finally(() => setPending(false))
       }}
     >
-      {chips.length > 0 && (
+      {(chips.length > 0 || references.length > 0) && (
         <div className='webcode-exec-chips' data-exec-chips>
+          {references.map(path => <div key={path} className="webcode-exec-chip" data-file-reference={path}>
+            <FileIcon size={16} aria-hidden="true" />
+            <span className="webcode-exec-chip-name" title={path}>{path}</span>
+            <button type="button" className="webcode-exec-chip-remove" aria-label={'移除引用 ' + path}
+              disabled={pending} onClick={() => {
+                if (draft) draft.references = references.filter(item => item !== path)
+                refreshReferences(value => value + 1)
+              }}>×</button>
+          </div>)}
           {chips.map(chip => (
             <div key={chip.key} className={`webcode-exec-chip webcode-exec-chip-${chip.status}`} data-exec-chip={chip.name}>
               {chip.status === 'uploading'
@@ -399,27 +626,68 @@ export function ComposerInput({ modelControl, modelUnavailable, onSubmit, prefil
       )}
       <textarea
         ref={inputRef}
-        rows={first ? 3 : 2}
+        rows={first ? 3 : prefill?.revealDraft ? Math.max(2, Math.min(6, text.split('\n').length)) : 2}
         className={first ? 'webcode-new-session-input' : undefined}
         data-new-session-input={first || undefined}
         data-exec-input={!first || undefined}
         aria-label={first ? '首条消息' : '发送消息'}
         value={text}
         readOnly={pending}
-        onChange={event => setText(event.target.value)}
+        aria-autocomplete={workspaceId ? 'list' : undefined}
+        aria-controls={mention ? referenceListId : undefined}
+        aria-activedescendant={paths[activeFile] ? referenceListId + '-' + activeFile : undefined}
+        onChange={event => {
+          const input = event.currentTarget
+          setText(input.value)
+          if (draft) draft.text = input.value
+          if (!(event.nativeEvent as InputEvent).isComposing) readMention(input)
+        }}
+        onCompositionEnd={event => readMention(event.currentTarget)}
+        onBlur={() => setMention(undefined)}
         onPaste={event => { if (!pending && !disabled) onPaste(event) }}
         onKeyDown={event => {
-          if (event.key !== 'Enter') return
           if (composition.current?.guards(event.nativeEvent)) {
-            event.preventDefault()
+            if (event.key === 'Enter') event.preventDefault()
             return
           }
+          if (mention && !pending && !disabled) {
+            if (event.key === 'Escape') {
+              event.preventDefault()
+              event.stopPropagation()
+              setMention(undefined)
+              return
+            }
+            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+              event.preventDefault()
+              const offset = event.key === 'ArrowDown' ? 1 : -1
+              if (paths.length) setActiveFile(current => (current + offset + paths.length) % paths.length)
+              return
+            }
+            if (event.key === 'Enter' && !event.shiftKey) {
+              event.preventDefault()
+              if (!event.repeat && paths[activeFile]) chooseReference(paths[activeFile]!)
+              return
+            }
+          }
+          if (event.key !== 'Enter') return
           if (event.shiftKey) return
           event.preventDefault()
           if (!event.repeat) event.currentTarget.form?.requestSubmit()
         }}
         placeholder={first ? '与 Atlas 协作：描述任务，或粘贴代码和日志…' : '继续对话，或补充任务要求…'}
       />
+      {mention && !disabled && <div className="webcode-reference-picker">
+        <div id={referenceListId} role="listbox" aria-label="工作区文件">
+          {paths.map((path, index) => <div key={path} id={referenceListId + '-' + index}
+            role="option" aria-selected={index === activeFile}
+            onPointerDown={event => event.preventDefault()} onClick={() => chooseReference(path)}>
+            <FileIcon size={15} aria-hidden="true" />
+            <span>{path}</span>
+          </div>)}
+        </div>
+        {!paths.length && <p role="status">{fileResults?.query !== mention.query ? '正在查找文件…' :
+          fileResults?.failed ? '无法搜索工作区文件' : '没有匹配的文件'}</p>}
+      </div>}
       {upload !== undefined && (
         <>
           <button
@@ -445,6 +713,7 @@ export function ComposerInput({ modelControl, modelUnavailable, onSubmit, prefil
           />
         </>
       )}
+      {steerMessage && <span className="webcode-steer-status" role="status" data-steer-status>{steerMessage}</span>}
       <span className='webcode-start-help' role='status'>
         {pending ? (first ? '正在执行首条任务…' : '正在发送…') : uploading ? '正在上传…' : 'Shift + Enter 换行'}
       </span>
@@ -453,21 +722,21 @@ export function ComposerInput({ modelControl, modelUnavailable, onSubmit, prefil
           会话权限
           <select aria-label="本轮权限" value={selection} disabled={pending || disabled}
             onChange={event => { selectMode(event.currentTarget.value); if (!controlled) setBypassConfirmedLocal(false) }}>
-            <option value="default">审批</option>
-            <option value="auto" disabled={!autoAvailable}>{autoAvailable ? '自动' : '自动（' + (autoReason ?? '当前不可用') + '）'}</option>
-            <option value="bypassPermissions" disabled={!bypassAvailable || (controlled && bypassEnabled)}>Bypass</option>
+            <option value="default">{permissionLabels.default}</option>
+            <option value="auto" disabled={!autoAvailable}>{permissionLabels.auto}{!autoAvailable && '（' + (autoReason ?? '当前不可用') + '）'}</option>
+            <option value="bypassPermissions" disabled={!bypassAvailable || (controlled && bypassEnabled)}>{permissionLabels.bypassPermissions}</option>
           </select>
         </label>
         {(() => { const face = autoDiagnosticFace(autoDiagnostic); return face ? <p data-cs2a-auto-diag role="status">{face}</p> : null })()}
-        {permissionUnconfirmed && <span className="webcode-permission-unconfirmed" data-exec-permission-unconfirmed role="status">权限未确认 · 按审批呈现</span>}
+        {permissionUnconfirmed && !permissionStatus?.startsWith('实际生效') && <span className="webcode-permission-unconfirmed" data-exec-permission-unconfirmed role="status">权限未确认 · 按审批呈现</span>}
         {controlled && bypassEnabled && (
           <span className="webcode-bypass-active" data-exec-bypass-active>
-            Bypass 已开启 · 命令与文件修改直接执行
+            完全权限已开启
             <button type="button" className="webcode-bypass-exit" data-exec-bypass-exit
               disabled={pending || disabled} onClick={() => onBypassExit?.()}>退出</button>
           </span>
         )}
-        {permissionStatus && <span role="status" data-exec-permission-effective>此轮正在使用 · {permissionStatus}</span>}
+        {permissionStatus && (!permissionUnconfirmed || permissionStatus.startsWith('实际生效')) && <span role="status" data-exec-permission-effective>{permissionStatus}</span>}
         {!controlled && bypass && <label className="webcode-permission-confirm">
           <input type="checkbox" checked={bypassConfirmed} disabled={pending || disabled || !bypassAvailable}
             onChange={event => setBypassConfirmedLocal(event.currentTarget.checked)} />
@@ -477,14 +746,14 @@ export function ComposerInput({ modelControl, modelUnavailable, onSubmit, prefil
       {bypassDialogOpen && (
         <div className="webcode-bypass-dialog-backdrop" data-exec-bypass-dialog
           onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); setBypassDialogOpen(false) } }}>
-          <div className="webcode-bypass-dialog" role="dialog" aria-modal="true" aria-label="开启 Bypass 确认"
+          <div className="webcode-bypass-dialog" role="dialog" aria-modal="true" aria-label="开启完全权限确认"
             onKeyDown={event => { if (event.key === 'Enter') event.stopPropagation() }}>
-            <strong>开启 Bypass？</strong>
+            <strong>开启完全权限？</strong>
             <ul>
               <li>作用范围：当前工作区的会话（跨会话常驻，直到退出）。</li>
               <li>风险：命令与文件修改不经审批直接执行。</li>
-              <li>例外：安全检查与硬拒绝仍会拦截，不因 Bypass 放行。</li>
-              <li>退出方式：权限切回「审批/自动」，或点输入区「退出」。</li>
+              <li>例外：安全检查与引擎强制拦截仍然生效。</li>
+              <li>退出方式：权限切回「审批/自动审批」，或点输入区「退出」。</li>
             </ul>
             <div className="webcode-bypass-dialog-actions">
               <button type="button" data-exec-bypass-cancel autoFocus
@@ -499,10 +768,15 @@ export function ComposerInput({ modelControl, modelUnavailable, onSubmit, prefil
           aria-label 保 pw 可达名 '发送'（e2e 族零改）。 */}
       <div className='webcode-input-actions'>
         {modelControl}
+        {steering && <button type="button" className="webcode-steer-button" data-steer-send
+          title="把纯文字补充交给正在执行的回合" onClick={() => { void sendSteering() }}
+          disabled={pending || steerSending || disabled || !text.trim() || !!chips.length || !!references.length || hasReview}>
+          补充本轮
+        </button>}
         <button type='submit' className='webcode-new-session-submit'
           data-new-session-submit={first || undefined} data-exec-submit={!first || undefined}
           aria-label='发送'
-          disabled={disabled || modelUnavailable || pending || blockedByPermission || uploading || chips.some(c => c.status === 'error')}
+          disabled={disabled || modelUnavailable || pending || repeatsSteer || blockedByPermission || uploading || chips.some(c => c.status === 'error')}
         ><PaperPlaneRight size={20} weight='fill' aria-hidden='true' /></button>
       </div>
     </form>

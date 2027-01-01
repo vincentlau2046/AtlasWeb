@@ -11,7 +11,7 @@
 import { useRef, useState } from 'react'
 import type { TaskWriteOutcome } from '@atlasweb/web-connection'
 import { dismissWrite, idleWrite, needsConfirm, openCreate, openEdit, rebaseWrite, resolveWrite, setField, statusActions, submitWrite, toggleDep,
-  type TaskAction, type WriteState } from './taskWriteModel'
+  type TaskAction, type TaskWriteRequest, type WriteState } from './taskWriteModel'
 
 type Task = {
   id: string
@@ -280,9 +280,9 @@ export function TaskListPanel({ snapshot, sessionId, projectList, executions, on
     execs !== null && execs !== 'unavailable' && execs !== 'scope_denied' ? execs.get(taskId) ?? [] : []
   const canWrite = write !== undefined && project !== null && project !== 'unavailable'
 
-  const runWrite = (request: { verb: 'create' | 'update'; input: Parameters<typeof write.create>[0] | Parameters<typeof write.update>[0] }, seq: number, state: WriteState): void => {
+  const runWrite = (request: TaskWriteRequest, seq: number, state: WriteState): void => {
     if (!write) return
-    const p = request.verb === 'create' ? write.create(request.input as Parameters<typeof write.create>[0]) : write.update(request.input as Parameters<typeof write.update>[0])
+    const p = request.verb === 'create' ? write.create(request.input) : write.update(request.input)
     void p.then(outcome => {
       const r = resolveWrite(state, seq, outcome)
       setWriteState(r.state)
@@ -291,10 +291,10 @@ export function TaskListPanel({ snapshot, sessionId, projectList, executions, on
   }
 
   const onOp = (op: WriteOp): void => {
-    if (!canWrite || write === undefined || project === null || project === 'unavailable') return
+    if (write === undefined || project === null || project === 'unavailable') return
     switch (op.type) {
       case 'open-create': setWriteState(openCreate(writeState, project.revision)); break
-      case 'open-edit': setWriteState(openEdit(writeState, op.task, project.revision)); break
+      case 'open-edit': setWriteState(openEdit(writeState, { ...op.task, owner: op.task.owner ?? '' }, project.revision)); break
       case 'field': setWriteState(setField(writeState, op.field, op.value)); break
       case 'toggle-dep': setWriteState(toggleDep(writeState, op.id)); break
       case 'action': {

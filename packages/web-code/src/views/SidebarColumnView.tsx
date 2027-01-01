@@ -19,7 +19,7 @@ export interface SidebarColumnViewProps {
  */
 export function SidebarColumnView(props: SidebarColumnViewProps) {
   return (
-    <div className='web-code-sidebar' data-sidebar-column inert={props.inert}>
+    <div className='web-code-sidebar' data-sidebar-column {...{ inert: props.inert ? '' : undefined }}>
       {props.header !== undefined && (
         <div className='web-code-sidebar-header' data-sidebar-header>{props.header}</div>
       )}

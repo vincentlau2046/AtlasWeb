@@ -1,7 +1,8 @@
 // T6-A Task 8 RED: controller 行为腿（connection stub 级）——
 // 会话清单/搜索/重放/follow 收敛 + RF4 切换 abort。
 import { describe, expect, test } from 'bun:test'
-import { WebCodeController } from '../src/controller.ts'
+import { WebCodeController, type ProjectTasksPayload } from '../src/controller.ts'
+import { connectionFixture } from './connectionFixture.ts'
 import type { AtlasConnection, AtlasFollowHandle, AtlasFollowState, AtlasSessionEvent } from '@atlasweb/web-connection'
 
 /** Manual-emit follow handle stub. */
@@ -52,7 +53,7 @@ function stubHandle(): AtlasFollowHandle & { emit(event: unknown): Promise<void>
 /** Connection stub with seeded fixtures and call records. */
 function stubConnection() {
   const handles: ReturnType<typeof stubHandle>[] = []
-  const connection: AtlasConnection = {
+  const connection = connectionFixture({
     credential: 'c',
     listWorkspaces: async () => ({ workspaces: [] }),
     deleteSession: async () => {},
@@ -80,7 +81,7 @@ function stubConnection() {
       return handle
     },
     close: async () => {},
-  }
+  })
   return { connection, handles }
 }
 
@@ -348,7 +349,7 @@ describe('WebCodeController — F6-PAGE 超帽分页行进', () => {
     const replayCalls: Array<{ sessionId: string; opts: unknown }> = []
     const followCalls: string[] = []
     let pageCalls = 0
-    const connection: AtlasConnection = {
+    const connection = connectionFixture({
       credential: 'c',
       listWorkspaces: async () => ({ workspaces: [] }),
       deleteSession: async () => {},
@@ -371,7 +372,7 @@ describe('WebCodeController — F6-PAGE 超帽分页行进', () => {
         return stubHandle()
       },
       close: async () => {},
-    }
+    })
     return { connection, replayCalls, followCalls }
   }
 
@@ -612,7 +613,7 @@ describe('WebCodeController sidebar snapshot (W-SIDE-1 T1)', () => {
     expect(snapshot.status).toBe('ready')
     expect(snapshot.pins.get('a-1')).toBe('2026-12-06T00:00:00.000Z')
     expect(snapshot.groups).toEqual([{ groupId: 'g-1', title: '项目', members: [] }])
-    expect(controller.list.getSnapshot().status).toBe('ready')
+    expect(controller.sessionList.getSnapshot().status).toBe('ready')
   })
 
   test('getSidebarState 失败 → sidebar error 态、列表照常 ready（非阻断）', async () => {
@@ -621,8 +622,8 @@ describe('WebCodeController sidebar snapshot (W-SIDE-1 T1)', () => {
     const controller = new WebCodeController(connection)
     await controller.refreshSessions()
     expect(controller.sidebar.getSnapshot().status).toBe('error')
-    expect(controller.list.getSnapshot().status).toBe('ready')
-    expect(controller.list.getSnapshot().rows).toHaveLength(1)
+    expect(controller.sessionList.getSnapshot().status).toBe('ready')
+    expect(controller.sessionList.getSnapshot().rows).toHaveLength(1)
   })
 })
 
@@ -887,6 +888,29 @@ describe('WebCodeController — pending asks (W-0140 卡 1)', () => {
     expect(controller.askFeedback.getSnapshot().status).toBe('closed')
   })
 
+  test('刷新后读取同会话回执，清除后轮询不会恢复旧提示', async () => {
+    const { connection } = stubConnection()
+    let writes = 0
+    const controller = new WebCodeController({
+      ...connection,
+      listPendingAsks: async (_ws, _sid, receipt) => {
+        receipt?.(askEntry.askId, 'consumed')
+        return []
+      },
+      answerAsk: async () => { writes++ },
+    } as AtlasConnection)
+    await controller.openSession('s1')
+    controller.setAskPollWorkspace('ws1')
+    await controller.pollPendingAsks('ws1')
+    expect(controller.askFeedback.getSnapshot()).toEqual({ id: 'ask-1', status: 'consumed' })
+    expect(controller.asks.getSnapshot()).toEqual([])
+    await controller.answerAsk('ask-1', {})
+    expect(writes).toBe(0)
+    controller.clearAskFeedback()
+    await controller.pollPendingAsks('ws1')
+    expect(controller.askFeedback.getSnapshot().status).toBeUndefined()
+  })
+
   test('startNewSession 清位（安全 MEDIUM 修形）：新会话入口旧域卡面零残留', async () => {
     const { controller, setAsks } = await askHarness()
     await controller.openSession('s1')
@@ -929,7 +953,7 @@ describe('WebCodeController — pending asks (W-0140 卡 1)', () => {
 // 零改写透传，白名单校验归面板 projectTasksFor；域绑定随 workspaceSelection，
 // 代际守卫同 ask 面形；项目列 = 工作区作用域非会话域）。
 describe('WebCodeController — project tasks polling (W-0141 卡 1)', () => {
-  const readyPayload = {
+  const readyPayload: ProjectTasksPayload = {
     state: 'ready', revision: 3,
     tasks: [{ task_id: 't1', subject: '落地工单', status: 'pending', owner: null, description: null, blocks: [], blockedBy: [] }],
   }

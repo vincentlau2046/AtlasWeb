@@ -257,7 +257,7 @@ describe('confirmTrustOpen（W1 §3：信任写 + 幂等 + 分列反馈；real-f
     const result2 = await confirmTrustOpen({
       stash: stashB, cli: fakeCli({
         status: OK_STATUS, calls,
-        statusAfterGrant: { trustAvailable: true, workspaceId: 'ws-canonical', revision: 8, direct: true, inherited: false, effective: true, allowed_actions: ['grant', 'revoke'] },
+        statusAfterGrant: { trustAvailable: true, workspaceId: 'ws-canonical', revision: 8, direct: true, inherited: false, effective: true, allowedActions: ['grant', 'revoke'] },
         grants: [{ ok: true, workspaceId: 'ws-canonical', revision: 8, result: 'granted' }],
       }),
       switchProject: async () => 'http://127.0.0.1:8943/auth/redeem?token=u' as never,

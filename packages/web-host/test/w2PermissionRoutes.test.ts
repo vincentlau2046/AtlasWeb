@@ -1,3 +1,4 @@
+import type { PermissionCapabilities } from '../src/execution/permissionMode'
 /**
  * W2-T2/T3 routes×store 状态机判据（04 工单 §W2 + 手册七行表；预注册 v2 会签）。
  *
@@ -29,7 +30,7 @@ function makeEnv(opts: { bypassAvailable?: boolean } = {}) {
   })
   // 家法（executionRoutes.test fixtureUpstream 同形）：capability 注入 = 构造后赋值覆写。
   upstream.queryModels = async () => ({ state: 'ready', choices: [], effectiveDefault: { status: 'resolved', ref: 'fixture/model', source: 'user' } })
-  upstream.permissionCapabilities = async () => ({ auto: true, bypass: true, model: 'm1' })
+  upstream.permissionCapabilities = async (workspaceId): Promise<PermissionCapabilities> => ({ workspaceId, auto: true, bypass: true, model: 'm1', rules: false })
   upstream.bypassAvailable = async () => opts.bypassAvailable ?? true
   upstream.createSession = async () => ({ sessionId: 'sess-' + Math.random().toString(36).slice(2, 8) })
   const routes = createExecutionRoutes({ upstream, workspaceAuth: auth0, permissionState: store, actorId: () => 'actor-a' })
@@ -206,7 +207,7 @@ describe('W2-T2 七行状态机 routes×store 判据', () => {
       auth0.grantWorkspace('ws1', join(dir, 'ws1'))
       mkdirSync(join(dir, 'ws1'), { recursive: true })
       const upstream = createExecutionUpstream({ actorId: () => 'actor-a', workspaceDir: (id) => auth0.workspaceDir(id), runTurn: async () => 'completed' })
-      upstream.permissionCapabilities = async () => ({ auto: true, bypass: bypassOk, model: 'm1' })
+      upstream.permissionCapabilities = async (workspaceId): Promise<PermissionCapabilities> => ({ workspaceId, auto: true, bypass: bypassOk, model: 'm1', rules: false })
       upstream.bypassAvailable = async () => bypassOk
       const store = new PermissionStateStore(join(dir, 'cfg'))
       mkdirSync(join(dir, 'cfg'), { recursive: true })
@@ -314,7 +315,7 @@ describe('W2-T5 fork rider（L5 清账）:域判前置 + 503 单向不遮蔽', (
       mkdirSync(join(dir, 'ws1'), { recursive: true })
       const upstream = createExecutionUpstream({ actorId: () => 'actor-a', workspaceDir: (id) => auth0.workspaceDir(id), runTurn: async () => 'completed' })
       upstream.createSession = async () => ({ sessionId: 'sess-x' })
-      upstream.queryModels = async () => ({ state: 'error' }) // models resolve 失败（503 源）
+      upstream.queryModels = async () => ({ state: 'failed' }) // models resolve 失败（503 源）
       const routes = createExecutionRoutes({
         upstream, workspaceAuth: auth0,
         forkTargetInDomain: async () => false, // 域判失败（外域 id fail-closed）
@@ -334,7 +335,7 @@ describe('W2-T5 fork rider（L5 清账）:域判前置 + 503 单向不遮蔽', (
       mkdirSync(join(dir, 'ws1'), { recursive: true })
       const upstream = createExecutionUpstream({ actorId: () => 'actor-a', workspaceDir: (id) => auth0.workspaceDir(id), runTurn: async () => 'completed' })
       upstream.createSession = async () => ({ sessionId: 'sess-x' })
-      upstream.queryModels = async () => ({ state: 'error' })
+      upstream.queryModels = async () => ({ state: 'failed' })
       const routes = createExecutionRoutes({
         upstream, workspaceAuth: auth0,
         forkTargetInDomain: async () => true,

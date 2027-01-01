@@ -193,7 +193,7 @@ export async function startW0138Env(opts: {
    *  （workspace_untrusted → model_unsupported → available）留 fixture 判据。 */
   autoCapable?: boolean
   readyTimeoutMs?: number
-}): Promise<W0138Handle & { installRoot: string }> {
+}): Promise<W0138Handle & { installRoot: string; restartHost(): Promise<{ baseUrl: string; redeemUrl: string }> }> {
   const { installDir, root } = coInstall(opts.webTgz, opts.codeTgz)
   const homeDir = join(root, 'home')
   const configDir = join(root, 'cfg')
@@ -261,34 +261,51 @@ export async function startW0138Env(opts: {
   }
   const pathSegs = (process.env.PATH ?? '').split(':').filter(seg => seg.length > 0 && !seg.includes('bun'))
   const execPath = [binDir, dirname(process.execPath), ...pathSegs].join(':')
-  const port = await ephemeralPort()
-  const host = spawn(join(binDir, 'atlasweb'), [
-    '--port', String(port),
-    '--secret-file', secretFile,
-    '--scope', `main=${scopeDir}`,
-    '--execution',
-    '--workspace', `main=${workspaceDir}`,
-    '--actor-id', 'e2e-w0138',
-    '--session-ttl-ms', '3600000',
-  ], {
-    cwd: workspaceDir,
-    env: { ...process.env, HOME: homeDir, ATLAS_CONFIG_DIR: configDir, PATH: execPath,
-      ...(opts.personal ? { ATLASWEB_PERSONAL: '1' } : {}) },
-    stdio: opts.personal ? ['ignore', 'pipe', 'pipe', 'ipc'] : ['ignore', 'pipe', 'pipe'],
-  })
-  registerChild(host, 'w0138 repro host')
-  const ready = await waitForReady(host, opts.readyTimeoutMs ?? 30_000)
+  async function startHost() {
+    const port = await ephemeralPort()
+    const host = spawn(join(binDir, 'atlasweb'), [
+      '--port', String(port),
+      '--secret-file', secretFile,
+      '--scope', `main=${scopeDir}`,
+      '--execution',
+      '--workspace', `main=${workspaceDir}`,
+      '--actor-id', 'e2e-w0138',
+      '--session-ttl-ms', '3600000',
+    ], {
+      cwd: workspaceDir,
+      env: { ...process.env, HOME: homeDir, ATLAS_CONFIG_DIR: configDir, PATH: execPath,
+        ...(opts.personal ? { ATLASWEB_PERSONAL: '1' } : {}) },
+      stdio: opts.personal ? ['ignore', 'pipe', 'pipe', 'ipc'] : ['ignore', 'pipe', 'pipe'],
+    })
+    registerChild(host, 'w0138 repro host')
+    try {
+      const ready = await waitForReady(host, opts.readyTimeoutMs ?? 30_000)
+      const baseUrl = `http://127.0.0.1:${ready.port}`
+      return { host, baseUrl, redeemUrl: `${baseUrl}/?token=${ready.token}` }
+    } catch (error) {
+      await reapChild(host, { label: 'w0138 host startup' })
+      throw error
+    }
+  }
+  let running = await startHost()
   return {
-    baseUrl: `http://127.0.0.1:${ready.port}`,
-    redeemUrl: `${`http://127.0.0.1:${ready.port}`}/?token=${ready.token}`,
+    baseUrl: running.baseUrl,
+    redeemUrl: running.redeemUrl,
     mockCountFile: countFile,
     workspaceDir,
     homeDir,
     configDir,
     ...(seedProbe !== undefined ? { seedProbe } : {}),
     installRoot: root,
+    async restartHost() {
+      if (await reapChild(running.host, { label: 'w0138 host restart' }) === 'unknown') {
+        throw new Error('Previous AtlasWeb host did not stop')
+      }
+      running = await startHost()
+      return { baseUrl: running.baseUrl, redeemUrl: running.redeemUrl }
+    },
     close: async () => {
-      void reapChild(host, { label: 'w0138 host' })
+      void reapChild(running.host, { label: 'w0138 host' })
       void reapChild(mock, { label: 'w0138 mock' })
       try { rmSync(root, { recursive: true, force: true }) } catch { /* best effort */ }
     },

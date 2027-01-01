@@ -2,11 +2,11 @@
 // 按 approvalId 归并（身份幂等取回 + 工作区切换清除）+ plan 决定状态机
 // （sending/failed/verifying——回执前禁重复提交，超时正在核实禁重发）。
 import { describe, expect, test } from 'bun:test'
-import { ExecutionController, type ExecutionBinding, type ExecutionTransport } from '../src/execution/executionController.ts'
+import { ExecutionController, type ExecutionBinding, type ExecutionTransport, type PlanArmView } from '../src/execution/executionController.ts'
 
 const BINDING: ExecutionBinding = { workspaceId: 'ws1', sessionId: 'sess1' }
 
-const PLAN_VIEW = {
+const PLAN_VIEW: PlanArmView = {
   kind: 'plan' as const,
   digestState: 'complete',
   contentState: 'complete',
@@ -20,6 +20,7 @@ class FakeTransport implements ExecutionTransport {
   failNext = false
   hangNext = false
   probeBody: unknown = { enabled: true, supportedV: 0 }
+  pendingOnAttach = false
   async post(path: string, body: unknown): Promise<{ status: number; body: unknown }> {
     this.posts.push({ path, body: body as Record<string, unknown> })
     if (path === '/execution/probe') return { status: 200, body: this.probeBody }
@@ -27,19 +28,26 @@ class FakeTransport implements ExecutionTransport {
     if (this.failNext) return { status: 403, body: { code: 'approvalPreviewUnavailable', message: 'denied' } }
     return { status: 200, body: { type: 'turn.accepted', id: 'x', cursor: 'c', v: 0, ts: 0, bind: {}, payload: {} } }
   }
-  openEventStream(): AsyncIterable<unknown> {
-    return (async function* () {})()
+  async *openEventStream(): AsyncIterable<unknown> {
+    if (this.pendingOnAttach) {
+      yield {
+        type: 'approval.requested',
+        id: 'fixture-request',
+        bind: { ...BINDING, turnId: 't1' },
+        payload: { approvalId: 'ap-1' },
+      }
+    }
   }
 }
 
-type PlanFetchStub = (workspaceId: string, sessionId: string, approvalId: string) => Promise<{ status: 'ready' | 'unavailable'; view?: unknown; approvalChannel?: { kind: string } }>
+type PlanFetchStub = (workspaceId: string, sessionId: string, approvalId: string) => Promise<{ status: 'ready' | 'unavailable'; view?: PlanArmView; approvalChannel?: { kind: string } }>
 
 function makeController(transport = new FakeTransport(), fetchPlanArm?: PlanFetchStub, decideTimeoutMs?: number) {
   const controller = new ExecutionController(transport, {
     binding: () => BINDING,
     ...(fetchPlanArm !== undefined ? { fetchPlanArm } : {}),
     ...(decideTimeoutMs !== undefined ? { decideTimeoutMs } : {}),
-  } as never)
+  })
   return { controller, transport }
 }
 
@@ -93,7 +101,7 @@ describe('W43e controller 按请求身份归并（planArms）', () => {
     // （unavailable → false）拦触发 → loadPlanArm 零再调 → fetcher 计数不变。
     const planArm = controller.status.getSnapshot().planArms['ap-1']
     const { shouldLoadPlanArm } = await import('../src/views/ApprovalCard.tsx')
-    if (shouldLoadPlanArm(planArm as never)) await controller.loadPlanArm('ap-1')
+    if (shouldLoadPlanArm(planArm)) await controller.loadPlanArm('ap-1')
     expect(calls).toBe(1) // 零二次取回（404 渲染环风暴收口实证）
     // 刷新语义 = attach 重置清 → undefined → 守卫放行重取承接
     await controller.attach()
@@ -102,13 +110,22 @@ describe('W43e controller 按请求身份归并（planArms）', () => {
   })
 })
 
+async function attachWithPending(controller: ExecutionController, transport: FakeTransport): Promise<void> {
+  transport.pendingOnAttach = true
+  const { promise, resolve } = Promise.withResolvers<void>()
+  const unsubscribe = controller.status.subscribe(() => {
+    if (controller.status.getSnapshot().pendingApprovals.some(approval => approval.approvalId === 'ap-1')) resolve()
+  })
+  try {
+    await controller.attach()
+    await promise
+  } finally { unsubscribe() }
+}
+
 describe('W43e plan 决定状态机（sending/failed/verifying）', () => {
   test('decide 发起 → sending；成功回执 → 清（权威面 = settled 事件）', async () => {
     const { controller, transport } = makeController(new FakeTransport())
-    await controller.attach()
-    // 设 pending 形（decide 需事件归属 turn）——经事件注入投影
-    const snap = controller.status.getSnapshot()
-    controller.status.set({ ...snap, pendingApprovals: [{ approvalId: 'ap-1', turnId: 't1' }] })
+    await attachWithPending(controller, transport)
     const p = controller.decide('ap-1', 'approved')
     expect(controller.status.getSnapshot().planDecisions['ap-1']?.state).toBe('sending')
     await p
@@ -120,8 +137,7 @@ describe('W43e plan 决定状态机（sending/failed/verifying）', () => {
     const transport = new FakeTransport()
     transport.failNext = true
     const { controller } = makeController(transport)
-    await controller.attach()
-    controller.status.set({ ...controller.status.getSnapshot(), pendingApprovals: [{ approvalId: 'ap-1', turnId: 't1' }] })
+    await attachWithPending(controller, transport)
     await controller.decide('ap-1', 'approved').catch(() => {})
     expect(controller.status.getSnapshot().planDecisions['ap-1']?.state).toBe('failed')
   })
@@ -130,8 +146,7 @@ describe('W43e plan 决定状态机（sending/failed/verifying）', () => {
     const transport = new FakeTransport()
     transport.hangNext = true
     const { controller } = makeController(transport, undefined, 10)
-    await controller.attach()
-    controller.status.set({ ...controller.status.getSnapshot(), pendingApprovals: [{ approvalId: 'ap-1', turnId: 't1' }] })
+    await attachWithPending(controller, transport)
     await controller.decide('ap-1', 'approved').catch(() => {})
     expect(controller.status.getSnapshot().planDecisions['ap-1']?.state).toBe('verifying')
   })

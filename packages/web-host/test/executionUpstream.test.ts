@@ -529,7 +529,7 @@ describe('W1 审批通道接线（0.1.129 呈批书 §2 形 A，批复 @af5684e9
   })
 
   test('W4-S1 reason 四值解析：enum 内携带 / enum 外与缺席 → undefined（0.1.156 降级形）', () => {
-    for (const reason of ['ordinary_ask', 'explicit_ask', 'safety_check', 'unknown']) {
+    for (const reason of ['ordinary_ask', 'explicit_ask', 'safety_check', 'unknown'] as const) {
       expect(streamJsonApprovalRequest(line({ type: 'approval_request', approval_id: 'a', tool_name: 'Bash', reason }))?.reason,
         `${reason} 在役携带`).toBe(reason)
     }

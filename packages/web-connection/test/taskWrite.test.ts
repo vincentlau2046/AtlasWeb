@@ -4,7 +4,7 @@
 // **写安全降形**：transport 失败/非 JSON/形缺 → outcome_unknown（已发起不确
 // 定——禁视作未写，SDD 回读纪律；与读面 unavailable 降形分立）。
 import { describe, expect, test } from 'bun:test'
-import { connect } from '../src/index'
+import { connect, type TaskWriteOutcome } from '../src/index'
 
 function fetchStub(routes: Array<{ match: (url: string, init?: RequestInit) => boolean; respond: (url: string, init?: RequestInit) => Response }>): typeof fetch {
   return (async (input: unknown, init?: RequestInit) => {
@@ -15,7 +15,7 @@ function fetchStub(routes: Array<{ match: (url: string, init?: RequestInit) => b
   }) as typeof fetch
 }
 
-const accepted = { state: 'accepted', taskId: '7', revision: 4 }
+const accepted: TaskWriteOutcome = { state: 'accepted', taskId: '7', revision: 4 }
 
 describe('connection task write face (W-0142 W42c)', () => {
   test('createProjectTask：POST /execution/tasks-create body 透传 + 200 accepted 形', async () => {
@@ -60,7 +60,7 @@ describe('connection task write face (W-0142 W42c)', () => {
       [503, { state: 'error', code: 'unavailable' }, { state: 'error', code: 'unavailable' }],
       [502, { state: 'error', code: 'outcome_unknown' }, { state: 'error', code: 'outcome_unknown' }],
       [400, { state: 'error', code: 'invalid_request' }, { state: 'error', code: 'invalid_request' }],
-    ] as Array<[number, unknown, unknown]>) {
+    ] satisfies Array<[number, unknown, TaskWriteOutcome]>) {
       const conn = await connect({
         baseUrl: 'http://stub', credential: 'x',
         fetch: fetchStub([{ match: u => u.includes('/execution/tasks-create'), respond: () => Response.json(body as Record<string, unknown>, { status }) }]),

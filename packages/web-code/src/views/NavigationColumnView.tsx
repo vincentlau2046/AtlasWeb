@@ -6,13 +6,18 @@
 // 受控 props（交互态归装配面 index.tsx），视图零副作用状态。
 import { useEffect, useRef, useState } from 'react'
 // W-UI1 T2：Phosphor 具名导入（§技能出处表图标行锚——tree-shaking 形，裁 C）。
-import { ArrowUUpLeft, Check, PencilSimple, Star, X } from '@phosphor-icons/react'
+import { Archive, ArrowUUpLeft, Check, PencilSimple, Star, X } from '@phosphor-icons/react'
 import { Input, Pill } from '@atlasweb/web-primitives'
 import type { NavSection, OpenTarget, SessionListModel, SearchResultVM, SessionRowVM } from '../controller.ts'
 
 /** Presentation props for the navigation column. */
 export interface NavigationColumnViewProps {
   sessions: SessionRowVM[]
+  renderProjects?: (children: React.ReactNode) => React.ReactNode
+  archived?: SessionRowVM[]
+  archivePending?: string
+  archiveError?: boolean
+  onArchive?: (sessionId: string, archived: boolean) => void
   currentStatus?: string
   /**
    * W-SIDE-1 T3：分节渲染（在场 → 置顶区/组区/rest 分节；缺省 undefined →
@@ -72,7 +77,7 @@ export function NavigationColumnView(props: NavigationColumnViewProps) {
   // W-SIDE-1 T4：行菜单延展（pin / 分组子菜单）+ pinned 判定（置顶区成员）。
   const hasGroupMenu = props.onSetGroup !== undefined || props.onCreateGroup !== undefined
     || (props.groupChoices !== undefined && props.groupChoices.length > 0)
-  const hasRowMenu = hasSessionActions || props.onTogglePin !== undefined || hasGroupMenu
+  const hasRowMenu = hasSessionActions || props.onTogglePin !== undefined || hasGroupMenu || !!props.onArchive
   const pinnedIds = new Set(props.sections?.find(section => section.kind === 'pinned')?.rows.map(row => row.id) ?? [])
   const deleteDialogRef = useRef<HTMLDivElement | null>(null)
   // W-SIDE-1 T3：组头折叠态（ephemeral v0——不持久化；键盘可达 = 原生 button）。
@@ -154,6 +159,13 @@ export function NavigationColumnView(props: NavigationColumnViewProps) {
               onClick={() => { props.onRequestRename?.(session.id) }}
             >
               <PencilSimple size={16} aria-hidden='true' />
+            </button>
+          )}
+          {props.onArchive && (
+            <button type="button" className="web-code-session-action" data-session-action="archive"
+              title="归档会话" aria-label="归档会话" disabled={!!props.archivePending}
+              onClick={() => props.onArchive?.(session.id, true)}>
+              <Archive size={16} aria-hidden="true" />
             </button>
           )}
           {props.onRequestDelete !== undefined && (
@@ -267,6 +279,7 @@ export function NavigationColumnView(props: NavigationColumnViewProps) {
     </div>
   )
 
+  const content = (children: React.ReactNode) => props.renderProjects ? props.renderProjects(children) : children
   return (
     <div className='web-code-nav' data-nav-column>
       <form
@@ -277,6 +290,8 @@ export function NavigationColumnView(props: NavigationColumnViewProps) {
       >
         <Input
           aria-label='搜索会话'
+          aria-keyshortcuts="Control+K Meta+K"
+          title="搜索会话（Ctrl / ⌘ + K）"
           placeholder='搜索会话…'
           value={draft}
           onChange={event => { setDraft(event.currentTarget.value) }}
@@ -295,10 +310,12 @@ export function NavigationColumnView(props: NavigationColumnViewProps) {
                 onClick={() => { props.onOpenSession({ sessionId: result.sessionId, messageId: result.messageId }) }}
               >
                 <span className='web-code-nav-snippet'>{result.snippet}</span>
+                {props.archived?.some(row => row.id === result.sessionId) && <small>已归档</small>}
               </button>
             ))}
         </div>
       )}
+      {content(<>
       <div className='web-code-nav-list' data-session-list>
         {props.listStatus === 'error' && (
           <div data-list-error={props.listError?.code ?? 'unknown'} role='alert'>
@@ -314,7 +331,7 @@ export function NavigationColumnView(props: NavigationColumnViewProps) {
           </div>
         )}
         {props.listStatus !== 'error' && props.sessions.length === 0 && (
-          <div data-empty-state>暂无会话记录。在下方输入框发起首个对话，即可开始。</div>
+          <div data-empty-state>{props.archived?.length ? '暂无活跃会话' : '暂无会话记录'}</div>
         )}
         {props.sections === undefined
           ? props.sessions.map(renderRow)
@@ -392,6 +409,18 @@ export function NavigationColumnView(props: NavigationColumnViewProps) {
               ),
             )}
       </div>
+      {props.archiveError && <div role="alert">会话归档状态未能更新，请重试。</div>}
+      {!!props.archived?.length && <details className="web-code-archives" data-session-archive>
+        <summary>已归档 · {props.archived.length}</summary>
+        {props.archived.map(row => <div key={row.id} data-archived-session={row.id}>
+          <button type="button" className="web-code-nav-main" data-close-sidebar
+            onClick={() => props.onOpenSession({ sessionId: row.id })}>{row.title ?? '未命名会话'}</button>
+          {props.onArchive && <button type="button" className="web-code-session-action" title="恢复会话"
+            aria-label="恢复会话" disabled={!!props.archivePending}
+            onClick={() => props.onArchive?.(row.id, false)}><ArrowUUpLeft size={16} aria-hidden="true" /></button>}
+        </div>)}
+      </details>}
+      </>)}
       {/* 删除确认框（破坏性动作 = 确认 + role=dialog + aria-modal；文案如实
           ——tombstone 语义：数据保留，仅从列表移除）。 */}
       {props.pendingDeleteId != null && (

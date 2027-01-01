@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import type { WriteState } from '../src/views/taskWriteModel'
 
 // W-0142 卡 1（W42c）：面板任务写状态机纯函数（SDD 用户路径镜像——AskCard
 // buildAskAnswer 同族形：纯函数直测零 React）。
@@ -57,7 +58,7 @@ describe('taskWriteModel 表单（W-0142 W42c）', () => {
   })
 
   test('setField / toggleDep 去重保序', () => {
-    let s = openCreate(idleWrite(), 0)
+    let s: WriteState = openCreate(idleWrite(), 0)
     s = setField(s, 'subject', '新标题')
     s = toggleDep(s, '2')
     s = toggleDep(s, '1')
@@ -68,14 +69,14 @@ describe('taskWriteModel 表单（W-0142 W42c）', () => {
 
 describe('taskWriteModel 提交生命周期（单飞 + seq 过滤 + 分态收敛）', () => {
   test('submitWrite：form 合法 → busy 单飞 + 请求形（create/update 各形；空 optionals 省略——适配器禁空串）', () => {
-    let s = openCreate(idleWrite(), 3)
+    let s: WriteState = openCreate(idleWrite(), 3)
     s = setField(s, 'subject', '新任务')
     s = toggleDep(s, '1')
     const r = submitWrite(s, 101)
     expect(r.request).toEqual({ verb: 'create', input: { expectedRevision: 3, subject: '新任务', blockedBy: ['1'] } })
     expect(r.state.kind).toBe('busy')
     // edit 形（draft 全非空 → patch 全字段；空字段省略——禁清空语义）
-    let e = openEdit(idleWrite(), { id: '7', subject: 'T', description: 'D', owner: 'O' }, 4)
+    let e: WriteState = openEdit(idleWrite(), { id: '7', subject: 'T', description: 'D', owner: 'O' }, 4)
     e = setField(e, 'subject', 'T2')
     const r2 = submitWrite(e, 102)
     expect(r2.request).toEqual({ verb: 'update', input: { expectedRevision: 4, taskId: '7', patch: { subject: 'T2', description: 'D', owner: 'O' } } })
@@ -85,8 +86,8 @@ describe('taskWriteModel 提交生命周期（单飞 + seq 过滤 + 分态收敛
   })
 
   test('submitWrite：非法 draft 零请求（错误字段回落）；busy 单飞锁零二发', () => {
-    let s = openCreate(idleWrite(), 0)
-    s = setField(s, 'subject', '')
+    const s = setField(openCreate(idleWrite(), 0), 'subject', '')
+    if (s.kind !== 'form') throw new Error('expected create task form')
     const r = submitWrite(s, 1)
     expect(r.request).toBe(null)
     expect((r.state as { kind: string; error?: string }).error).toBe('subject')

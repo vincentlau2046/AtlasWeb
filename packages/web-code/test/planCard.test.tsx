@@ -4,9 +4,9 @@
 // 决定失败/正在核实）+ 安全渲染（P3：HTML/外链/远程图零注入）。
 import { describe, expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { PlanCard, PlanConfirmFace, shouldLoadPlanArm, type PlanCardProps } from '../src/views/ApprovalCard'
+import { PlanCard, PlanConfirmFace, shouldLoadPlanArm, type PlanCardProps, type PlanCardView } from '../src/views/ApprovalCard'
 
-const READY_VIEW = {
+const READY_VIEW: PlanCardView = {
   kind: 'plan' as const,
   digestState: 'complete',
   contentState: 'complete',

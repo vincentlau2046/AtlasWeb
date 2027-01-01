@@ -1,5 +1,7 @@
+import { realpath } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
-import type { RuleScope } from './approvalPreview'
+import type { ApprovalPreview, RuleScope } from './approvalPreview'
+import type { AskEngineReceipt } from './webTurnEvidence'
 import { verifyPermissionSelection, type PermissionMode } from './permissionMode'
 import { captureAttachments, referencePrompt, saveAttachments } from '../workspaceAttachments'
 /**
@@ -70,15 +72,19 @@ export interface ExecutionRoutesOptions {
   taskExecutionLaunch?: { setIntent: (sessionId: string, taskId: string, expectedRevision: number) => void }
 }
 
+type PermissionSelectionReceipt = { mode: PermissionMode; revision: number; bypassAuthorized: boolean }
+type SessionCreateReceipt = { sessionId: string; permission?: { requested: unknown; applied: PermissionMode; notice?: string } }
+
 export interface ExecutionDispatchResult {
   status: number
-  body: WebExecutionEvent | (WebExecutionError & { httpStatusHint?: never }) | { error: string; code: string } | { sessionId: string }
+  body: WebExecutionEvent | (WebExecutionError & { httpStatusHint?: never }) | { error: string; code: string }
+    | SessionCreateReceipt | PermissionSelectionReceipt
 }
 
 export interface ExecutionRoutes {
   probe: () => { enabled: boolean; supportedV: number }
   /** W-0140 卡 1：AC-06 pending ask 投影（per [ws, session]；载荷透传零改写）。 */
-  askReceipts(workspaceId: string, sessionId: string): Array<{ askId: string; state: 'submitted' | 'closed' }>
+  askReceipts(workspaceId: string, sessionId: string): Array<{ askId: string; state: AskReceiptState }>
   pendingAsks(workspaceId: string, sessionId: string): Array<{ askId: string; toolName: string; questions: ReadonlyArray<Record<string, unknown>>; sessionId?: string }>
   /** W-0140 卡 1：答案提交（原子性校验链 + fail-closed 分态——throw code invalidRequest）。 */
   answerSessionAsk(workspaceId: string, sessionId: string, askId: string, payload: unknown): Promise<{ state: 'settled' | 'alreadyAnswered' | 'unknown' }>
@@ -93,14 +99,17 @@ export interface ExecutionRoutes {
    * 注入钉，§5-3）→ 违 400 {code:'invalidRequest'} 且 engine 零触达。
    * v1.2/v1.3 类型钉：签名 unknown（拆包裸值透传）——键在场非 string
    * 静默降 undefined = 200 假新会话缺口，预验在此 fail-closed。 */
-  createSession(workspaceId: string, text: string, forkFromSessionId?: unknown, attachments?: unknown, live?: boolean, references?: unknown, model?: unknown, permission?: unknown, bypassConfirmed?: unknown, local?: boolean, draftKey?: unknown, authorizationRevision?: unknown, requestActor?: string): Promise<ExecutionDispatchResult>
+  createSession(workspaceId: string, text: string, forkFromSessionId?: unknown, attachments?: unknown, live?: boolean, references?: unknown, model?: unknown, permission?: unknown, bypassConfirmed?: unknown, local?: boolean, draftKey?: unknown, authorizationRevision?: unknown, requestActor?: string, forkAtMessageId?: unknown): Promise<ExecutionDispatchResult>
   /** B2 队列读投影（纯投影，零执法）。 */
   terminalSnapshot: (ws: string, session: string) => WebExecutionEvent | undefined
   pendingSnapshot: (ws: string, session: string) => WebExecutionEvent[]
   queueSnapshot: (workspaceId: string, sessionId: string) => ExecutionQueueSnapshot
+  queuedDrafts: (workspaceId: string, sessionId: string) => ReturnType<NonNullable<ExecutionUpstream['queuedDrafts']>>
+  editQueuedDraft(body: unknown): { status: number; body: unknown }
   /** B2 审批证据查询（服务端面；workspace 强制限定）。 */
   saveApprovalRule(ws: string, session: string, id: string, scope: RuleScope): Promise<unknown>
-  approvalPreview: (ws: string, session: string, id: string, turn?: string) => import("./approvalPreview").ApprovalPreview | undefined
+  approvalPreview: (ws: string, session: string, id: string, turn?: string) => ApprovalPreview | undefined
+  planArm: (ws: string, session: string, id: string, turn?: string) => ApprovalPreview['plan']
   approvalEvidence: (workspaceId: string, filter?: { sessionId?: string; turnId?: string }) => ApprovalEvidence[]
   /** W4-S1：引擎硬拒绝记录（B 卡独立分列读面；workspace 强制限定）。 */
   approvalDenials: (workspaceId: string, sessionId?: string) => Array<{ toolName: string; reason?: string; source?: string; ts: number }>
@@ -122,6 +131,8 @@ export interface ExecutionRoutes {
   /** 释放 kernel tap（host 生命周期内零调用；测试收尾用）。 */
   dispose: () => void
 }
+
+type AskReceiptState = 'submitted' | 'closed' | AskEngineReceipt
 
 const mountedUpstreams = new WeakSet<object>()
 
@@ -155,16 +166,18 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
   // Keep question content only while its input channel is live.
   const pendingAskView = new Map<string, Map<string, { askId: string; toolName: string; questions: ReadonlyArray<Record<string, unknown>>; sessionId?: string }>>()
   // Only IDs and disposition survive settlement. Keep the last 128 across sessions.
-  const receipts = new Map<string, { ws: string; sid: string; askId: string; state: 'submitted' | 'closed' }>()
-  function finishAsk(ws: string, sid: string, askId: string, state: 'submitted' | 'closed') {
+  const receipts = new Map<string, { ws: string; sid: string; askId: string; state: AskReceiptState }>()
+  function finishAsk(ws: string, sid: string, askId: string, state: AskReceiptState) {
     const key = ws + '\u0000' + sid
     const view = pendingAskView.get(key)
-    if (!view?.delete(askId)) return
-    if (!view.size) pendingAskView.delete(key)
+    const previous = receipts.get(askId)
+    if (!view?.delete(askId) && !(previous?.ws === ws && previous.sid === sid && previous.state === 'submitted' && state !== 'submitted')) return
+    if (view?.size === 0) pendingAskView.delete(key)
+    receipts.delete(askId)
     receipts.set(askId, { ws, sid, askId, state })
     if (receipts.size > 128) receipts.delete(receipts.keys().next().value!)
   }
-  options.upstream.onAskClosed?.((ws, sid, id) => finishAsk(ws, sid, id, 'closed'))
+  options.upstream.onAskClosed?.((ws, sid, id, state) => finishAsk(ws, sid, id, state ?? 'closed'))
   options.upstream.onAskRequests?.((ws, sid, entry) => {
     const key = `${ws}\u0000${sid}`
     let m = pendingAskView.get(key)
@@ -181,11 +194,13 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
   const offKernel = options.upstream.onEvent((event) => {
     if (event.type === 'approval.requested') pending.set(JSON.stringify([event.bind.workspaceId, event.bind.sessionId, event.payload.approvalId]), event)
     if (event.type === 'approval.settled') pending.delete(JSON.stringify([event.bind.workspaceId, event.bind.sessionId, event.payload.approvalId]))
+    const { workspaceId, sessionId, turnId } = event.bind
+    const wasWaiting = event.type === 'turn.cancelled' && turnId &&
+      queue.snapshot(workspaceId, sessionId).queuedTurnIds.includes(turnId)
     queue.apply(event)
-    const { workspaceId, sessionId } = event.bind
     const key = JSON.stringify([workspaceId, sessionId])
     if (event.type === 'turn.started') terminals.delete(key)
-    if (['turn.completed', 'turn.cancelled', 'turn.failed'].includes(event.type) && !queue.snapshot(workspaceId, sessionId).runningTurnId) {
+    if (!wasWaiting && ['turn.completed', 'turn.cancelled', 'turn.failed'].includes(event.type) && !queue.snapshot(workspaceId, sessionId).runningTurnId) {
       terminals.set(key, event)
     }
     evidence.apply(event)
@@ -261,7 +276,8 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
       const view = pendingAskView.get(`${workspaceId}\u0000${sessionId}`)
       const entry = view?.get(askId)
       const receipt = receipts.get(askId)
-      if (receipt?.ws === workspaceId && receipt.sid === sessionId && receipt.state === 'submitted') return { state: 'alreadyAnswered' } // tombstone 先判（一次性）
+      if (receipt?.ws === workspaceId && receipt.sid === sessionId &&
+          (receipt.state === 'submitted' || receipt.state === 'consumed' || receipt.state === 'unconfirmed')) return { state: 'alreadyAnswered' }
       const rec = (typeof payload === 'object' && payload !== null ? payload : {}) as Record<string, unknown>
       if (typeof rec.answers !== 'object' || rec.answers === null || Array.isArray(rec.answers)) throw askInvalid()
       const answers = rec.answers as Record<string, unknown>
@@ -333,6 +349,10 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
       if (pre !== null) {
         return { status: pre.code === 'workspaceNotGranted' ? 403 : 400, body: { code: pre.code, message: pre.message, retryable: false } }
       }
+      if (command.type === 'queue.remove' && !queue.snapshot(command.bind.workspaceId, command.bind.sessionId)
+        .queuedTurnIds.includes(command.payload?.targetTurnId)) {
+        return { status: 409, body: { code: 'queueChanged', message: '此消息已离开队列，请查看当前执行状态。', retryable: false } }
+      }
       // Only the pending server event can establish what the user could inspect.
       if (command.type === 'approval.decide' && command.payload?.decision === 'approved') {
         const { workspaceId, sessionId } = command.bind
@@ -359,6 +379,7 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
       let permissionMode: PermissionMode = 'default'
       let selectedModel: string | undefined
       let forwarded = command
+      let queuePrompt: { text: string; appendix: string } | undefined
       let attachmentFiles: Awaited<ReturnType<typeof captureAttachments>> = []
       let attachmentRoot: string | undefined
       let submitId: string | undefined
@@ -369,6 +390,7 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
         if (denied) return rejectModel(denied)
         selectedModel = typeof model === 'string' ? model : undefined
         const payload = command.payload as { text?: unknown; attachments?: unknown; references?: unknown; submitId?: unknown; permissionMode?: unknown; bypassConfirmed?: unknown; authorizationRevision?: unknown } | undefined
+        if (typeof payload?.text === 'string') queuePrompt = { text: payload.text, appendix: '' }
         // W2-T2 宿主授权态唯一依据（接缝显文；安全复审 fail-closed 裁定
         // 2026-12-21）：bypass 提交必经宿主 store 确认态（actor 绑）+
         // authorizationRevision 版本校验（缺/非安全整数 = 400；不符 = 409）
@@ -380,8 +402,8 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
           }
           // W2-T7：请求 actor 同源（端点 credentialActor 域 = 确认域）——
           // 缺省（非浏览器面/单测）回落 options.actorId 组合根域。
-          const gateActor = requestActor ?? options.actorId?.() ?? options.upstream.actorId()
-          if (!options.permissionState.bypassAuthorizedFor(gateActor, command.bind.workspaceId, command.bind.sessionId)) {
+          const gateActor = requestActor ?? options.actorId?.() ?? options.upstream.actorId?.()
+          if (!gateActor || !options.permissionState.bypassAuthorizedFor(gateActor, command.bind.workspaceId, command.bind.sessionId)) {
             return rejectPermission('Bypass 未在宿主确认或授权已退出（未确认 · 按审批呈现）。')
           }
           const rev = payload.authorizationRevision
@@ -420,31 +442,68 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
             submitId = payload.submitId
             attachmentFiles = await captureAttachments(wsDir, payload.attachments)
           }
+          if (queuePrompt) queuePrompt.appendix = (composed.prompt.slice(queuePrompt.text.length) + references).trimStart()
           const { attachments: _stripped, references: _references, ...rest } = payload
           forwarded = { ...command, payload: { ...rest, text: composed.prompt + references } } as typeof command
         }
       }
+      let review: Parameters<NonNullable<ExecutionUpstream['handleSubmit']>>[3]
       if (forwarded.type === 'turn.submit' && forwarded.payload && typeof forwarded.payload === 'object') {
-        const { permissionMode: _mode, bypassConfirmed: _confirmed, model: _model, ...payload } = forwarded.payload as typeof forwarded.payload
-          & { permissionMode?: unknown; bypassConfirmed?: unknown; model?: unknown }
+        const { permissionMode: _mode, bypassConfirmed: _confirmed, model: _model, reviewId, ...payload } = forwarded.payload as typeof forwarded.payload
+          & { permissionMode?: unknown; bypassConfirmed?: unknown; model?: unknown; reviewId?: unknown }
+        const { workspaceId, sessionId } = forwarded.bind
+        const { reviews, handleSubmit } = options.upstream
+        if (reviewId !== undefined) {
+          const dir = options.workspaceAuth.workspaceDir(workspaceId)
+          if (!dir || !local || typeof reviewId !== 'string' || !reviews || !handleSubmit ||
+              !await options.forkTargetInDomain?.(workspaceId, sessionId)) {
+            return { status: 403, body: { code: 'reviewUnavailable', message: '无法在当前工作区提交此评审意见。', retryable: false } }
+          }
+          try {
+            const root = await realpath(dir)
+            const entry = await reviews.reserve(root, sessionId, reviewId)
+            review = { root, entry }
+            const range = entry.first === entry.last ? String(entry.first) : entry.first + '–' + entry.last
+            payload.text = [payload.text, '请核对当前版本后处理本条评审意见。',
+              entry.path + ' · ' + (entry.side === 'old' ? '修改前' : '修改后') + ' · 第 ' + range + ' 行',
+              entry.excerpt.split('\n').map(line => '> ' + line).join('\n'),
+              '修订意见：' + entry.note].filter(Boolean).join('\n\n')
+          } catch (error) {
+            const stale = (error as { code?: string }).code === 'staleReview'
+            return { status: 409, body: { code: stale ? 'staleReview' : 'reviewUnavailable',
+              message: stale ? '文件版本已改变，请到交付面板重新选行。' : '此评审意见已提交或暂不可用。', retryable: false } }
+          }
+        }
         forwarded = { ...forwarded, payload }
       }
       const result = forwarded.type === 'turn.submit' && options.upstream.handleSubmit
-        ? await options.upstream.handleSubmit(forwarded, permissionMode, selectedModel)
+        ? await options.upstream.handleSubmit(forwarded, permissionMode, selectedModel, review, queuePrompt)
         : await options.upstream.handleCommand(forwarded)
       if ('type' in result && submitId && attachmentRoot) saveAttachments(options.deliveryStorage, attachmentRoot, command.bind.sessionId, submitId, attachmentFiles)
       if ('type' in result) return { status: 200, body: result } // WebExecutionEvent
+      if (review) options.upstream.reviews?.finish(review.root, command.bind.sessionId, review.entry, 'ready')
       return { status: errorStatus(result.code), body: result } // WebExecutionError
     },
     // 格 5（④ 新建会话）：host 侧预校验同族（E1 授权对表 + 首发 turn 必携
     // 文本），拒且 upstream 零触达；引擎失败 → 502（上游面，非客户端错形
     // 4xx）——message 透传（诊断面），code=engineSessionCreateFailed。
-    createSession: async (workspaceId, text, forkFromSessionId, attachments, live, references, model, mode, bypassConfirmed, local = false, draftKey = undefined, authorizationRevision = undefined, requestActor = undefined) => {
+    createSession: async (workspaceId, text, forkFromSessionId, attachments, live, references, model, mode, bypassConfirmed, local = false, draftKey = undefined, authorizationRevision = undefined, requestActor = undefined, forkAtMessageId = undefined) => {
       if (typeof workspaceId !== 'string' || workspaceId.length === 0 || !options.workspaceAuth.isGranted(workspaceId)) {
         return {
           status: 403,
           body: { code: 'workspaceNotGranted', message: `workspace "${String(workspaceId)}" is not granted for execution`, retryable: false },
         }
+      }
+      let forkAnchor: string | undefined
+      if (forkAtMessageId !== undefined) {
+        if (typeof forkFromSessionId !== 'string' || typeof forkAtMessageId !== 'string' ||
+            !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(forkAtMessageId)) {
+          return { status: 400, body: { code: 'invalidForkAnchor', message: '请选择有效的历史回复。', retryable: false } }
+        }
+        if (!local || !options.upstream.startSession || !await options.upstream.forkAnchorAvailable?.(workspaceId)) {
+          return { status: 409, body: { code: 'forkAnchorUnavailable', message: '当前引擎无法从历史节点派生。', retryable: false } }
+        }
+        forkAnchor = forkAtMessageId
       }
       // W2-T4 settle 窗目标语义（F4 防走样钉）：无会话首轮 = 宿主草稿引用键
       // 的授权态判定——**已确认 Bypass（bypassAuthorizedFor + 授权版本匹配）
@@ -573,13 +632,13 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
           // 转录继承完整（engine 侧行号锚 + R-T01–T07 判据在案）。fork 首轮
           // 走 kernel runTurn 全链（审批/增量/decide 自然接通）；W2 store 面
           // 零动（transferOn 授权转移照旧，源授权零继承红线不变）。
-          const body = await options.upstream.startSession(workspaceId, effectiveText, model as string | undefined, appliedMode, forkFromSessionId as string)
+          const body = await options.upstream.startSession(workspaceId, effectiveText, model as string | undefined, appliedMode, forkFromSessionId as string, ...(forkAnchor ? [forkAnchor] as const : []))
           save(body.sessionId)
           transferOn(body.sessionId)
-          return { status: 200, body: { ...body, permission: permissionEcho } }
+          return { status: forkAnchor ? 202 : 200, body: { ...body, permission: permissionEcho } }
         }
         const { sessionId } = await options.upstream.createSession(
-          { workspaceId, text: effectiveText, ...(appliedMode !== 'default' ? { permissionMode: appliedMode } : {}), ...(forkFromSessionId === undefined ? {} : { forkFromSessionId }), ...(typeof model === 'string' ? { model } : {}) },
+          { workspaceId, text: effectiveText, ...(appliedMode !== 'default' ? { permissionMode: appliedMode } : {}), ...(typeof forkFromSessionId === 'string' ? { forkFromSessionId } : {}), ...(typeof model === 'string' ? { model } : {}) },
         )
         save(sessionId)
         transferOn(sessionId)
@@ -650,6 +709,23 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
     terminalSnapshot: (ws, session) => terminals.get(JSON.stringify([ws, session])),
     pendingSnapshot: (ws, session) => [...pending.values()].filter(e => e.bind.workspaceId === ws && e.bind.sessionId === session),
     queueSnapshot: (workspaceId, sessionId) => queue.snapshot(workspaceId, sessionId),
+    queuedDrafts(workspaceId, sessionId) {
+      return options.upstream.queuedDrafts?.(workspaceId, sessionId, queue.snapshot(workspaceId, sessionId).queuedTurnIds) ?? []
+    },
+    editQueuedDraft(body) {
+      const { workspaceId, sessionId, turnId, draftId, text, expectedRevision } = (body ?? {}) as Record<string, unknown>
+      if (typeof workspaceId !== 'string' || !workspaceId || typeof sessionId !== 'string' || !sessionId ||
+          typeof turnId !== 'string' || !turnId || typeof draftId !== 'string' || !draftId || typeof text !== 'string' ||
+          typeof expectedRevision !== 'number' || !Number.isSafeInteger(expectedRevision) || expectedRevision < 0) {
+        return { status: 400, body: { error: 'invalidRequest' } }
+      }
+      if (!options.workspaceAuth.isGranted(workspaceId)) return { status: 403, body: { error: 'workspaceNotGranted' } }
+      const result = options.upstream.editQueuedDraft?.({ workspaceId, sessionId, turnId, draftId, text, expectedRevision })
+      if (result && typeof result === 'object') return { status: 200, body: result }
+      const status = result === 'invalidText' ? 400 : result === 'readOnly' ? 403 : 409
+      const current = result === 'stale' ? options.upstream.queuedDrafts?.(workspaceId, sessionId, [turnId])?.[0] : undefined
+      return { status, body: { error: result ?? 'started', current } }
+    },
     permissionAuthorization: (actor, workspaceId, sessionKey) => {
       if (!options.permissionState) return undefined
       const entry = options.permissionState.get(actor, workspaceId, sessionKey)

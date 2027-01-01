@@ -1,3 +1,4 @@
+import type { TaskWriteCode, TaskWriteResult } from '../src/execution/taskWriteProbe'
 import { describe, expect, test } from 'bun:test'
 import { mkdtempSync, realpathSync, rmSync, symlinkSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -109,7 +110,7 @@ describe('taskWriteProbe create（W-0142 W42b）', () => {
   test('rc 分态映射（rc0 业务错先识别再判成功）', async () => {
     const ws = mkWs()
     try {
-      const cases: Array<[SpawnImpl, { state: string; code?: string; currentRevision?: number }]> = [
+      const cases: Array<[SpawnImpl, TaskWriteResult]> = [
         [okSpawn('{"v":1,"error":"scope_denied"}'), { state: 'error', code: 'scope_denied' }],
         [okSpawn('{"v":1,"error":"revision_conflict","current_revision":9}'), { state: 'error', code: 'revision_conflict', currentRevision: 9 }],
         [okSpawn('{"v":1,"error":"invalid_request"}'), { state: 'error', code: 'invalid_request' }],
@@ -134,7 +135,7 @@ describe('taskWriteProbe create（W-0142 W42b）', () => {
   test('成功形逐字（安全审查 #2——SDD「创建 pending 或更新 result=updated 均匹配」）', async () => {
     const ws = mkWs()
     try {
-      const cases: Array<[string, { state: string; code?: string }]> = [
+      const cases: Array<[string, TaskWriteCode]> = [
         ['{"v":1,"task_id":"7","revision":4,"description":"","blocks":[],"blockedBy":[]}', 'outcome_unknown'], // create 缺 status=pending
         ['{"v":1,"task_id":"7","revision":4,"status":"in_progress"}', 'outcome_unknown'], // create status 非 pending（手改存储出集流入面）
         ['{"v":1,"task_id":"7","revision":4}', 'outcome_unknown'], // update 缺 result=updated
@@ -203,7 +204,7 @@ describe('taskWriteProbe update（W-0142 W42b）', () => {
   test('update rc 分态映射同 create 族（task_not_found 404 形 + outcome_unknown 族）', async () => {
     const ws = mkWs()
     try {
-      const cases: Array<[SpawnImpl, { state: string; code?: string }]> = [
+      const cases: Array<[SpawnImpl, TaskWriteResult]> = [
         [okSpawn('{"v":1,"error":"task_not_found"}'), { state: 'error', code: 'task_not_found' }],
         [okSpawn('{"v":1,"error":"revision_conflict","current_revision":6}'), { state: 'error', code: 'revision_conflict', currentRevision: 6 }],
         [async () => ({ stdout: '', stderr: '', code: 1 }), { state: 'error', code: 'outcome_unknown' }],

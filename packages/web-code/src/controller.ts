@@ -2,7 +2,7 @@
 // AtlasConnection，维持可观察模型（ObservableSnapshot 形——web-slots
 // HostObservable 契约）。follow 切换即 abort 在途流（RF4）；一切适配器
 // fail-closed 语义经 projection.ts。
-import type { AtlasConnection, AtlasConnectionError, AtlasFollowHandle } from '@atlasweb/web-connection'
+import type { AskReceiptState, AtlasConnection, AtlasConnectionError, AtlasFollowHandle, TaskWriteOutcome } from '@atlasweb/web-connection'
 import type { ObservableSnapshot } from '@atlasweb/web-store'
 import { applyFollowEvent, emptyConversation, mergeProjectionPage, modelFromProjection, type ConversationModel } from './projection.ts'
 
@@ -33,6 +33,7 @@ export interface SessionListModel {
 export interface SidebarModel {
   status: 'idle' | 'loading' | 'ready' | 'error'
   error?: { code: string; message: string }
+  archives?: ReadonlySet<string>
   pins: Map<string, string>
   groups: Array<{ groupId: string; title: string; members: string[] }>
 }
@@ -185,11 +186,13 @@ export class WebCodeController {
   private readonly projectTasksSource = new Source<ProjectTasksPayload>({ state: 'unavailable' })
   private readonly taskExecutionsSource = new Source<{ state: string; records?: Array<Record<string, unknown>> }>({ state: 'unavailable' })
   private askPollWorkspace: string | null = null
-  readonly askFeedback = new Source<{ offline?: boolean; id?: string; status?: 'sending' | 'submitted' | 'closed' | 'unknown' | 'invalid' | 'unavailable' }>({})
+  readonly askFeedback = new Source<{ offline?: boolean; id?: string; status?: AskReceiptState | 'sending' | 'unknown' | 'invalid' | 'unavailable' }>({})
   private askSequence = 0
   private askApplied = 0
+  private dismissedAskReceipt?: string
   private resetQuestions() {
     ++this.askPollGeneration
+    this.dismissedAskReceipt = undefined
     this.askFeedback.set({})
     this.asksSource.set([])
   }
@@ -225,12 +228,16 @@ export class WebCodeController {
     this.targetMessage = this.targetMessageSource
   }
 
+  private listGeneration = 0
+
   /** Reload the session list (paged first page). */
   async refreshSessions(): Promise<void> {
+    const generation = ++this.listGeneration
     this.list.set({ ...this.list.getSnapshot(), status: 'loading' })
     this.pullSidebar() // W-SIDE-1 T1：并行拉（不 await——侧栏状态非阻断面）
     try {
       const { sessions } = await this.connection.listSessions()
+      if (generation !== this.listGeneration) return
       this.rows = sessions.map(row => {
         const record = row as Record<string, unknown>
         return {
@@ -244,7 +251,7 @@ export class WebCodeController {
       this.republishTitles()
     } catch (error) {
       const e = error as AtlasConnectionError
-      this.list.set({ status: 'error', error: errorFace(e), rows: [] })
+      if (generation === this.listGeneration) this.list.set({ status: 'error', error: errorFace(e), rows: this.rows })
     }
   }
 
@@ -253,17 +260,23 @@ export class WebCodeController {
    * error 态而列表本体照常（工单 §2：侧栏状态非阻断面）；既有 pins/groups
    * 保留（瞬态失败不空抛已投影面）。
    */
+  private sidebarGeneration = 0
+
   private async pullSidebar(): Promise<void> {
+    const generation = ++this.sidebarGeneration
     this.sidebarModel.set({ ...this.sidebarModel.getSnapshot(), status: 'loading' })
     try {
       const state = await this.connection.getSidebarState()
+      if (generation !== this.sidebarGeneration) return
       this.sidebarModel.set({
         status: 'ready',
+        archives: new Set(state.archives ?? []),
         pins: new Map(state.pins.map(pin => [pin.sessionId, pin.pinnedAt])),
         groups: state.groups,
       })
     } catch (error) {
       const e = error as AtlasConnectionError
+      if (generation !== this.sidebarGeneration) return
       const prev = this.sidebarModel.getSnapshot()
       this.sidebarModel.set({ ...prev, status: 'error', error: errorFace(e) })
     }
@@ -278,8 +291,8 @@ export class WebCodeController {
    * 零 pins 零 groups → 单 rest 区（装配面据此回落 undefined 扁平渲染）。
    */
   sections(): NavSection[] {
-    const rows = this.list.getSnapshot().rows
-    const { pins, groups } = this.sidebar.getSnapshot()
+    const { pins, groups, archives } = this.sidebar.getSnapshot()
+    const rows = this.list.getSnapshot().rows.filter(row => !archives?.has(row.id))
     const byId = new Map(rows.map(row => [row.id, row]))
     const grouped = new Set<string>()
     for (const group of groups) {
@@ -378,6 +391,12 @@ export class WebCodeController {
     }
   }
 
+  async archiveSession(sessionId: string, archived: boolean): Promise<void> {
+    if (!this.connection.setArchived) throw new Error('archive unavailable')
+    await this.connection.setArchived(sessionId, archived)
+    await this.pullSidebar()
+  }
+
   /** W-USE-2 T2（S3）：会话重命名——connection 派发 + 列表即时刷新。 */
   async renameSession(sessionId: string, title: string): Promise<void> {
     await this.connection.renameSession(sessionId, title)
@@ -446,13 +465,14 @@ export class WebCodeController {
     const sequence = ++this.askSequence
     const current = () => this.currentSessionId === sessionId && generation === this.askPollGeneration && sequence > this.askApplied
     try {
-      const receipts = new Map<string, 'submitted' | 'closed'>()
+      const receipts = new Map<string, AskReceiptState>()
       const asks = await this.connection.listPendingAsks(workspaceId, sessionId, (id, state) => receipts.set(id, state))
       if (!current()) return
       this.askApplied = sequence
       const feedback = this.askFeedback.getSnapshot()
       const disappeared = this.asksSource.getSnapshot().find(q => !asks.some(a => a.askId === q.askId))
-      const id = disappeared?.askId ?? feedback.id
+      const latest = asks.length === 0 ? [...receipts.keys()].at(-1) : undefined
+      const id = disappeared?.askId ?? feedback.id ?? (latest !== this.dismissedAskReceipt ? latest : undefined)
       const status = id && receipts.get(id)
       if (id && status) this.askFeedback.set({ id, status })
       else if (disappeared && feedback.status !== 'submitted') this.askFeedback.set({ id, status: 'unknown' })
@@ -477,8 +497,11 @@ export class WebCodeController {
   /** W-0140 卡 1：答案提交（成功即收敛拉取——表清投影即时消失；scope 快照
    *  常量——收敛 poll 用提交时域，防中途域切错配）。 */
   clearAskFeedback() {
-    const { status, offline } = this.askFeedback.getSnapshot()
-    if (status === 'closed' || status === 'submitted' || status === 'unavailable') this.askFeedback.set({ offline })
+    const { id, status, offline } = this.askFeedback.getSnapshot()
+    if (status && !['sending', 'unknown', 'invalid'].includes(status)) {
+      this.dismissedAskReceipt = id
+      this.askFeedback.set({ offline })
+    }
   }
 
   async answerAsk(askId: string, answers: Record<string, string>, annotations?: Record<string, Record<string, unknown>>): Promise<void> {
@@ -589,13 +612,13 @@ export class WebCodeController {
     } catch { /* 回读失败静默保留现快照（轮询面自愈） */ }
   }
 
-  async createProjectTask(workspaceId: string, input: { expectedRevision: number; subject: string; description?: string; owner?: string; blockedBy?: string[] }): Promise<{ state: string; taskId?: string; revision?: number; code?: string; currentRevision?: number }> {
+  async createProjectTask(workspaceId: string, input: { expectedRevision: number; subject: string; description?: string; owner?: string; blockedBy?: string[] }): Promise<TaskWriteOutcome> {
     const outcome = await this.connection.createProjectTask(workspaceId, input)
     await this.afterWriteRefresh(workspaceId, outcome)
     return outcome
   }
 
-  async updateProjectTask(workspaceId: string, input: { expectedRevision: number; taskId: string; patch: { subject?: string; description?: string; owner?: string; status?: string } }): Promise<{ state: string; taskId?: string; revision?: number; code?: string; currentRevision?: number }> {
+  async updateProjectTask(workspaceId: string, input: { expectedRevision: number; taskId: string; patch: { subject?: string; description?: string; owner?: string; status?: string } }): Promise<TaskWriteOutcome> {
     const outcome = await this.connection.updateProjectTask(workspaceId, input)
     await this.afterWriteRefresh(workspaceId, outcome)
     return outcome
@@ -618,7 +641,9 @@ export class WebCodeController {
     // S5：过渡面带 loading 在途标记（replay 载荷落地/错误/分页行进即清——
     // 后续 model.set 全部以 emptyConversation()（loading:false）为基底构造，
     // 故此处 true 无需对称清理点）。
-    this.model.set({ ...emptyConversation(), sessionId, status: 'replay', loading: true })
+    const previous = reopening ? this.model.getSnapshot() : emptyConversation()
+    this.model.set({ ...previous, sessionId, status: reopening && previous.messages.length ? 'reset' : 'replay',
+      loading: true, error: undefined })
     let replayed: ConversationModel
     try {
       const { projection } = await this.connection.replaySession(sessionId)
@@ -632,7 +657,7 @@ export class WebCodeController {
         return
       }
       if (generation === this.pumpGeneration) {
-        this.model.set({ ...emptyConversation(), sessionId, status: 'error', error: errorFace(error), messages: [] })
+        this.model.set({ ...previous, sessionId, status: 'error', loading: false, error: errorFace(error) })
       }
       return
     }

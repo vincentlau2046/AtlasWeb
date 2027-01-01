@@ -175,7 +175,7 @@ describe('W43a complete 校验族（非空 / ≤65536 UTF-8 字节 / version = �
   })
 
   test('fixture 自洽腿：格① version = content 原始字节 SHA-256 小写 hex（重算恒等）', () => {
-    expect(SHIKAN_ARM_COMPLETE.plan.version).toBe(sha256hex(SHIKAN_ARM_COMPLETE.plan.content))
+    expect(sha256hex(SHIKAN_ARM_COMPLETE.plan.content)).toBe(SHIKAN_ARM_COMPLETE.plan.version)
     expect(SHIKAN_ARM_COMPLETE.plan.version).toMatch(/^[0-9a-f]{64}$/)
   })
 
@@ -312,9 +312,10 @@ describe('W43a pending 挂起位（CP0 pending 样本 = 格① 活体——验�
     const req = parseArm(SHIKAN_ARM_COMPLETE)
     const preview = readApprovalPreview(req!.toolName, req!.v2?.kind, req!.inputDigest, undefined, req!.reason, req!.v2?.plan)
     expect(preview.canApprove).toBe(true) // 挂起待决——验证面放行呈现，裁决归 kernel
-    const view = preview.plan as Record<string, unknown>
-    expect(view.decision).toBeUndefined()
-    expect(view.settled).toBeUndefined()
+    const view = preview.plan
+    if (view === undefined) throw new Error('expected a plan preview')
+    expect('decision' in view).toBe(false)
+    expect('settled' in view).toBe(false)
     expect(Object.keys(view).sort()).toEqual(['canApprove', 'content', 'contentState', 'digestState', 'kind', 'version']) // 键闭集
   })
 })

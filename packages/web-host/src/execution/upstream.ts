@@ -74,9 +74,10 @@ export type SpawnSeam = (
   command: string,
   args: readonly string[],
   options: { cwd: string; signal?: AbortSignal; stdio?: ['pipe', 'pipe', 'pipe']; detached?: boolean },
-) => Pick<ChildProcess, 'stdout' | 'stderr' | 'stdin' | 'on' | 'kill'>
+) => Pick<ChildProcess, 'stdout' | 'stderr' | 'stdin' | 'on' | 'kill'> & Partial<Pick<ChildProcess, 'pid'>>
 
 import { relative, resolve } from 'node:path'
+import { realpath } from 'node:fs/promises'
 import { deliveryPath, withTurnDiff } from './turnDiff'
 import { randomUUID } from 'node:crypto'
 import { refreshPersonalConfig } from '../personalMode'
@@ -85,20 +86,37 @@ import { readPermissionReceipt, queryPermissionCapabilities, permissionCommand, 
 import { readApprovalPreview, readRuleOffer, type ApprovalPreview, type RuleScope, type RuleResult } from './approvalPreview'
 import { readTaskSnapshot, supportsAskChannel, supportsTaskAndApprovalWire, taskSessionId } from './taskSnapshot'
 import { observedModels, queryModels, supportsModelContract } from './modelChoices'
+import { bindTurnEvidence, queryTurnEvidenceCapabilities, supportsHistoryNodeFork, readTurnEvidence, saveTurnBinding, type AskEngineReceipt } from './webTurnEvidence'
+
+import { createTurnSteering } from './turnSteering'
+import { createReviewStore, readReviewFile, readReviewReceipt, supportsReviewReceipt, type Review } from './reviews'
+
+type ReviewBinding = { root: string; entry: Review }
+type QueuedPrompt = { text: string; appendix: string }
+type QueueDraft = { turnId: string; draftId: string; text: string; revision: number; editable: boolean }
+type QueueEdit = { workspaceId: string; sessionId: string; turnId: string; draftId: string; text: string; expectedRevision: number }
 
 export interface ExecutionUpstream {
+  actorId?: () => string
+  reviews?: ReturnType<typeof createReviewStore>
   deliveryInstance?: string
-  startSession?(workspaceId: string, text: string, model?: string, mode?: PermissionMode, forkFromSessionId?: string): Promise<{ sessionId: string }>
+  turnEvidence?: (workspaceId: string, sessionId: string) => ReturnType<typeof readTurnEvidence>
+  turnSteering?: ReturnType<typeof createTurnSteering>
+  steerAvailable?: (workspaceId: string) => Promise<boolean>
+  forkAnchorAvailable?: (workspaceId: string) => Promise<boolean>
+  startSession?(workspaceId: string, text: string, model?: string, mode?: PermissionMode, forkFromSessionId?: string, forkAtMessageId?: string): Promise<{ sessionId: string }>
   taskSnapshot?: (workspace: string, session: string) => ReturnType<typeof readTaskSnapshot>
   queryModels?: (workspaceId: string, ref?: string) => ReturnType<typeof queryModels>
   /** W-0140 卡 1：AC-06 ask 事件订阅（onAskRequest 扇出；退订函数返回）。 */
-  onAskClosed?: (callback: (workspace: string, session: string, id: string) => void) => void
+  onAskClosed?: (callback: (workspace: string, session: string, id: string, state?: AskEngineReceipt) => void) => void
   onAskRequests?: (cb: (workspace: string, session: string, entry: { askId: string; toolName: string; questions: ReadonlyArray<Record<string, unknown>>; sessionId?: string }) => void) => () => void
   /** W-0140 卡 1：答案回写委派（askId 全局唯一——ws/sid 域校验在 routes）。 */
   answerAsk?: (workspaceId: string, sessionId: string, askId: string, payload: { answers: Record<string, string>; annotations?: Record<string, Record<string, unknown>> }) => 'settled' | 'alreadyAnswered' | 'unknown'
   permissionCapabilities?: (workspace: string) => Promise<PermissionCapabilities | undefined>
   bypassAvailable?: (workspace: string) => Promise<boolean>
-  handleSubmit?: (command: WebExecutionCommand, mode: PermissionMode, model?: string) => Promise<ExecutionResult>
+  handleSubmit?: (command: WebExecutionCommand, mode: PermissionMode, model?: string, review?: ReviewBinding, prompt?: QueuedPrompt) => Promise<ExecutionResult>
+  queuedDrafts?: (workspaceId: string, sessionId: string, ids: readonly string[]) => QueueDraft[]
+  editQueuedDraft?: (edit: QueueEdit) => QueueDraft | 'started' | 'stale' | 'readOnly' | 'invalidText'
   observedPermission?: (workspace: string, session: string, turn?: string) => string | undefined
   permissionRules?: (workspace: string, ruleId?: string) => Promise<unknown>
   stageRule?: (ws: string, session: string, turn: string, ref: string, scope: RuleScope) =>
@@ -190,16 +208,22 @@ export function createSpawnCliTurnRunner(options: {
   askBridge?: AskChannelBridge
   /** 单测 seam（组合根缺省真体——同 F2 形）。 */
   checkCli?: typeof checkCli
+  turnEvidenceCapabilities?: typeof queryTurnEvidenceCapabilities
+  evidenceStorage?: { directory: string; instance: string }
   livePreviews?: Map<string, ApprovalPreview>
   ruleSavers?: Map<string, (scope: RuleScope) => { result: Promise<RuleResult>; undo(): void } | undefined>
   enableModelMetadata?: boolean
   saveModels?: (workspace: string, session: string, models: string[]) => void
   modelForTurn?: (bind: Parameters<ExecutionTurnRunner>[0]['bind']) => string | undefined
+  reviewForTurn?: (bind: Parameters<ExecutionTurnRunner>[0]['bind']) => ReviewBinding | undefined
+  reviewStore?: ReturnType<typeof createReviewStore>
   takeNewSession?: (id: string) => boolean
   /** d1-fix 修形 A：fork 首轮感知（id → 源会话）——spawn 携 `--resume <源>
    *  --fork-session --session-id <预派>`（0.1.157 同 consum honoring 实证
    *  2026-12-21）→ kernel runTurn 全链（审批/增量/decide 自然接通）。 */
   forkForSession?: (id: string) => string | undefined
+  forkAnchorForSession?: (id: string) => string | undefined
+  turnSteering?: ReturnType<typeof createTurnSteering>
   workspaceDir: (workspaceId: string) => string | undefined
   spawn?: SpawnSeam
   cliPath?: string
@@ -214,7 +238,7 @@ export function createSpawnCliTurnRunner(options: {
   taskExecutionFor?: (workspaceId: string, sessionId: string) => TaskExecutionBinding | undefined
   /** CE2 trust 门前置 seam（缺省真体 = probeWorkspaceTrust(cliPath)——单测
    *  注入三态）。仅 taskExecutionFor 命中时调用（普通回合零开销）。 */
-  trustProbe?: (cwd: string) => Promise<TrustProbeResult>
+  trustProbe?: ExecutionUpstreamOptions['trustProbe']
   /** CE2 launch 登记面（卡 2 三元组核对消费基座）：kernel turnId（`turn-<n>`
    *  计数器形，非 uuid）↔ CE2 executionId/turnId（uuid 八段——案 A argv
    *  fail-closed 形）关联。 */
@@ -241,8 +265,15 @@ export function createSpawnCliTurnRunner(options: {
       throw new Error(`workspace "${deps.bind.workspaceId}" not granted (runTurn cwd unresolvable)`)
     }
     const model = options.modelForTurn?.(deps.bind)
+    const firstTurn = options.takeNewSession?.(deps.bind.sessionId) === true
+    const forkFrom = options.forkForSession?.(deps.bind.sessionId)
+    const forkAt = options.forkAnchorForSession?.(deps.bind.sessionId)
+    if (forkAt && !await supportsHistoryNodeFork(cliPath, dir)) throw new Error('forkAnchorUnavailable')
     const version = options.enableModelMetadata ? (await (options.checkCli ?? checkCli)(cliPath)).version : undefined
     const metadata = supportsModelContract(version)
+    // These CLI versions replay assistant rows from the inherited history before the result.
+    // The result carries the final assistant text for this turn.
+    const useResultText = (version === '0.1.181' || version === '0.1.182') && (!firstTurn || forkFrom !== undefined)
     const selectedPermission = options.permissionMode?.(deps.bind) ?? 'default'
     const caps = supportsPermissionRules(version) && options.capabilities ? await options.capabilities(deps.bind.workspaceId) : undefined
     if (selectedPermission === 'auto' && (!caps?.auto || (model && caps.model !== model))) throw new Error('permissionModeUnavailable')
@@ -250,8 +281,7 @@ export function createSpawnCliTurnRunner(options: {
       throw new Error('permissionModeUnavailable')
     }
     const taskOptIn = supportsTaskAndApprovalWire(version) && taskSessionId.test(deps.bind.sessionId)
-      && (options.takeNewSession?.(deps.bind.sessionId)
-        || (await readTaskSnapshot(cliPath, dir, deps.bind.sessionId)).state === 'ready')
+      && (firstTurn || (await readTaskSnapshot(cliPath, dir, deps.bind.sessionId)).state === 'ready')
     // W-0144 CE2 卡 1：任务绑定回合判定 + trust 门前置（裁定③——非 trusted
     // 分立显文零 spawn，禁静默失败；probe 仅命中时调用，普通回合零开销）。
     const taskExecution = options.taskExecutionFor?.(deps.bind.workspaceId, deps.bind.sessionId)
@@ -260,6 +290,9 @@ export function createSpawnCliTurnRunner(options: {
       const trust = await (options.trustProbe ?? ((cwd: string) => probeWorkspaceTrust(cliPath, cwd)))(dir)
       if (trust !== 'trusted') throw new Error('taskExecutionTrustRequired')
     }
+    const askChannel = supportsAskChannel(version)
+    const evidenceCaps = options.turnEvidenceCapabilities
+      ? await options.turnEvidenceCapabilities(cliPath, dir) : undefined
     if (deps.signal.aborted) return 'cancelled'
     // CE2 launch 臂（续）：ids 宿主生成（案 A——kernel turnId = `turn-<n>`
     // 计数器形非 uuid，argv turn_id 独立 randomUUID；kernel 关联经登记面）。
@@ -275,6 +308,26 @@ export function createSpawnCliTurnRunner(options: {
     }
     options.savePermission?.(deps.bind.workspaceId, deps.bind.sessionId, undefined, deps.bind.turnId)
     options.saveModels?.(deps.bind.workspaceId, deps.bind.sessionId, [])
+    const review = options.reviewForTurn?.(deps.bind)
+    const evidence = bindTurnEvidence(evidenceCaps && {
+      diagnostic: askChannel && evidenceCaps.diagnostic, end: askChannel && evidenceCaps.end,
+      consumed: askChannel && evidenceCaps.consumed, record: !!options.evidenceStorage && evidenceCaps.record,
+      // Review receipts attribute edits to one versioned review instruction.
+      steer: !review && !!options.turnSteering && evidenceCaps.steer === true,
+    }, caps?.workspaceId, deps.bind.sessionId, launchRecord?.turnId)
+    if (evidence?.binding && options.evidenceStorage) {
+      saveTurnBinding(options.evidenceStorage.directory, dir, {
+        ...evidence.binding, instance: options.evidenceStorage.instance, kernelTurnId: deps.bind.turnId,
+      })
+    }
+    const reviewContract = review && await supportsReviewReceipt(cliPath, dir)
+    if (deps.signal.aborted) return 'cancelled'
+    if (review && (await realpath(dir) !== review.root || !await options.reviewStore?.versionMatches(review.root, review.entry))) {
+      options.reviewStore?.finish(review.root, deps.bind.sessionId, review.entry, 'stale', deps.bind.turnId)
+      return 'failed'
+    }
+    if (deps.signal.aborted) return 'cancelled'
+    let reviewReceipt: ReturnType<typeof readReviewReceipt>
     const child = doSpawn(
       spawnTarget.command,
       // W1-a（0.1.129 呈批书 §2，批复 @af5684e9）：追加 --approval-channel=
@@ -286,11 +339,11 @@ export function createSpawnCliTurnRunner(options: {
         ...spawnTarget.argsPrefix,
         '-p',
         deps.text,
-        ...(options.forkForSession?.(deps.bind.sessionId) !== undefined
+        ...(forkFrom !== undefined
           ? // d1-fix 修形 A：fork 首轮三元组 + 强制 id（宿主预派 = kernel bind
             // 同源——引擎事件全绑预派 id，审批链/回执/会话重绑零分裂）。
-            ['--resume', options.forkForSession(deps.bind.sessionId)!, '--fork-session', '--session-id', deps.bind.sessionId]
-          : [options.takeNewSession?.(deps.bind.sessionId) ? '--session-id' : '--resume', deps.bind.sessionId]),
+            ['--resume', forkFrom, '--fork-session', '--session-id', deps.bind.sessionId, ...(forkAt ? ['--resume-session-at', forkAt] : [])]
+          : [firstTurn ? '--session-id' : '--resume', deps.bind.sessionId]),
         ...(model ? ['--model', model] : []),
         ...(selectedPermission !== 'default' ? ['--permission-mode', selectedPermission] : []),
         ...(metadata ? ['--model-metadata-version', '1'] : []),
@@ -302,7 +355,12 @@ export function createSpawnCliTurnRunner(options: {
         'stream-json',
         // W-0140 卡 1：AC-06 答案通道（版本门降级兼容——0.1.162 起有此 flag，
         // 旧引擎 unknown arg 语法错；supportsAskChannel 同族形 cliHealth）。
-        ...(supportsAskChannel(version) ? ['--ask-channel', 'stream-json'] : []),
+        ...(askChannel ? ['--ask-channel', 'stream-json'] : []),
+        ...(evidence?.args ?? []),
+        ...(reviewContract ? ['--web-review-request', JSON.stringify({
+          v: 1, review_id: review.entry.id, session_id: deps.bind.sessionId,
+          path: review.entry.path, expected_sha256: review.entry.expected,
+        })] : []),
         // W-0144 CE2 卡 1：task_execution 五旗标（§1 argv 冻结形——纯函数域
         // 原子发射；同现同缺宿主侧保证 + 同 owner 重入幂等 = schema §2）。
         ...(launchRecord !== undefined
@@ -326,10 +384,14 @@ export function createSpawnCliTurnRunner(options: {
       { cwd: dir, signal: deps.signal, stdio: ['pipe', 'pipe', 'pipe'], detached: true },
     )
     rider.register(child.pid)
+    const steering = evidence?.steer && evidence.binding && child.stdin
+      ? options.turnSteering?.connect(deps.bind, evidence.binding, (line, failed) => {
+        child.stdin?.write(line, error => { if (error) failed() })
+      }) : undefined
     // 子进程先死 + 迟到决策行写 → EPIPE 异步事件（uncaught 风险）；消费丢弃
     // ——kernel 已 settle（终态恰一个），决策行丢失方向 = 引擎收不到即
     // fail-closed deny（C1-e），无害。
-    child.stdin?.on('error', () => bridge.clearChild(child))
+    child.stdin?.on('error', () => bridge.clearChild(child, evidence?.reportsAskState ? 'channelError' : undefined))
     // stdout 增量 → emitDelta（stream-json 按行解析 assistant text 块；
     // 非法行跳过——CLI stderr 混流不腐蚀回合记录）；approval_request 行
     // → kernel 审批链（W1-b：decide 经 kernel requestApproval 权威，runner
@@ -424,6 +486,7 @@ export function createSpawnCliTurnRunner(options: {
       while ((idx = lineBuf.indexOf('\n')) >= 0) {
         const line = lineBuf.slice(0, idx)
         lineBuf = lineBuf.slice(idx + 1)
+        if (steering?.handleLine(line)) continue
         const approvalReq = streamJsonApprovalRequest(line)
         if (approvalReq !== null) {
           void handleApprovalRequest(approvalReq)
@@ -432,12 +495,19 @@ export function createSpawnCliTurnRunner(options: {
         // W-0140 卡 1：AC-06 分派（approval 分派后置——双向反集读序）：
         // ask_user_request → pending 表 + onAskRequest 转发（载荷透传零改写）；
         // 答案回写 = askAnswerer 入口（allowedKeys 白名单构造）。
+        if (reviewContract && !reviewReceipt) {
+          reviewReceipt = readReviewReceipt(line, review.entry, deps.bind.sessionId)
+          if (reviewReceipt) continue
+        }
+        if (evidence?.readAsk(line, (id, state) =>
+          !deps.signal.aborted && bridge.onEngineReceipt(child, id, state))) continue
         const askReq = streamJsonAskRequest(line)
         if (askReq !== null) {
           // 域绑定 tuple 存宿主权威 bind（非引擎行回显 session_id——伪造面归零）；
           // close 后零入表（亡进程 stdin 写假 settled 面收口）。
-          if (!childClosed) {
-            if (!bridge.onEngineAsk({ child, workspaceId: deps.bind.workspaceId, sessionId: deps.bind.sessionId, askReq })) continue
+          if (!childClosed && !deps.signal.aborted) {
+            if (evidence?.reportsAskState && askReq.sessionId !== deps.bind.sessionId) continue
+            if (!bridge.onEngineAsk({ child, workspaceId: deps.bind.workspaceId, sessionId: deps.bind.sessionId, askReq, awaitsReceipt: evidence?.consumed })) continue
             options.onAskRequest?.(deps.bind.workspaceId, deps.bind.sessionId,
               { askId: askReq.askId, toolName: askReq.toolName, questions: askReq.questions, sessionId: askReq.sessionId })
           }
@@ -498,9 +568,14 @@ export function createSpawnCliTurnRunner(options: {
         // 后引擎 ~7s 自然退 code=0，stdio 'ignore' 形同。0.1.128 时代
         // stdin='ignore' 无此面。
         if (streamJsonResult(line)) {
+          steering?.close()
           const result = JSON.parse(line)
           if (metadata) options.saveModels?.(deps.bind.workspaceId, deps.bind.sessionId, observedModels(result.modelMetadata))
           failedResult = result.is_error === true
+          if (useResultText && result.session_id === deps.bind.sessionId &&
+              result.subtype === 'success' && !failedResult && typeof result.result === 'string' && result.result.trim()) {
+            deps.emitDelta(result.result)
+          }
           if (failedResult) issue = startupIssue(line.slice(0, 8192))
           // W45 卡 1 CS2b：permission_denials 记账面 additive auto_failure_kind
           // 读数（B-form——approval_denied 零涉守恒，kind 字段不入硬拒绝载荷）。
@@ -531,8 +606,10 @@ export function createSpawnCliTurnRunner(options: {
             options.savePermission?.(deps.bind.workspaceId, deps.bind.sessionId, 'failed:' + receipt.failed, deps.bind.turnId)
           } else options.savePermission?.(deps.bind.workspaceId, deps.bind.sessionId, receipt.mode, deps.bind.turnId)
         }
-        const text = streamJsonTextDelta(line)
-        if (text !== null) deps.emitDelta(text)
+        if (!useResultText) {
+          const text = streamJsonTextDelta(line)
+          if (text !== null) deps.emitDelta(text)
+        }
       }
     })
     // stderr 消费腿（终审 Issue 2）：--verbose 引擎 stderr 若只 pipe 不读，
@@ -554,6 +631,8 @@ export function createSpawnCliTurnRunner(options: {
     // settleTurn 为准，恰一个）。W-DLV-1 T3：组杀单点并列（TERM→宽限→KILL
     // 达工具孙树；child.kill 直子面保留——fake 子无 pid 形零破坏）。
     const onAbort = (): void => {
+      steering?.close()
+      bridge.clearChild(child, evidence?.reportsAskState ? 'cancelled' : undefined)
       child.kill?.()
       if (child.pid !== undefined) void rider.killGroup(child.pid)
     }
@@ -563,8 +642,19 @@ export function createSpawnCliTurnRunner(options: {
       child.on('error', () => resolve(-1))
     })
     deps.signal.removeEventListener('abort', onAbort)
+    steering?.close()
+    bridge.clearChild(child)
     rider.unregister(child.pid)
     if (deps.signal.aborted) return 'cancelled'
+    if (review) {
+      const current = await readReviewFile(review.root, review.entry.path)
+      const verified = reviewReceipt?.after && reviewReceipt.after === current?.hash
+      const status = reviewReceipt?.status === 'stale' ? 'stale'
+        : reviewReceipt?.status === 'failed' ? 'failed'
+        : exitCode !== 0 || failedResult ? 'failed'
+        : verified ? reviewReceipt!.status : 'unverified'
+      options.reviewStore?.finish(review.root, deps.bind.sessionId, review.entry, status, deps.bind.turnId, current?.hash)
+    }
     if (permissionFailed) throw new Error('permissionModeUnavailable')
     // W-0144 CE2 卡 1：launch 失败分立（§2 钉 b——exit 1 + stderr 单行 reason
     // 闭集 = 分立错误形，零误判普通 issue；reason→显文映射正典在域内）。
@@ -572,7 +662,12 @@ export function createSpawnCliTurnRunner(options: {
       const launchReason = taskExecution !== undefined ? parseLaunchFailure(diagnostics) : null
       if (launchReason !== null) throw launchFailureError(launchReason, diagnostics)
     }
-    if (exitCode !== 0) issue ??= startupIssue(diagnostics)
+    if (exitCode !== 0) {
+      if (forkAt && /history_node_fork:(?:invalid_options|source_unavailable|node_unavailable|target_exists|target_unavailable)\b/.test(diagnostics)) {
+        throw new Error('invalidForkAnchor')
+      }
+      issue ??= startupIssue(diagnostics)
+    }
     if (issue) throw new Error(issue)
     return exitCode === 0 && !failedResult ? 'completed' : 'failed'
   }
@@ -637,26 +732,34 @@ export interface StreamJsonAskRequest {
 export interface AskChannelBridge {
   /** 引擎 ask 行入表 + 转发（sessionId = 宿主权威 bind sid；creator 轮回执
    *  前唯一域锚 = 引擎行回显 session_id——与回执 sessionId 同值）。 */
-  onEngineAsk(input: { child: ReturnType<SpawnSeam>; workspaceId: string; sessionId: string; askReq: StreamJsonAskRequest }): boolean
+  onEngineAsk(input: { child: ReturnType<SpawnSeam>; workspaceId: string; sessionId: string; askReq: StreamJsonAskRequest; awaitsReceipt?: boolean }): boolean
+  onEngineReceipt(child: ReturnType<SpawnSeam>, askId: string, state: AskEngineReceipt): boolean
   /** 答案回写（域绑定三防镜像——settled 一次性/tuple 复核/白名单构造）。 */
   settle(workspaceId: string, sessionId: string, askId: string, payload: { answers: Record<string, string>; annotations?: Record<string, Record<string, unknown>> }): 'settled' | 'alreadyAnswered' | 'unknown'
   /** child close 清 pending（EOF/引擎亡 → ask 失败随回合亡，无默认代选）。 */
-  clearChild(child: ReturnType<SpawnSeam>): void
+  clearChild(child: ReturnType<SpawnSeam>, state?: AskEngineReceipt): void
 }
 
-export function createAskChannelBridge(closed?: (ws: string, sid: string, id: string) => void): AskChannelBridge {
-  const pendingAsks = new Map<string, { child: ReturnType<SpawnSeam>; workspaceId: string; sessionId: string }>()
+export function createAskChannelBridge(closed?: (ws: string, sid: string, id: string, state?: AskEngineReceipt) => void): AskChannelBridge {
+  const pendingAsks = new Map<string, { child: ReturnType<SpawnSeam>; workspaceId: string; sessionId: string; awaitsReceipt?: boolean }>()
   // settled 墓碑带域 tuple——**权威先于 pending**（安全审查 MEDIUM 修形）：
   // settled 后引擎重发同 ask_id（刷新恢复幂等形）→ onEngineAsk 忽略（不回
   // 表）→ settle 恒走 tomb（同域 409 一次性镜像/异域 unknown 零存在性泄漏，
   // routes 层 tombstone 镜像同形）——resolved 集合一次性无回归窗。
   const settledAsks = new Map<string, { workspaceId: string; sessionId: string }>()
   return {
-    onEngineAsk({ child, workspaceId, sessionId, askReq }) {
+    onEngineAsk({ child, workspaceId, sessionId, askReq, awaitsReceipt }) {
       const existing = pendingAsks.get(askReq.askId)
       if (existing && (existing.child !== child || existing.workspaceId !== workspaceId || existing.sessionId !== sessionId)) return false
       if (settledAsks.has(askReq.askId) || child.stdin?.destroyed || child.stdin?.writableEnded) return false // settled 权威——重发零入表
-      pendingAsks.set(askReq.askId, { child, workspaceId, sessionId })
+      pendingAsks.set(askReq.askId, { child, workspaceId, sessionId, awaitsReceipt })
+      return true
+    },
+    onEngineReceipt(child, askId, state) {
+      const pending = pendingAsks.get(askId)
+      if (pending?.child !== child || (state === 'consumed' && !settledAsks.has(askId))) return false
+      pendingAsks.delete(askId)
+      closed?.(pending.workspaceId, pending.sessionId, askId, state)
       return true
     },
     settle(workspaceId, sessionId, askId, payload) {
@@ -682,20 +785,21 @@ export function createAskChannelBridge(closed?: (ws: string, sid: string, id: st
       // backpressure（数据已入缓冲接受，非失败）→ settled 零重试**（exactly-
       // once：false 重试 = 双写违规，安全审查 R3-MEDIUM 修形）。
       const sink = pending.child.stdin
-      if (sink === undefined || sink.writableEnded || sink.destroyed) return 'unknown'
+      if (!sink || sink.writableEnded || sink.destroyed) return 'unknown'
       try {
         sink.write(`${JSON.stringify(response)}\n`)
       } catch {
         return 'unknown'
       }
-      pendingAsks.delete(askId)
+      if (!pending.awaitsReceipt) pendingAsks.delete(askId)
       settledAsks.set(askId, { workspaceId, sessionId })
       return 'settled'
     },
-    clearChild(child) {
+    clearChild(child, state) {
       for (const [askId, p] of pendingAsks) if (p.child === child) {
         pendingAsks.delete(askId)
-        closed?.(p.workspaceId, p.sessionId, askId)
+        closed?.(p.workspaceId, p.sessionId, askId,
+          state ?? (settledAsks.has(askId) ? 'unconfirmed' : undefined))
       }
     },
   }
@@ -877,6 +981,8 @@ export function createSpawnCliSessionCreator(options: {
   /** checkCli seam（缺省真体——单测注入；creator version 行原为模块真体硬调——
    *  seam 缺席 = 单测 5s execFile 外呼挂/误探全局件，同 runner checkCli 形）。 */
   checkCli?: typeof checkCli
+  turnEvidenceCapabilities?: typeof queryTurnEvidenceCapabilities
+  evidenceStorage?: { directory: string; instance: string }
 }): SessionCreator {
   const doSpawn = options.spawn ?? nodeSpawn
   const cliPath = options.cliPath ?? 'atlas'
@@ -912,6 +1018,16 @@ export function createSpawnCliSessionCreator(options: {
     // fail-closed issue）。ask 行域校验：session_id ≠ 预派 = 伪冒/异派 →
     // 零入表零转发。
     const preassignedSid = supportsAskChannel(version) ? randomUUID() : undefined
+    const evidenceCaps = preassignedSid && options.turnEvidenceCapabilities
+      ? await options.turnEvidenceCapabilities(cliPath, dir) : undefined
+    const evidence = bindTurnEvidence(evidenceCaps && {
+      ...evidenceCaps, record: !!options.evidenceStorage && evidenceCaps.record,
+    }, caps?.workspaceId, preassignedSid)
+    if (evidence?.binding && options.evidenceStorage) {
+      saveTurnBinding(options.evidenceStorage.directory, dir, {
+        ...evidence.binding, instance: options.evidenceStorage.instance,
+      })
+    }
     const child = doSpawn(
       spawnTarget.command,
       // 无 --resume：新会话语义（格 5）。--output-format/--verbose/
@@ -935,13 +1051,14 @@ export function createSpawnCliSessionCreator(options: {
         // 安全审查 HIGH 修形：ask 门真时预派 --session-id（域锚宿主权威）。
         ...(supportsAskChannel(version) ? ['--ask-channel', 'stream-json'] : []),
         ...(preassignedSid !== undefined ? ['--session-id', preassignedSid] : []),
+        ...(evidence?.args ?? []),
       ],
       // W-DLV-1 T3：detached 同 runTurn 形（创建回合同属收尸面——宿主退出
       // 钩子经注册表组杀，创建中引擎不漏）。POSIX-only 既设。
       { cwd: dir, stdio: ['pipe', 'pipe', 'pipe'], detached: true },
     )
     rider.register(child.pid)
-    child.stdin?.on('error', () => bridge.clearChild(child))
+    child.stdin?.on('error', () => bridge.clearChild(child, evidence?.reportsAskState ? 'channelError' : undefined))
     // W-0140 安全审查 MEDIUM 修形伴生守卫：close 后 ask 行零入表（同 runner 形）。
     let childClosed = false
     child.on('close', () => { childClosed = true })
@@ -977,11 +1094,13 @@ export function createSpawnCliSessionCreator(options: {
         // W-0140 卡 1 修形：创建轮 ask 分派（approval 分派后置同 runTurn 形）。
         // 安全审查 HIGH 修形：域锚 = 宿主预派 sid；引擎行 session_id ≠ 预派
         //（伪冒/异派/旧引擎自派）→ fail-closed 零入表零转发。
+        if (evidence?.readAsk(line, (id, state) =>
+          !childClosed && bridge.onEngineReceipt(child, id, state))) continue
         const askReq = streamJsonAskRequest(line)
         if (askReq !== null) {
           if (childClosed) continue // close 后零入表（亡进程 stdin 写假 settled 面收口）
           if (preassignedSid !== undefined && askReq.sessionId === preassignedSid) {
-            if (!bridge.onEngineAsk({ child, workspaceId: input.workspaceId, sessionId: preassignedSid, askReq })) continue
+            if (!bridge.onEngineAsk({ child, workspaceId: input.workspaceId, sessionId: preassignedSid, askReq, awaitsReceipt: evidence?.consumed })) continue
             options.onAskRequest?.(input.workspaceId, preassignedSid,
               { askId: askReq.askId, toolName: askReq.toolName, questions: askReq.questions, sessionId: askReq.sessionId })
           }
@@ -1085,9 +1204,20 @@ export function createExecutionUpstream(options: ExecutionUpstreamOptions): Exec
     if (recentModels.size > 512) recentModels.delete(recentModels.keys().next().value!)
   }
   const newSessions = new Set<string>()
-  type TurnSelection = { mode: PermissionMode; model?: string }
+  type TurnSelection = {
+    mode: PermissionMode
+    model?: string
+    review?: ReviewBinding
+    draft?: QueuedPrompt & { id: string; revision: number; prompt?: string }
+  }
   const submitting = new Map<string, TurnSelection>()
   const queuedSelections = new Map<string, TurnSelection>()
+  const waiting = new Set<string>()
+  const queueDraft = (turnId: string, selection: TurnSelection): QueueDraft | undefined =>
+    selection.draft && {
+      turnId, draftId: selection.draft.id, text: selection.draft.text, revision: selection.draft.revision,
+      editable: !selection.review && selection.mode !== 'bypassPermissions',
+    }
   const selectionKey = (bind: { workspaceId: string; sessionId: string }, id?: string) =>
     JSON.stringify([bind.workspaceId, bind.sessionId, id])
   const permissionCapabilities = async (ws: string) => {
@@ -1098,13 +1228,19 @@ export function createExecutionUpstream(options: ExecutionUpstreamOptions): Exec
   // W-0140 卡 1 修形：ask 通道桥单例（runner/creator 双 spawn 面共享——
   // 活体 argv 实锤首个 turn 走 creator 面，单 runner 表 = 创建轮 ask 结构性
   // 死）。answerAsk 委派 bridge.settle 单点（域绑定三防/白名单/一次性）。
-  let notifyClosed: ((ws: string, sid: string, id: string) => void) | undefined
-  const askBridge = createAskChannelBridge((ws, sid, id) => notifyClosed?.(ws, sid, id))
+  let notifyClosed: ((ws: string, sid: string, id: string, state?: AskEngineReceipt) => void) | undefined
+  const askBridge = createAskChannelBridge((ws, sid, id, state) => notifyClosed?.(ws, sid, id, state))
+  const evidenceStorage = options.deliveryStorage ? { directory: options.deliveryStorage, instance: randomUUID() } : undefined
+  const deliveryInstance = evidenceStorage?.instance
+  const turnSteering = createTurnSteering()
+  const reviews = evidenceStorage && createReviewStore(evidenceStorage.directory, evidenceStorage.instance)
   const makeRunner = (first: boolean) => createSpawnCliTurnRunner({
     takeNewSession: () => first,
-    ...(!options.spawn ? { capabilities: permissionCapabilities } : {}),
+    ...(!options.spawn ? { capabilities: permissionCapabilities, turnEvidenceCapabilities: queryTurnEvidenceCapabilities, evidenceStorage } : {}),
     permissionMode: bind => queuedSelections.get(selectionKey(bind, bind.turnId))?.mode ?? 'default',
     modelForTurn: bind => queuedSelections.get(selectionKey(bind, bind.turnId))?.model,
+    reviewStore: reviews,
+    reviewForTurn: bind => queuedSelections.get(selectionKey(bind, bind.turnId))?.review,
     ...(!options.spawn ? { enableModelMetadata: true, saveModels, livePreviews, ruleSavers, savePermission } : {}),
     saveApprovalDenied: recordApprovalDenied,
     saveAutoFailure: recordAutoFailure,
@@ -1112,7 +1248,9 @@ export function createExecutionUpstream(options: ExecutionUpstreamOptions): Exec
     // 快照 = routes 订阅 mutate 前的 undefined 键缺席，runner ask 转发死链）。
     onAskRequest: (ws, sid, entry) => options.onAskRequest?.(ws, sid, entry),
     askBridge,
-    forkForSession: id => forkTurns.get(id),
+    forkForSession: id => forkTurns.get(id)?.source,
+    forkAnchorForSession: id => forkTurns.get(id)?.at,
+    turnSteering,
     // W-0144 CE2 卡 4 前置：任务执行意图读面（组合根 take 闭包——两 runner
     // 同源挂载；runner 侧 session 参数对齐）。
     ...(options.taskExecutionFor !== undefined
@@ -1127,7 +1265,7 @@ export function createExecutionUpstream(options: ExecutionUpstreamOptions): Exec
   })
   // d1-fix 修形 A：fork 首轮注册表（预派 id → 源会话）——kernel runTurn
   // 全链载体（spawn 形由 runner forkForSession 消费；turn 终态清理）。
-  const forkTurns = new Map<string, string>()
+  const forkTurns = new Map<string, { source: string; at?: string }>()
   // W4-S1：引擎硬拒绝注册表（per [ws, session]；帽 64 条——展示面非证据面，
   // 证据七字段零涉）。B 卡 approval_denied 独立分列的宿主读面源。
   const approvalDenials = new Map<string, Array<{ toolName: string; reason?: string; source?: string; ts: number }>>()
@@ -1153,7 +1291,7 @@ export function createExecutionUpstream(options: ExecutionUpstreamOptions): Exec
   // 构造时快照 = 订阅前 undefined 键缺席，creator ask 转发死链——pw 表空
   // 分叉信号实锤的最后一环）。
   const sessionCreator = options.sessionCreator ?? createSpawnCliSessionCreator({
-    ...(!options.spawn ? { saveModels, savePermission } : {}),
+    ...(!options.spawn ? { saveModels, savePermission, turnEvidenceCapabilities: queryTurnEvidenceCapabilities, evidenceStorage } : {}),
     saveApprovalDenied: recordApprovalDenied,
     onAskRequest: (ws, sid, entry) => options.onAskRequest?.(ws, sid, entry),
     askBridge,
@@ -1163,7 +1301,6 @@ export function createExecutionUpstream(options: ExecutionUpstreamOptions): Exec
     ...(options.pdeathsig !== undefined ? { pdeathsig: options.pdeathsig } : {}),
     reapRider,
   })
-  const deliveryInstance = options.deliveryStorage ? randomUUID() : undefined
   const prepare = (first: boolean) => {
     const runner = options.runTurn ?? makeRunner(first)
     return options.deliveryStorage ? withTurnDiff(runner, options.deliveryStorage, options.workspaceDir, deliveryInstance) : runner
@@ -1174,7 +1311,8 @@ export function createExecutionUpstream(options: ExecutionUpstreamOptions): Exec
     // Consume the first-turn marker before asynchronous file capture and submit cleanup.
     async runTurn(deps) {
       const id = deps.bind.sessionId
-      if (!newSessions.delete(id)) return resumeTurn(deps)
+      const prompt = queuedSelections.get(selectionKey(deps.bind, deps.bind.turnId))?.draft?.prompt
+      if (!newSessions.delete(id)) return resumeTurn(prompt === undefined ? deps : { ...deps, text: prompt })
       try { return await firstTurn(deps) } finally { forkTurns.delete(id) }
     },
     actorId: options.actorId,
@@ -1185,21 +1323,37 @@ export function createExecutionUpstream(options: ExecutionUpstreamOptions): Exec
     if (event.type === 'turn.accepted') {
       const submitKey = selectionKey(event.bind, event.payload.submitId)
       const selection = submitting.get(submitKey)
-      if (selection) queuedSelections.set(key, selection)
+      if (selection) {
+        queuedSelections.set(key, selection)
+        waiting.add(key)
+      }
       submitting.delete(submitKey)
+    } else if (event.type === 'turn.started') {
+      waiting.delete(key)
     } else if (event.type === 'turn.completed' || event.type === 'turn.failed' || event.type === 'turn.cancelled') {
+      const review = queuedSelections.get(key)?.review
+      waiting.delete(key)
       queuedSelections.delete(key)
+      if (review) reviews?.finish(review.root, event.bind.sessionId, review.entry,
+        event.type === 'turn.failed' ? 'failed' : 'unverified', event.bind.turnId)
     }
   })
-  async function handleSubmit(command: WebExecutionCommand, mode: PermissionMode, model?: string) {
+  async function handleSubmit(command: WebExecutionCommand, mode: PermissionMode, model?: string, review?: ReviewBinding, prompt?: QueuedPrompt) {
     if (command.type !== 'turn.submit') return composition.kernel.handleCommand(command)
     const key = selectionKey(command.bind, command.payload.submitId)
-    if (!submitting.has(key)) submitting.set(key, { mode, model })
+    if (!submitting.has(key)) submitting.set(key, {
+      mode, model, review, draft: prompt && { ...prompt, id: randomUUID(), text: review ? '版本化行评审' : prompt.text, revision: 0 },
+    })
     try { return await composition.kernel.handleCommand(command) }
     finally { submitting.delete(key) }
   }
   return {
     deliveryInstance,
+    reviews,
+    async turnEvidence(ws, session) {
+      const dir = options.workspaceDir(ws)
+      if (dir && evidenceStorage) return readTurnEvidence(options.cliPath ?? 'atlas', dir, evidenceStorage.directory, session, deliveryInstance)
+    },
     permissionCapabilities,
     approvalDenials: (workspaceId: string, sessionId: string) => (approvalDenials.get(JSON.stringify([workspaceId, sessionId])) ?? []).map(e => ({ ...e })),
     autoFailureDiagnostics: (workspaceId: string, sessionId: string) => (autoFailures.get(JSON.stringify([workspaceId, sessionId])) ?? []).map(e => ({ turnId: e.turnId, counts: { ...e.counts }, ts: e.ts })),
@@ -1210,14 +1364,41 @@ export function createExecutionUpstream(options: ExecutionUpstreamOptions): Exec
         : supportsTaskAndApprovalWire(version)
     },
     handleSubmit,
-    startSession: async (workspaceId, text, model, mode = 'default', forkFromSessionId?) => {
+    queuedDrafts: (workspaceId, sessionId, ids) => ids.flatMap(turnId => {
+      const key = selectionKey({ workspaceId, sessionId }, turnId)
+      const selection = queuedSelections.get(key)
+      const draft = selection && waiting.has(key) && queueDraft(turnId, selection)
+      return draft ? [draft] : []
+    }),
+    editQueuedDraft(edit) {
+      const key = selectionKey(edit, edit.turnId)
+      const selection = queuedSelections.get(key)
+      if (!selection?.draft || selection.draft.id !== edit.draftId || !waiting.has(key)) return 'started'
+      const current = queueDraft(edit.turnId, selection)!
+      if (!current.editable) return 'readOnly'
+      if (current.revision !== edit.expectedRevision) return 'stale'
+      const prompt = [edit.text, selection.draft.appendix].filter(Boolean).join('\n\n')
+      if (!prompt.trim() || Buffer.byteLength(prompt, 'utf8') > 2 * 1024 * 1024) return 'invalidText'
+      selection.draft = { ...selection.draft, text: edit.text, prompt, revision: current.revision + 1 }
+      return queueDraft(edit.turnId, selection)!
+    },
+    turnSteering,
+    async steerAvailable(workspaceId) {
+      const cwd = options.workspaceDir(workspaceId)
+      return !!cwd && (await queryTurnEvidenceCapabilities(options.cliPath ?? 'atlas', cwd))?.steer === true
+    },
+    async forkAnchorAvailable(workspaceId) {
+      const cwd = options.workspaceDir(workspaceId)
+      return !!cwd && await supportsHistoryNodeFork(options.cliPath ?? 'atlas', cwd)
+    },
+    startSession: async (workspaceId, text, model, mode = 'default', forkFromSessionId?, forkAtMessageId?) => {
       const dir = options.workspaceDir(workspaceId)
       if (!dir) throw new Error('workspaceNotGranted')
       refreshPersonalConfig(dir)
       const sessionId = randomUUID()
       newSessions.add(sessionId)
       // d1-fix 修形 A：fork 首轮 = kernel turn（审批卡接通；auto-deny 占位淘汰）
-      if (forkFromSessionId !== undefined) forkTurns.set(sessionId, forkFromSessionId)
+      if (forkFromSessionId !== undefined) forkTurns.set(sessionId, { source: forkFromSessionId, at: forkAtMessageId })
       try {
         const result = await handleSubmit({ v: 0, ts: Date.now(), id: randomUUID(), type: 'turn.submit', bind: { workspaceId, sessionId }, payload: { text, submitId: randomUUID() } }, mode, model)
         if (!('type' in result)) throw new Error(result.message)

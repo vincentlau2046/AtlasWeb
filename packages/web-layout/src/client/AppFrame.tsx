@@ -339,6 +339,7 @@ export function AppFrame({
         gridTemplateColumns:
           `${cols.sidebar}px minmax(${cols.rightbar === 0 ? 0 : CENTER_MIN}px, 1fr) minmax(0px, ${rightbarMax}px)`,
       }}
+      data-atlas-layout
       data-sidebar-collapsed={sidebarCollapsed || undefined}
       data-sidebar-drawer={drawer || undefined}
       data-sidebar-instant={drawer && sidebarCollapsed && sidebarTransition.instant || undefined}
@@ -366,7 +367,7 @@ export function AppFrame({
           会话
         </button>
       )}
-      <div className={css.sidebarCol} ref={sidebarRef}
+      <div className={css.sidebarCol} ref={sidebarRef} data-atlas-layout-sidebar
         style={drawer ? { width: sidebarWidth } : undefined}
         {...{ inert: sidebarCollapsed ? '' : undefined }}>
         {sidebar}

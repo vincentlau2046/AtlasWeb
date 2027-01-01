@@ -1,4 +1,4 @@
-import { Plus } from '@phosphor-icons/react'
+import { CaretDown, DotsThree, FolderSimple, Plus } from '@phosphor-icons/react'
 import { useEffect, useRef, useState } from 'react'
 
 /** 加密随机 id（安全复审核 1：逐值独立调用 crypto.randomUUID；无 randomUUID
@@ -26,7 +26,7 @@ type TrustRead = {
  *  仅本机 UI 呈现（脱敏红线：禁入日志/分享/导出/诊断）。actor = 服务端从认证
  *  cookie 派生（安全复审核 1），页面零身份自报。 */
 export function TrustDialog({info, onClose}: {
-  info: { ref: string; candidate: string }
+  info: { ref: string; candidate: string; sessionId?: string }
   onClose: () => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
@@ -62,7 +62,12 @@ export function TrustDialog({info, onClose}: {
       else if (value.trust?.error === 'revision_conflict') setTrustNotice('信任状态已被其他操作更新，请重试或改选仅打开。')
       else if (value.trust?.error === 'trust_unavailable') setTrustNotice(`当前 AtlasCode（${value.trust.version ?? '未知版本'}）不支持目录信任管理。`)
       else if (value.trust?.error !== undefined) setTrustNotice('信任写入失败，可改选仅打开。')
-      if (value.open?.url !== undefined) { window.location.assign(value.open.url); return }
+      if (value.open?.url !== undefined) {
+        const target = new URL(value.open.url, window.location.href)
+        if (info.sessionId) target.searchParams.set('session', info.sessionId)
+        window.location.assign(target.href)
+        return
+      }
       if (value.open?.error === 'dir_changed') setNotice('目录已变化，请重新选择。')
       else if (value.open?.error === 'not_opened') setNotice('未打开工作区。')
     } catch { setNotice('操作失败，请重试。') }
@@ -118,16 +123,54 @@ export function TrustDialog({info, onClose}: {
   </dialog>
 }
 
-export function ProjectMenu({onNew, fallback}: { onNew?: () => void; fallback: React.ReactNode }) {
+type ProjectSession = { sessionId: string; title: string | null }
+
+function RecentProject({ project, onOpen }: { project: Project; onOpen: (sessionId?: string) => void }) {
+  const [rows, setRows] = useState<ProjectSession[]>()
+  const [failed, setFailed] = useState(false)
+  const [open, setOpen] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+  useEffect(() => {
+    if (!open || !project.available) return
+    const abort = new AbortController()
+    setFailed(false)
+    void fetch('/api/projects', {
+      method: 'POST', signal: abort.signal, headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'sessions', path: project.path }),
+    }).then(async response => {
+      if (!response.ok) throw new Error('projects unavailable')
+      const { sessions } = await response.json()
+      if (!abort.signal.aborted) setRows(sessions)
+    }).catch(() => { if (!abort.signal.aborted) setFailed(true) })
+    return () => abort.abort()
+  }, [open, project.path, project.available, attempt])
+  return <details className="project-session-group" data-project-group="recent" onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary title={project.path}><FolderSimple size={16} aria-hidden="true" /><span>{project.name}</span></summary>
+    {!project.available ? <small>目录不可用</small> : <div className="project-session-rows" aria-busy={rows === undefined && !failed}>
+      {failed ? <button type="button" onClick={() => setAttempt(value => value + 1)}>重试加载会话</button>
+        : rows?.length ? rows.map(row => <button type="button" key={row.sessionId}
+          data-project-session={row.sessionId} title={row.title || '未命名会话'} onClick={() => onOpen(row.sessionId)}>
+          {row.title || '未命名会话'}</button>)
+        : <small>{rows ? '暂无活跃会话' : '正在加载会话…'}</small>}
+      <button type="button" className="project-session-new" onClick={() => onOpen()}><Plus size={14} aria-hidden="true" /> 在此项目新建会话</button>
+    </div>}
+  </details>
+}
+
+export function ProjectMenu({ onNew, fallback, children, controls, onCurrent }: {
+  onNew?: () => void; fallback?: React.ReactNode; children?: React.ReactNode; controls?: React.ReactNode
+  onCurrent?: (name: string) => void
+}) {
   const [data, setData] = useState<Projects>()
   const [busy, setBusy] = useState('')
   const [notice, setNotice] = useState('')
   const [editing, setEditing] = useState(false)
   // W1 两步拆分：候选选择引用（宿主暂存——短期单次绑定来源；actor 服务端从认
   // 证 cookie 派生，页面零身份自报——安全复审核 1）。
-  const [selection, setSelection] = useState<{ ref: string; candidate: string }>()
+  const [selection, setSelection] = useState<{ ref: string; candidate: string; sessionId?: string }>()
+  const [expanded, setExpanded] = useState(true)
   const dialog = useRef<HTMLDialogElement>(null)
-  async function action(action: string, path?: string, alias?: string) {
+  async function action(action: string, path?: string, alias?: string, sessionId?: string) {
     setBusy(action)
     setNotice('')
     try {
@@ -138,7 +181,7 @@ export function ProjectMenu({onNew, fallback}: { onNew?: () => void; fallback: R
       if (value.url) { window.location.assign(value.url); return }
       if (value.selectionRef !== undefined) {
         // W1 两步：候选已暂存 → 三选对话框（宿主零切换）。
-        setSelection({ ref: value.selectionRef, candidate: value.candidate })
+        setSelection({ ref: value.selectionRef, candidate: value.candidate, sessionId })
         dialog.current?.close()
         return
       }
@@ -150,15 +193,35 @@ export function ProjectMenu({onNew, fallback}: { onNew?: () => void; fallback: R
     finally { setBusy('') }
   }
   useEffect(() => { void action('list') }, [])
-  if (!data) return <>{fallback}</>
-  const { current, recent, platform } = data
+  const current = data?.current
+  useEffect(() => { if (current) onCurrent?.(current.name) }, [onCurrent, current?.name])
+  const recent = data?.recent ?? []
+  const platform = data?.platform
   function show() { dialog.current?.showModal(); if (!busy) void action('list') }
   return <>
-    <button type="button" className="project-trigger web-code-workspaces-option" data-workspace-option="main"
-      title={current.path} aria-haspopup="dialog" onClick={show} onContextMenu={e => {e.preventDefault(); show()}}>
-      <span>{current.name}</span> <span aria-hidden="true">▾</span>
-    </button>
-    <dialog className="project-menu" aria-label="工作区管理" ref={dialog} onClose={() => setEditing(false)}
+    {children !== undefined ? <>
+      <section className="project-session-group" data-project-group="current" aria-label={current?.name ?? '当前项目'}>
+        <div className="project-group-header">
+          <button type="button" className="project-group-toggle" aria-expanded={expanded}
+            onClick={() => setExpanded(value => !value)}>
+            <CaretDown size={12} aria-hidden="true" /><FolderSimple size={16} aria-hidden="true" />
+            <span title={current?.path}>{current?.name ?? '当前项目'}</span>
+          </button>
+          {current && <button type="button" className="project-group-menu" data-workspace-option="main" aria-label="管理项目"
+            title="管理项目" aria-haspopup="dialog" onClick={show}><DotsThree size={20} aria-hidden="true" /></button>}
+        </div>
+        <div hidden={!expanded}>{controls}{children}</div>
+      </section>
+      {recent.filter(row => !row.isCurrent).map(project => <RecentProject key={project.path} project={project}
+        onOpen={sessionId => { if (!busy) void action('switch', project.path, undefined, sessionId) }} />)}
+    </> : current
+      ? <button type="button" className="project-trigger web-code-workspaces-option" data-workspace-option="main"
+        title={current.path} aria-haspopup="dialog" onClick={show} onContextMenu={e => {e.preventDefault(); show()}}>
+        <span>{current.name}</span> <span aria-hidden="true">▾</span>
+      </button>
+      : fallback}
+    {!dialog.current?.open && children !== undefined && notice && <p role="status">{notice}</p>}
+    {current &&     <dialog className="project-menu" aria-label="工作区管理" ref={dialog} onClose={() => setEditing(false)}
       onClick={e => { if (e.target === e.currentTarget) dialog.current?.close() }}>
       <div>
         <header><strong>工作区</strong><button aria-label="关闭" onClick={() => dialog.current?.close()}>×</button></header>
@@ -171,11 +234,11 @@ export function ProjectMenu({onNew, fallback}: { onNew?: () => void; fallback: R
             <button onClick={() => void navigator.clipboard.writeText(current.path).then(() => setNotice('路径已复制'), () => setNotice('请手动复制上方路径'))}>复制路径</button>
           </div>}
           {onNew && <button data-close-sidebar onClick={() => {dialog.current?.close(); onNew()}}>新会话</button>}
-          {data.manager && <button onClick={() => void action('manager')}>{platform === 'darwin' ? '在 Finder 中打开' : platform === 'win32' ? '在文件资源管理器中打开' : '在文件管理器中打开'}</button>}
-          {data.vscode && <button onClick={() => void action('vscode')}>使用 VS Code 打开</button>}
-          {data.terminal && <button onClick={() => void action('terminal')}>在终端中打开</button>}
+          {data?.manager && <button onClick={() => void action('manager')}>{platform === 'darwin' ? '在 Finder 中打开' : platform === 'win32' ? '在文件资源管理器中打开' : '在文件管理器中打开'}</button>}
+          {data?.vscode && <button onClick={() => void action('vscode')}>使用 VS Code 打开</button>}
+          {data?.terminal && <button onClick={() => void action('terminal')}>在终端中打开</button>}
           <hr />
-          {data.picker ? <button className="project-pick" onClick={() => void action('pick')}><Plus size={14} aria-hidden='true' /> 打开文件夹…</button>
+          {data?.picker ? <button className="project-pick" onClick={() => void action('pick')}><Plus size={14} aria-hidden='true' /> 打开文件夹…</button>
             : <small>在终端运行 atlasweb --workdir 目录路径 打开其他项目。</small>}
           {recent.length > 0 && <small>最近打开</small>}
           {recent.map(row => <div key={row.path} className="project-row">
@@ -187,7 +250,7 @@ export function ProjectMenu({onNew, fallback}: { onNew?: () => void; fallback: R
         </fieldset>
         <div role="status">{busy === 'pick' ? '请在系统窗口中选择文件夹…' : notice}</div>
       </div>
-    </dialog>
+    </dialog>}
     {selection && <TrustDialog info={selection} onClose={() => setSelection(undefined)} />}
   </>
 }

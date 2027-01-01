@@ -6,7 +6,7 @@
  * 单元判据的 e2e 侧——真实浏览器 + 真实安装件 + 真实 store 文件）：
  * - **S1（T4 主断言真形 + store 落盘）**：settle 窗确认（新会话面板零会话
  *   确认 → POST permission-mode 200）→ 首条 Bash 任务 → 引擎以 bypass 启动
- *  （回执「实际生效 · Bypass」+ marker 落盘 + 零审批卡）；store 真形断言：
+ *  （回执「实际生效 · 完全权限」+ marker 落盘 + 零审批卡）；store 真形断言：
  *   `<cfgDir>/permission-state.json` 存在、0600、恰一 bypassAuthorized 条目
  *   且键尾 = 真实 sessionId（草稿键单次转移消费——uuid 条目留存但授权清零）。
  * - **S2（R6 多标签陈旧）**：同会话双页——页 2 退出（setMode default）→
@@ -89,7 +89,7 @@ test('S1 settle 窗主断言真形：零会话确认 → 首条 bypass 启动 + 
   await page.goto(env.redeemUrl)
   await enableBypass(page)
   await submitFirst(page, '请用 Bash 工具创建标记文件 marker-st1。')
-  await expect(page.getByText('实际生效 · Bypass')).toBeVisible({ timeout: 60_000 })
+  await expect(page.getByText('实际生效 · 完全权限')).toBeVisible({ timeout: 60_000 })
   expect(await page.locator('[data-exec-approval]').count()).toBe(0)
   await expect.poll(() => existsSync(join(app!.installDir, 'marker-st1')), { timeout: 30_000 }).toBe(true)
   await expect(page).toHaveURL(/session=([A-Za-z0-9-]+)/, { timeout: 30_000 })
@@ -116,7 +116,7 @@ test('S2 R6 多标签陈旧：页 2 退出+重确认 → 页 2 直过；页 1 �
   await page.goto(env.redeemUrl)
   await enableBypass(page)
   await submitFirst(page, '请用 Bash 工具创建标记文件 marker-st2a。')
-  await expect(page.getByText('实际生效 · Bypass')).toBeVisible({ timeout: 60_000 })
+  await expect(page.getByText('实际生效 · 完全权限')).toBeVisible({ timeout: 60_000 })
   await expect.poll(() => existsSync(join(app!.installDir, 'marker-st2a')), { timeout: 30_000 }).toBe(true)
   await expect(page.locator('[data-exec-queue]')).toHaveCount(0, { timeout: 60_000 })
   // 页 2（同 context 同凭据）：hydrate → 退出（setMode default）→ 重确认
@@ -159,7 +159,7 @@ test('S3 R7 派生隔离（store 断言面）：派生 createSession 授权不�
   await page.goto(env.redeemUrl)
   await enableBypass(page)
   await submitFirst(page, '请用 Bash 工具创建标记文件 marker-sd1。')
-  await expect(page.getByText('实际生效 · Bypass')).toBeVisible({ timeout: 60_000 })
+  await expect(page.getByText('实际生效 · 完全权限')).toBeVisible({ timeout: 60_000 })
   await expect.poll(() => existsSync(join(app!.installDir, 'marker-sd1')), { timeout: 30_000 }).toBe(true)
   await expect(page.locator('[data-exec-queue]')).toHaveCount(0, { timeout: 60_000 })
   await expect(page.locator('[data-exec-permission-unconfirmed]')).toHaveCount(0, { timeout: 30_000 })
@@ -207,7 +207,7 @@ test('S4 R7 会话隔离（行为本体）：新建零派生 → 面板显示态
   await page.goto(env.redeemUrl)
   await enableBypass(page)
   await submitFirst(page, '请用 Bash 工具创建标记文件 marker-sd1。')
-  await expect(page.getByText('实际生效 · Bypass')).toBeVisible({ timeout: 60_000 })
+  await expect(page.getByText('实际生效 · 完全权限')).toBeVisible({ timeout: 60_000 })
   await expect.poll(() => existsSync(join(app!.installDir, 'marker-sd1')), { timeout: 30_000 }).toBe(true)
   await expect(page.locator('[data-exec-queue]')).toHaveCount(0, { timeout: 60_000 })
   // 新建（零派生）：面板显示态仍 Bypass（源 display 态随面板），草稿键

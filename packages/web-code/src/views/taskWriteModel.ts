@@ -50,12 +50,15 @@ export type TaskWriteRequest =
   | { verb: 'create'; input: { expectedRevision: number; subject: string; description?: string; owner?: string; blockedBy?: string[] } }
   | { verb: 'update'; input: { expectedRevision: number; taskId: string; patch: { subject?: string; description?: string; owner?: string; status?: string } } }
 
+type ConfirmState = { kind: 'confirm'; action: TaskAction; taskId: string; subject: string; baseline: number }
+type DraftState = { kind: 'form'; mode: 'create' | 'edit'; taskId: string | null; draft: WriteDraft; blockedBy: string[]; baseline: number; error?: string }
+
 export type WriteState =
   | { kind: 'idle' }
-  | { kind: 'confirm'; action: TaskAction; taskId: string; subject: string; baseline: number }
-  | { kind: 'form'; mode: 'create' | 'edit'; taskId: string | null; draft: WriteDraft; blockedBy: string[]; baseline: number; error?: string }
-  | { kind: 'busy'; seq: number; prev: WriteState }
-  | { kind: 'conflict'; mode: 'create' | 'edit'; taskId: string | null; draft: WriteDraft; blockedBy: string[]; currentRevision: number }
+  | ConfirmState
+  | DraftState
+  | { kind: 'busy'; seq: number; prev: ConfirmState | DraftState }
+  | { kind: 'conflict'; mode: 'create' | 'edit'; taskId: string | null; draft: WriteDraft; blockedBy: string[]; baseline: number; currentRevision: number }
   | { kind: 'unverified' }
   | { kind: 'failed'; code: string; taskId: string | null }
 
@@ -69,12 +72,12 @@ export function idleWrite(): WriteState {
 
 const EMPTY_DRAFT: WriteDraft = { subject: '', description: '', owner: '' }
 
-export function openCreate(prev: WriteState, revision: number): WriteState {
+export function openCreate(prev: WriteState, revision: number): DraftState {
   void prev
   return { kind: 'form', mode: 'create', taskId: null, draft: { ...EMPTY_DRAFT }, blockedBy: [], baseline: revision }
 }
 
-export function openEdit(prev: WriteState, task: { id: string; subject: string; description: string; owner: string }, revision: number): WriteState {
+export function openEdit(prev: WriteState, task: { id: string; subject: string; description: string; owner: string }, revision: number): DraftState {
   void prev
   return { kind: 'form', mode: 'edit', taskId: task.id, draft: { subject: task.subject, description: task.description, owner: task.owner }, blockedBy: [], baseline: revision }
 }
@@ -135,11 +138,11 @@ export function resolveWrite(state: WriteState, seq: number, outcome: WriteOutco
   const draft = prev.kind === 'form' ? prev.draft : EMPTY_DRAFT
   const blockedBy = prev.kind === 'form' ? prev.blockedBy : []
   const mode = prev.kind === 'form' ? prev.mode : 'create'
-  const taskId = prev.kind === 'form' ? prev.taskId : (prev.kind === 'confirm' ? prev.taskId : null)
+  const { taskId, baseline } = prev
   switch (outcome.code) {
     case 'revision_conflict':
       return {
-        state: { kind: 'conflict', mode, taskId, draft, blockedBy, currentRevision: outcome.currentRevision ?? -1 },
+        state: { kind: 'conflict', mode, taskId, draft, blockedBy, baseline, currentRevision: outcome.currentRevision ?? -1 },
         refresh: false,
       }
     case 'outcome_unknown':

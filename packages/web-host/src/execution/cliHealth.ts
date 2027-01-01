@@ -6,7 +6,8 @@ export function checkCli(command = 'atlas') {
   return new Promise<{ state: string; version?: string }>(resolve => {
     execFile(command, ['--version'], { timeout: 5000, killSignal: 'SIGKILL', maxBuffer: 8192 }, (error, stdout) => {
       if (error) return resolve({ state: error.code === 'ENOENT' ? 'missing' : 'unknown' })
-      const version = /^(\d+\.\d+\.\d+) \(AtlasCode\)$/m.exec(stdout.trim())?.[1]
+      // Preserve the numeric compatibility baseline for a SemVer candidate build.
+      const version = /^(\d+\.\d+\.\d+)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)? \(AtlasCode\)$/m.exec(stdout.trim())?.[1]
       if (!version) return resolve({ state: 'unknown' })
       const old = version.startsWith('0.1.') && Number(version.split('.')[2]) < 129
       resolve({ state: old || version.startsWith('0.0.') ? 'old' : 'ready', version })

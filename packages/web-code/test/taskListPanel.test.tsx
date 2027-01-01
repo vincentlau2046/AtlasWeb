@@ -1,7 +1,7 @@
 import { test, expect, describe } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { TaskListPanel, TaskWriteUi } from '../src/views/TaskListPanel'
-import { idleWrite, openCreate, setField, toggleDep } from '../src/views/taskWriteModel'
+import { idleWrite, openCreate, resolveWrite, setField, submitWrite, toggleDep } from '../src/views/taskWriteModel'
 
 const tasks = ['completed', 'in_progress', 'pending', 'pending'].map((status, i) => ({
   id: String(i + 1), subject: 'Job ' + (i + 1), status, owner: 'main',
@@ -142,10 +142,10 @@ describe('TaskWriteUi 分态显文（W-0142 W42c——SDD 响应契约 UI 面）
   const noop = () => {}
 
   test('form create：data-project-form + 字段族（subject/description/owner）+ 前置多选 + 校验错误聚焦首字段', () => {
-    let s = openCreate(idleWrite(), 3)
-    s = setField(s, 'subject', '我的改动')
-    s = toggleDep(s, 'p1')
-    const html = renderToStaticMarkup(<TaskWriteUi state={{ ...s, error: 'subject' }} tasks={uiTasks} onOp={noop} />)
+    const draft = openCreate(idleWrite(), 3)
+    const s = toggleDep(setField(draft, 'subject', '我的改动'), 'p1')
+    if (s.kind !== 'form') throw new Error('expected create task form')
+    const html = renderToStaticMarkup(<TaskWriteUi state={{ ...s, error: 'subject' }} tasks={uiTasks} revision={3} onOp={noop} />)
     expect(html).toContain('data-project-form')
     expect(html).toContain('data-form-field="subject"')
     expect(html).toContain('data-form-field="description"')
@@ -156,13 +156,13 @@ describe('TaskWriteUi 分态显文（W-0142 W42c——SDD 响应契约 UI 面）
   })
 
   test('busy：单飞锁显文零提交钮（双击只发一次——T3）', () => {
-    const html = renderToStaticMarkup(<TaskWriteUi state={{ kind: 'busy', seq: 1, prev: openCreate(idleWrite(), 0) }} tasks={uiTasks} onOp={noop} />)
+    const html = renderToStaticMarkup(<TaskWriteUi state={{ kind: 'busy', seq: 1, prev: openCreate(idleWrite(), 0) }} tasks={uiTasks} revision={3} onOp={noop} />)
     expect(html).toContain('data-write-busy')
     expect(html).not.toContain('data-form-submit')
   })
 
   test('confirm：标题 + ID + 可能触发 Hook 显文（CT-05 对表）+ 确认/取消', () => {
-    const html = renderToStaticMarkup(<TaskWriteUi state={{ kind: 'confirm', action: 'complete', taskId: 'p1', subject: '待办件', baseline: 3 }} tasks={uiTasks} onOp={noop} />)
+    const html = renderToStaticMarkup(<TaskWriteUi state={{ kind: 'confirm', action: 'complete', taskId: 'p1', subject: '待办件', baseline: 3 }} tasks={uiTasks} revision={3} onOp={noop} />)
     expect(html).toContain('data-task-confirm')
     expect(html).toContain('待办件')
     expect(html).toContain('#p1')
@@ -172,7 +172,10 @@ describe('TaskWriteUi 分态显文（W-0142 W42c——SDD 响应契约 UI 面）
   })
 
   test('conflict 三值显文（原值基线/当前计数器/我的改动）+「基于新版重新编辑」rebase 钮', () => {
-    const html = renderToStaticMarkup(<TaskWriteUi state={{ kind: 'conflict', mode: 'create', taskId: null, draft: { subject: '我的改动', description: '', owner: '' }, blockedBy: [], currentRevision: 9, baseline: 3 }} tasks={uiTasks} onOp={noop} />)
+    const form = setField(openCreate(idleWrite(), 3), 'subject', '我的改动')
+    const { state: busy } = submitWrite(form, 1)
+    const { state: conflict } = resolveWrite(busy, 1, { state: 'error', code: 'revision_conflict', currentRevision: 9 })
+    const html = renderToStaticMarkup(<TaskWriteUi state={conflict} tasks={uiTasks} revision={9} onOp={noop} />)
     expect(html).toContain('data-task-conflict')
     expect(html).toContain('3') // 原值（基线 revision）
     expect(html).toContain('9') // 当前值（revision 计数器）
@@ -181,11 +184,11 @@ describe('TaskWriteUi 分态显文（W-0142 W42c——SDD 响应契约 UI 面）
   })
 
   test('unverified：结果未核实 + 禁重复提交显文（回读纪律——SDD）；failed：错误类别显文', () => {
-    const html = renderToStaticMarkup(<TaskWriteUi state={{ kind: 'unverified' }} tasks={uiTasks} onOp={noop} />)
+    const html = renderToStaticMarkup(<TaskWriteUi state={{ kind: 'unverified' }} tasks={uiTasks} revision={3} onOp={noop} />)
     expect(html).toContain('data-task-unverified')
     expect(html).toContain('结果未核实')
     expect(html).toContain('禁止重复提交')
-    const html2 = renderToStaticMarkup(<TaskWriteUi state={{ kind: 'failed', code: 'hook_rejected', taskId: 'p1' }} tasks={uiTasks} onOp={noop} />)
+    const html2 = renderToStaticMarkup(<TaskWriteUi state={{ kind: 'failed', code: 'hook_rejected', taskId: 'p1' }} tasks={uiTasks} revision={3} onOp={noop} />)
     expect(html2).toContain('data-task-failed')
     expect(html2).toContain('hook_rejected')
   })
