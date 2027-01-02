@@ -302,3 +302,95 @@ test('回合内补充：等待审批期间保留授权边界，模型消费后�
     expect(new URL(page.url()).searchParams.get('session')).toBe(initialSession)
   } finally { await env.close() }
 })
+
+test('待回答草稿：切回和刷新恢复选择及补充说明，显式提交一次', async ({ page }, info) => {
+  const cli = requireAtlascodeTgz()
+  test.skip(!cli, '需要 AtlasCode 包')
+  const env = await startW0138Env({ webTgz: requireCandidateTgz(), codeTgz: cli!,
+    trustSeed: true, markerPath: info.outputPath('marker') })
+  try {
+    const submissions: unknown[] = []
+    page.on('request', request => {
+      if (request.method() === 'POST' && /^\/execution\/asks\/[^/]+\/answers$/.test(new URL(request.url()).pathname)) {
+        submissions.push(request.postDataJSON())
+      }
+    })
+    await page.setViewportSize({ width: 1440, height: 860 })
+    await page.goto(env.redeemUrl)
+    const card = page.locator('[data-ask-card]')
+    const option = (label: string) => card.locator(`[data-ask-option="${label}"] input`)
+    const note = card.getByRole('textbox', { name: '补充说明：需要复查哪些内容？' })
+    const send = card.locator('[data-ask-submit]')
+    const composer = page.locator('[data-exec-input]')
+    const open = async (label: string) => {
+      await page.locator('[data-new-session-input]').fill('ask-draft-proof ' + label)
+      await page.locator('[data-new-session-submit]').click()
+      await expect(card.getByText('需要复查哪些内容？')).toBeVisible({ timeout: 45_000 })
+      const id = new URL(page.url()).searchParams.get('session')
+      expect(id).toBeTruthy()
+      await expect(page.locator(`[data-session-id="${id}"] .web-code-nav-main`)).toBeVisible()
+      return id!
+    }
+    const select = async (id: string) => {
+      await page.locator(`[data-session-id="${id}"] .web-code-nav-main`).click()
+      await expect(card.getByText('需要复查哪些内容？')).toBeVisible()
+    }
+
+    const alpha = await open('第一份交付')
+    await option('明细').check()
+    await option('主流程').check()
+    await option('文件').check()
+    await note.fill('先核对长会话里的原文')
+    await composer.fill('第一份交付的未发送续聊')
+    await expect(send).toBeEnabled()
+    await page.locator('[data-new-task]').click()
+    const beta = await open('第二份交付')
+    expect(beta).not.toBe(alpha)
+    await expect(option('明细')).not.toBeChecked()
+    await expect(note).toHaveValue('')
+    await expect(send).toBeDisabled()
+    await option('概要').check()
+    await note.fill('第二份交付的补充说明')
+    await composer.fill('第二份交付的未发送续聊')
+
+    await select(alpha)
+    await expect(note, '切回原提问时恢复未提交说明').toHaveValue('先核对长会话里的原文')
+    await expect(option('明细')).toBeChecked()
+    await page.reload()
+    await expect(option('明细')).toBeChecked()
+    await expect(option('主流程')).toBeChecked()
+    await expect(option('文件')).toBeChecked()
+    await expect(option('配置')).not.toBeChecked()
+    await expect(note).toHaveValue('先核对长会话里的原文')
+    await expect(composer).toHaveValue('第一份交付的未发送续聊')
+    expect(submissions).toHaveLength(0)
+    await page.setViewportSize({ width: 390, height: 844 })
+    const layout = page.locator('[data-atlas-layout]')
+    if (!await layout.getAttribute('data-sidebar-collapsed')) await page.keyboard.press('Escape')
+    await page.locator('[data-pending-jump]').press('Enter')
+    await expect(card).toBeFocused()
+    await expect(send).toBeInViewport()
+    await note.scrollIntoViewIfNeeded()
+    await expect(send).toBeInViewport()
+    await page.screenshot({ path: info.outputPath('narrow-restored-answers.png'), animations: 'disabled' })
+    await send.press('Enter')
+    await expect(card).toHaveCount(0, { timeout: 30_000 })
+    await expect(page.locator('[data-transcript]').getByText('done', { exact: true })).toBeVisible({ timeout: 30_000 })
+    expect(submissions).toHaveLength(1)
+    expect(submissions[0]).toMatchObject({
+      sessionId: alpha,
+      answers: { '交付采用哪种格式？': '明细', '需要复查哪些内容？': '主流程, 文件' },
+      annotations: { '需要复查哪些内容？': { notes: '先核对长会话里的原文' } },
+    })
+    await page.reload()
+    await expect(composer).toHaveValue('第一份交付的未发送续聊')
+    await expect(card).toHaveCount(0)
+    await page.setViewportSize({ width: 1440, height: 860 })
+    await select(beta)
+    await expect(option('概要')).toBeChecked()
+    await expect(note).toHaveValue('第二份交付的补充说明')
+    await expect(composer).toHaveValue('第二份交付的未发送续聊')
+    await expect(send).toBeDisabled()
+    expect(submissions).toHaveLength(1)
+  } finally { await env.close() }
+})

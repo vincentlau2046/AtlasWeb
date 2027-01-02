@@ -764,6 +764,14 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
       drafts.set(draftKey, value)
       return value
     }, [draftKey, drafts, config.side, conversation.sessionId])
+    const firstPendingAskId = asks[0]?.askId
+    useEffect(() => {
+      const id = conversation.sessionId
+      if (!firstPendingAskId || !id || controller.sessionId.getSnapshot() !== id) return
+      if (!controller.sessionList.getSnapshot().rows.some(row => row.id === id)) {
+        void controller.refreshSessions()
+      }
+    }, [firstPendingAskId, conversation.sessionId])
     useEffect(() => {
       const id = conversation.sessionId
       if (!exec?.terminal || !id || controller.sessionId.getSnapshot() !== id) return
@@ -1049,6 +1057,8 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
               : observed?.key === draftKey ? observed.models.at(-1) : undefined}
             observedModelRefs={observed?.key === draftKey ? observed.models : undefined}
             pendingAsks={asks}
+            askDraftScope={fileApiWsId && conversation.sessionId
+              ? JSON.stringify([projectId, fileApiWsId, conversation.sessionId]) : undefined}
             askFeedback={feedback}
             onContinueAsk={() => continueTask('请重新提出刚才未完成的问题。')}
             onAskAnswer={(askId, answers, annotations) => { void controller.answerAsk(askId, answers, annotations) }}

@@ -102,17 +102,24 @@ test('WSHARE1 ①: header share menu opens with menu semantics; Esc and outside 
     await expect(toggle).toHaveAttribute('aria-expanded', 'false')
     await expect(page.locator('[data-share-menu]')).toHaveCount(0)
 
-    // 展开：menu 语义 + 双态翻转。
-    await toggle.click()
+    await toggle.press('ArrowDown')
     const menu = page.locator('[data-share-menu]')
+    const exportItem = menu.getByRole('menuitem', { name: '导出 HTML 快照' })
+    const copyItem = menu.getByRole('menuitem', { name: '复制 Markdown' })
     await expect(menu).toBeVisible()
     await expect(menu).toHaveAttribute('role', 'menu')
     await expect(menu).toHaveAttribute('aria-label', '分享会话')
     await expect(toggle).toHaveAttribute('aria-expanded', 'true')
-
-    // Esc 收合（window keydown browser-only effect）。
+    await expect(exportItem).toBeFocused()
+    await page.keyboard.press('ArrowDown')
+    await expect(copyItem).toBeFocused()
+    await page.keyboard.press('Home')
+    await expect(exportItem).toBeFocused()
+    await page.keyboard.press('End')
+    await expect(copyItem).toBeFocused()
     await page.keyboard.press('Escape')
     await expect(menu).toHaveCount(0)
+    await expect(toggle).toBeFocused()
     await expect(toggle).toHaveAttribute('aria-expanded', 'false')
 
     // 再开 → 外点收合（document mousedown 外部）。

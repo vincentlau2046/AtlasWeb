@@ -150,6 +150,15 @@ test('B Bypass 直过守卫：会话级开启 → 发送 → 无审批卡 → �
 test('E1 确认独立于发送：零任务确认即常驻态 → 切回审批即退出', async ({ page }) => {
   test.skip(!codeTgz, SKIP_REASON)
   await page.goto(envE!.redeemUrl)
+  const permissions = page.getByLabel('本轮权限')
+  await permissions.selectOption('bypassPermissions')
+  await expect(page.getByRole('dialog', { name: '开启完全权限？' })).toBeVisible()
+  await expect(page.locator('[data-exec-bypass-cancel]')).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(page.locator('[data-exec-bypass-dialog]')).toHaveCount(0)
+  await expect(permissions).toBeFocused()
+  await expect(permissions).toHaveValue('default')
+  await expect(page.locator('[data-exec-bypass-active]')).toHaveCount(0)
   await enableBypass(page)
   // 独立于发送：零任务确认后常驻态在场（零会话零推理——URL 不跳 session）
   expect(page.url()).not.toContain('session=')

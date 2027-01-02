@@ -427,6 +427,22 @@ export function ComposerInput({ modelControl, modelUnavailable, onSubmit, prefil
   const [selectionLocal, selectionSetLocal] = useState('default')
   const [bypassConfirmedLocal, setBypassConfirmedLocal] = useState(false)
   const [bypassDialogOpen, setBypassDialogOpen] = useState(false)
+  const bypassDialog = useRef<HTMLDialogElement>(null)
+  const bypassCancel = useRef<HTMLButtonElement>(null)
+  const permissionSelect = useRef<HTMLSelectElement>(null)
+  const bypassTitle = useId()
+  useEffect(() => {
+    if (!bypassDialogOpen) return
+    const dialog = bypassDialog.current
+    dialog?.showModal()
+    bypassCancel.current?.focus({ preventScroll: true })
+    return () => dialog?.close()
+  }, [bypassDialogOpen])
+  function dismissBypass() {
+    bypassDialog.current?.close()
+    setBypassDialogOpen(false)
+    requestAnimationFrame(() => permissionSelect.current?.focus({ preventScroll: true }))
+  }
   const controlled = onPermissionSelect !== undefined
   const selection = controlled ? (bypassEnabled ? 'bypassPermissions' : permissionValue) : selectionLocal
   const bypass = selection === 'bypassPermissions'
@@ -720,7 +736,7 @@ export function ComposerInput({ modelControl, modelUnavailable, onSubmit, prefil
       <div className="webcode-permission-controls" data-exec-permission-selected>
         <label>
           会话权限
-          <select aria-label="本轮权限" value={selection} disabled={pending || disabled}
+          <select ref={permissionSelect} aria-label="本轮权限" value={selection} disabled={pending || disabled}
             onChange={event => { selectMode(event.currentTarget.value); if (!controlled) setBypassConfirmedLocal(false) }}>
             <option value="default">{permissionLabels.default}</option>
             <option value="auto" disabled={!autoAvailable}>{permissionLabels.auto}{!autoAvailable && '（' + (autoReason ?? '当前不可用') + '）'}</option>
@@ -744,25 +760,18 @@ export function ComposerInput({ modelControl, modelUnavailable, onSubmit, prefil
         </label>}
       </div>
       {bypassDialogOpen && (
-        <div className="webcode-bypass-dialog-backdrop" data-exec-bypass-dialog
-          onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); setBypassDialogOpen(false) } }}>
-          <div className="webcode-bypass-dialog" role="dialog" aria-modal="true" aria-label="开启完全权限确认"
-            onKeyDown={event => { if (event.key === 'Enter') event.stopPropagation() }}>
-            <strong>开启完全权限？</strong>
-            <ul>
-              <li>作用范围：当前工作区的会话（跨会话常驻，直到退出）。</li>
-              <li>风险：命令与文件修改不经审批直接执行。</li>
-              <li>例外：安全检查与引擎强制拦截仍然生效。</li>
-              <li>退出方式：权限切回「审批/自动审批」，或点输入区「退出」。</li>
-            </ul>
-            <div className="webcode-bypass-dialog-actions">
-              <button type="button" data-exec-bypass-cancel autoFocus
-                onClick={() => setBypassDialogOpen(false)}>取消</button>
-              <button type="button" className="webcode-bypass-confirm" data-exec-bypass-confirm
-                onClick={() => { setBypassDialogOpen(false); onBypassConfirm?.() }}>确认开启</button>
-            </div>
+        <dialog ref={bypassDialog} className="webcode-bypass-dialog" data-exec-bypass-dialog
+          aria-labelledby={bypassTitle}
+          onCancel={event => { event.preventDefault(); event.stopPropagation(); dismissBypass() }}>
+          <h2 id={bypassTitle}>开启完全权限？</h2>
+          <p>当前工作区的所有会话都将使用完全权限，命令和文件修改可以直接执行。</p>
+          <p>引擎安全检查仍然生效。可随时在输入区退出完全权限。</p>
+          <div className="webcode-bypass-dialog-actions">
+            <button type="button" ref={bypassCancel} data-exec-bypass-cancel onClick={dismissBypass}>取消</button>
+            <button type="button" className="webcode-bypass-confirm" data-exec-bypass-confirm
+              onClick={() => { dismissBypass(); onBypassConfirm?.() }}>确认开启</button>
           </div>
-        </div>
+        </dialog>
       )}
       {/* W-UI1 T4：圆形发送钮（规范 §2）——Phosphor 纸飞机 icon-only 面；
           aria-label 保 pw 可达名 '发送'（e2e 族零改）。 */}
