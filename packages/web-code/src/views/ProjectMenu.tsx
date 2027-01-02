@@ -128,7 +128,11 @@ type ProjectSession = { sessionId: string; title: string | null }
 function RecentProject({ project, onOpen }: { project: Project; onOpen: (sessionId?: string) => void }) {
   const [rows, setRows] = useState<ProjectSession[]>()
   const [failed, setFailed] = useState(false)
-  const [open, setOpen] = useState(false)
+  const expansionKey = 'atlasweb.project.expanded.' + project.path
+  const [open, setOpen] = useState(() => {
+    try { return sessionStorage.getItem(expansionKey) === '1' }
+    catch { return false }
+  })
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     if (!open || !project.available) return
@@ -144,7 +148,14 @@ function RecentProject({ project, onOpen }: { project: Project; onOpen: (session
     }).catch(() => { if (!abort.signal.aborted) setFailed(true) })
     return () => abort.abort()
   }, [open, project.path, project.available, attempt])
-  return <details className="project-session-group" data-project-group="recent" onToggle={event => setOpen(event.currentTarget.open)}>
+  return <details className="project-session-group" data-project-group="recent" open={open} onToggle={event => {
+    const expanded = event.currentTarget.open
+    setOpen(expanded)
+    try {
+      if (expanded) sessionStorage.setItem(expansionKey, '1')
+      else sessionStorage.removeItem(expansionKey)
+    } catch { /* The disclosure remains usable without browser storage. */ }
+  }}>
     <summary title={project.path}><FolderSimple size={16} aria-hidden="true" /><span>{project.name}</span></summary>
     {!project.available ? <small>目录不可用</small> : <div className="project-session-rows" aria-busy={rows === undefined && !failed}>
       {failed ? <button type="button" onClick={() => setAttempt(value => value + 1)}>重试加载会话</button>
