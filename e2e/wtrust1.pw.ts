@@ -92,6 +92,62 @@ test('项目聚合：分组读取真实转录，跨项目打开指定会话', as
   }
 })
 
+test('长会话定位、跨项目往返与刷新保留原阅读位置', async ({ page }) => {
+  test.setTimeout(120_000)
+  const env = await personalTrustEnv()
+  try {
+    const dataDir = join(env.home, '.atlasweb')
+    const stamp = '2027-01-01T01:00:00.000Z'
+    const long = 'phase12-long-history'
+    const other = 'phase12-other-project'
+    const seed = (workspace: string, id: string, title: string, messages: string[]) => {
+      const { scopeDir } = personalPaths(dataDir, workspace)
+      mkdirSync(scopeDir, { recursive: true })
+      writeFileSync(join(scopeDir, id + '.jsonl'), [
+        JSON.stringify({ type: 'custom-title', sessionId: id, customTitle: title }) + '\n',
+        ...messages.map((text, index) => makeMessage({ uuid: id + '-' + index, role: index % 2 ? 'assistant' : 'user', text },
+          index ? id + '-' + (index - 1) : null, id, stamp)),
+      ].join(''))
+    }
+    seed(env.decoy, long, '长会话中栏验收', Array.from({ length: 180 }, (_, index) =>
+      index === 90 ? 'PHASE12-READING-NEEDLE' : '历史消息 ' + (index + 1)))
+    seed(env.canonical, other, '乙项目独立历史', ['PHASE12-OTHER-PROJECT'])
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto(env.handle.redeemUrl)
+    const transcript = page.locator('[data-transcript]')
+    const anchor = transcript.locator(`[data-message-id="${long}-90"]`)
+    await page.locator(`[data-session-id="${long}"] .web-code-nav-main`).click()
+    await page.keyboard.press('Control+k')
+    const search = page.getByRole('textbox', { name: '搜索会话' })
+    await search.fill('PHASE12-READING-NEEDLE')
+    await search.press('Enter')
+    await page.locator('[data-search-hit]').filter({ hasText: 'PHASE12-READING-NEEDLE' }).first().click()
+    await expect(anchor).toBeInViewport()
+    await transcript.evaluate(node => { node.scrollTop += 12 })
+    await expect.poll(() => page.evaluate(id => sessionStorage.getItem('atlasweb:anchor:v1:main:' + id), long))
+      .toContain(long + '-90')
+    const openProjectSession = async (id: string, name: string) => {
+      const project = page.locator('[data-project-group="recent"]').filter({ hasText: name })
+      await project.locator('summary').click()
+      await project.locator(`[data-project-session="${id}"]`).click()
+      await page.locator('[data-trust-open-only]').click()
+      await expect.poll(() => new URL(page.url()).searchParams.get('session')).toBe(id)
+    }
+    await openProjectSession(other, basename(env.canonical))
+    await expect(transcript).toContainText('PHASE12-OTHER-PROJECT')
+    await expect(transcript).not.toContainText('PHASE12-READING-NEEDLE')
+    await openProjectSession(long, basename(env.decoy))
+    await expect(anchor).toBeInViewport()
+    await page.reload()
+    await expect(anchor).toBeInViewport()
+    await expect(transcript).not.toContainText('PHASE12-OTHER-PROJECT')
+    await page.screenshot({ path: test.info().outputPath('cross-project-reading.png'), animations: 'disabled' })
+  } finally {
+    await env.handle.close()
+    rmSync(env.home, { recursive: true, force: true })
+  }
+})
+
 interface TrustEnv {
   home: string
   candidate: string

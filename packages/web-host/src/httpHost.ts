@@ -1,3 +1,4 @@
+import { directAgentId } from './execution/directAgentActivity'
 import { realpath as realReviewPath } from 'node:fs/promises'
 import { getProviderInput, type createProviderSettings } from './execution/providerSettings'
 import { validMcpId, type createMcpPanel } from './execution/mcpPanel'
@@ -30,7 +31,7 @@ import { pumpFollowEvents, SlowConsumerError } from './followPump'
 import type { LaunchAuth } from './auth'
 import type { SessionHost } from './sessionHost'
 import { createExecutionRoutes, type ExecutionRoutesOptions } from './execution/executionRoutes'
-import { readDelivery } from './execution/delivery'
+import { readCommandOutput, readConversationActivity, readDelivery } from './execution/delivery'
 import { handleUpload } from './uploadRoute'
 import { serveWorkspaceFile } from './workspaceFile'
 
@@ -388,6 +389,26 @@ export function createHttpHost(options: HttpHostOptions): Server {
             return
           }
           const sub = path.slice('/execution/'.length)
+          if (sub === 'agent-stop') {
+            res.setHeader('Cache-Control', 'no-store')
+            if (origin !== 'http://' + req.headers.host || !isLoopbackRequest({ host: req.headers.host, origin })) {
+              sendJson(res, 403, { state: 'localConfirmationRequired' })
+              return
+            }
+            const { workspaceId, sessionId, turnId, agentId, requestId } =
+              (await readJsonBody(req) ?? {}) as Record<string, unknown>
+            const { workspaceAuth, upstream } = options.execution!
+            if (typeof workspaceId !== 'string' || !workspaceAuth.isGranted(workspaceId) ||
+                typeof sessionId !== 'string' || typeof turnId !== 'string' ||
+                typeof agentId !== 'string' || !directAgentId.test(agentId) || typeof requestId !== 'string' ||
+                !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(requestId)) {
+              sendJson(res, 400, { state: 'invalid_request' })
+              return
+            }
+            const state = upstream.stopDirectAgent?.({ workspaceId, sessionId, turnId }, { agentId, requestId })
+            sendJson(res, 200, { state: state ?? 'turn_settled' })
+            return
+          }
           if (sub === 'reviews') {
             res.setHeader('Cache-Control', 'no-store')
             const body = await readJsonBody(req) as Record<string, unknown> | null
@@ -1099,7 +1120,30 @@ export function createHttpHost(options: HttpHostOptions): Server {
             } catch { sendJson(res, 404, { error: 'reviewUnavailable' }) }
             return
           }
-          if (sub === 'delivery' || sub === 'attachments') {
+          if (sub === 'turn-agent-history') {
+            res.setHeader('Cache-Control', 'no-store')
+            const sessionId = url.searchParams.get('sessionId') ?? ''
+            const userMessageId = url.searchParams.get('userMessageId') ?? ''
+            if (!isLoopbackRequest({ host: req.headers.host, origin }) ||
+                !workspaceAuth.isGranted(ws) || !await options.execution!.forkTargetInDomain?.(ws, sessionId)) {
+              sendJson(res, 404, { error: 'agentHistoryUnavailable' })
+              return
+            }
+            const history = await options.execution!.upstream.turnAgentHistory?.(ws, sessionId, userMessageId)
+            sendJson(res, history ? 200 : 404, history ?? { error: 'agentHistoryUnavailable' })
+            return
+          }
+          if (sub === 'tool-activity') {
+            res.setHeader('Cache-Control', 'no-store')
+            const sessionId = url.searchParams.get('sessionId') ?? ''
+            if (workspaceAuth.isGranted(ws) && await options.execution!.forkTargetInDomain?.(ws, sessionId)) {
+              sendJson(res, 200, options.execution!.upstream.toolActivity?.(ws, sessionId) ?? { tools: [] })
+            } else {
+              sendJson(res, 404, { error: 'activityUnavailable' })
+            }
+            return
+          }
+          if (sub === 'delivery' || sub === 'attachments' || sub === 'conversation-activity' || sub === 'command-output') {
             res.setHeader('Cache-Control', 'no-store')
             const id = url.searchParams.get('sessionId') ?? ''
             const storage = options.execution!.deliveryStorage
@@ -1109,6 +1153,15 @@ export function createHttpHost(options: HttpHostOptions): Server {
                 && await options.execution!.forkTargetInDomain?.(ws, id)) {
                 if (sub === 'attachments') {
                   sendJson(res, 200, await readAttachments(storage, root, id))
+                } else if (sub === 'command-output') {
+                  const messageId = url.searchParams.get('messageId') ?? ''
+                  const toolId = url.searchParams.get('toolId') ?? ''
+                  const valid = /^[\w-]{1,128}$/
+                  const output = isLoopbackRequest({ host: req.headers.host, origin }) && valid.test(messageId) && valid.test(toolId)
+                    ? await readCommandOutput(storage, root, id, messageId, toolId) : undefined
+                  sendJson(res, output ? 200 : 404, output ?? { error: 'commandOutputUnavailable' })
+                } else if (sub === 'conversation-activity') {
+                  sendJson(res, 200, await readConversationActivity(storage, root, id))
                 } else {
                   const { upstream } = options.execution!
                   const [report, engineTurn] = await Promise.all([

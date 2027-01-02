@@ -287,6 +287,8 @@ export function PlanCard({ approvalId, turnId, workspaceId, sessionId, planArm, 
   )
 }
 
+type AgentPreview = { type: string; description: string; prompt: string; modelRole: string; modelSource: string }
+
 export function ApprovalCard({ approvalId, turnId, toolName, path, previewUrl, ruleBusy, onSaveRule, disabled, planArm, planDecision, settledDecision, modeLabel, onLoadPlanArm, workspaceId, sessionId, onDecide }: ApprovalCardProps) {
   // W43 卡 3：kind=plan 分流计划卡（ExitPlanMode → PlanCard——按请求身份
   // 归并的 planArm/决定状态由 Composer 透传）。
@@ -296,7 +298,7 @@ export function ApprovalCard({ approvalId, turnId, toolName, path, previewUrl, r
   const inFlight = planDecision?.state === 'sending' || planDecision?.state === 'verifying'
   const named = typeof toolName === 'string' && toolName.length > 0 && toolName !== 'unknown'
   const action = named ? approvalActions.get(toolName) ?? '使用 ' + toolName : '执行操作'
-  const [detail, setDetail] = useState<{ url: string; command?: string; target?: string; purpose?: string; reason?: string; canApprove: boolean; offer?: { preview: string; scopes: string[] }; filePreview?: FilePreviewCardView }>()
+  const [detail, setDetail] = useState<{ url: string; command?: string; target?: string; purpose?: string; reason?: string; canApprove: boolean; offer?: { preview: string; scopes: string[] }; filePreview?: FilePreviewCardView; agent?: AgentPreview }>()
   const [confirmWorkspace, setConfirmWorkspace] = useState(false)
   useEffect(() => {
     setDetail(undefined)
@@ -306,6 +308,12 @@ export function ApprovalCard({ approvalId, turnId, toolName, path, previewUrl, r
       .then(async res => {
         if (!res.ok) return
         const data = await res.json()
+        const candidate = data.agent
+        const agent: AgentPreview | undefined = toolName === 'Agent' && candidate &&
+          typeof candidate.type === 'string' && typeof candidate.description === 'string' &&
+          typeof candidate.prompt === 'string' && !!candidate.prompt.trim() &&
+          typeof candidate.modelRole === 'string' && typeof candidate.modelSource === 'string'
+          ? candidate : undefined
         if (!abort.signal.aborted) setDetail({
           url: previewUrl,
           command: typeof data.command === 'string' ? data.command : undefined,
@@ -318,11 +326,12 @@ export function ApprovalCard({ approvalId, turnId, toolName, path, previewUrl, r
           // 输出透传——客户端形状门镜像，违形零渲染）。
           filePreview: readFilePreviewCardView(data.filePreview),
           canApprove: data.canApprove === true && (typeof data.command === 'string' || typeof data.target === 'string'
-            || data.filePreview?.canApprove === true),
+            || data.filePreview?.canApprove === true || agent !== undefined),
+          agent,
         })
       }).catch(() => {})
     return () => abort.abort()
-  }, [previewUrl, disabled])
+  }, [previewUrl, disabled, toolName])
   const preview = !disabled && detail?.url === previewUrl ? detail : undefined
   const canApprove = previewUrl ? preview?.canApprove === true : toolName === 'Read' && !!path
   const explanation = canApprove
@@ -342,6 +351,11 @@ export function ApprovalCard({ approvalId, turnId, toolName, path, previewUrl, r
       {preview?.command && <pre className="webcode-approval-command" dir="ltr">{preview.command}</pre>}
       {canApprove && path && <code dir="ltr" className="webcode-approval-path">{path}</code>}
       {preview?.filePreview && <FilePreviewSection view={preview.filePreview} />}
+      {preview?.agent && <div data-agent-task-preview>
+        <strong>{preview.agent.description}</strong>
+        <p>后台子代理 · {preview.agent.type} · {preview.agent.modelRole}</p>
+        <pre className="webcode-approval-command">{preview.agent.prompt}</pre>
+      </div>}
       <div className="webcode-approval-note" role="status">
         <div>{preview?.purpose ? '模型提供的用途（未经验证） · ' + preview.purpose : '申请理由未提供'}</div>
         <ApprovalReasonLine reason={preview?.reason} />

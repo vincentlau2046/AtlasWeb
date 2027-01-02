@@ -36,6 +36,7 @@ import { displayStream, ExecutionController,
 import { NavigationColumnView } from './views/NavigationColumnView.tsx'
 import { SidebarColumnView } from './views/SidebarColumnView.tsx'
 import { ConversationView } from './views/ConversationView.tsx'
+import { LiveToolTrail, useConversationActivity } from './views/ConversationToolTrail'
 import { Composer, type AttachmentUploader, type TaskDraft, approvalLabels } from './views/Composer.tsx'
 import { ComposerModel, useModelCatalog } from './views/ComposerModel'
 import { StatusStrip } from './views/StatusStrip.tsx'
@@ -793,6 +794,7 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
       return () => { active = false }
     }, [fileApiWsId, conversation.sessionId, draftKey, exec?.terminal?.id, exec?.queue?.runningTurnId])
     const running = exec?.queue.runningTurnId
+    const activityRecords = useConversationActivity(execution ? fileApiWsId : null, conversation.sessionId, exec?.terminal?.id, !!running)
     const permissions = usePermissionMode(fileApiWsId ?? undefined, conversation.sessionId, running ?? exec?.terminal?.turnId, !!running)
     const effectivePermission = permissions?.effective
     const permissionStatus = exec?.streamError ? undefined : permissions?.failure
@@ -1036,6 +1038,9 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
             纯文本（零回归）。 */}
         <MarkdownDelegateProvider fileImages={fileImages} openFile={openFile}>
           <ConversationView
+            activityRecords={activityRecords} openActivityFile={openFile}
+            liveActivity={running && fileApiWsId && conversation.sessionId &&
+              <LiveToolTrail key={draftKey + running} workspaceId={fileApiWsId} sessionId={conversation.sessionId} turnId={running} />}
             conversation={conversation}
             sessionModelRef={sessionModel?.status === 'resolved' ? sessionModel.ref
               : observed?.key === draftKey ? observed.models.at(-1) : undefined}
@@ -1073,6 +1078,8 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
                 <strong>{exec.terminal?.type === 'turn.completed' ? '本轮已完成'
                   : exec.terminal?.type === 'turn.failed' ? '执行失败'
                   : exec.terminal?.type === 'turn.cancelled' ? '本轮已停止'
+                  : history?.outcome === 'cancelled' ? '历史记录 · 最近回合已停止'
+                  : history?.outcome === 'failed' ? '历史记录 · 最近回合失败'
                   : engineTurn?.state === 'completed' ? '引擎记录 · 最近登记回合已完成'
                   : engineTurn?.state === 'failed' ? '引擎记录 · 最近登记回合失败'
                   : '历史记录 · 当前执行状态未确认'}</strong>

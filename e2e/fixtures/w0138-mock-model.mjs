@@ -107,7 +107,64 @@ function respond(res, body) {
   let message
   let finish
   let delay = false
-  if (userText.includes('penguin-confirm')) {
+  if (userText.includes('child-run-proof-failed')) {
+    record('agent_proof_failed')
+    res.writeHead(400, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({ error: { message: 'The test agent could not finish', type: 'invalid_request_error' } }))
+    return
+  } else if (userText.includes('child-run-proof-waiting')) {
+    kind = 'agent_proof_waiting'
+    message = { role: 'assistant', content: '代理停止后的晚到内容。' }
+    finish = 'stop'
+    delay = 45000
+  } else if (userText.includes('child-run-proof-completed')) {
+    kind = 'agent_proof_completed'
+    message = { role: 'assistant', content: '子代理检查结束。' }
+    finish = 'stop'
+  } else if (userText.includes('parallel-agent-proof')) {
+    kind = toolResults ? 'agent_proof_join' : 'agent_proof_launch'
+    if (toolResults) {
+      message = { role: 'assistant', content: '后台检查已委派。' }
+      finish = 'stop'
+      delay = 9000
+    } else {
+      message = { role: 'assistant', content: null, tool_calls: [
+        toolCall('call_agent_ok', 'Agent', { prompt: 'child-run-proof-completed', run_in_background: true }, '检查材料'),
+        toolCall('call_agent_failure', 'Agent', { prompt: 'child-run-proof-failed', run_in_background: true }, '复核异常'),
+        toolCall('call_agent_wait', 'Agent', { prompt: 'child-run-proof-waiting', run_in_background: true }, '核对待处理材料'),
+      ] }
+      finish = 'tool_calls'
+    }
+  } else if (userText.includes('work-trace-search-command-proof')) {
+    kind = toolResults ? 'search_command_reply' : 'search_command_tools'
+    if (toolResults) {
+      message = { role: 'assistant', content: '检索和命令核对完成。' }
+      finish = 'stop'
+    } else {
+      message = { role: 'assistant', content: null, tool_calls: [
+        toolCall('call_search_match', 'Grep', { path: 'notes', output_mode: 'files_with_matches', pattern: 'MATCH-DETAIL-CANARY' }, 'find matching files'),
+        toolCall('call_print_result', 'Bash', { command: 'printf PHASE12-COMMAND-PROOF' }, 'print a local test marker'),
+      ] }
+      finish = 'tool_calls'
+    }
+  } else if (userText.includes('work-trace-read-proof')) {
+    kind = toolResults ? 'public_trace_reply' : 'public_trace_tools'
+    if (toolResults) {
+      message = { role: 'assistant', content: '已核对项目说明。' }
+      finish = 'stop'
+      delay = 1800
+    } else {
+      message = { role: 'assistant', content: null, tool_calls: [
+        toolCall('call_public_read', 'Read', { file_path: 'brief.md', offset: 2, limit: 1 }, 'read project brief'),
+      ] }
+      finish = 'tool_calls'
+    }
+  } else if (userText.includes('phase12-stop-proof')) {
+    kind = 'phase12_stop'
+    message = { role: 'assistant', content: 'STOP-LATE-CANARY' }
+    finish = 'stop'
+    delay = 8000
+  } else if (userText.includes('penguin-confirm')) {
     const last = messages.at(-1)?.role === 'tool' ? lastToolCallId(messages) : ''
     if (last === 'call_readme') {
       kind = 'penguin_end'
@@ -264,8 +321,9 @@ function respond(res, body) {
     const base = { id: 'mock-1', object: 'chat.completion.chunk', created: Math.floor(Date.now() / 1000), model }
     const send = chunk => res.write(`data: ${JSON.stringify({ ...base, choices: [{ index: 0, ...chunk }] })}\n\n`)
     if (finish === 'tool_calls') {
-      const tc = message.tool_calls[0]
-      send({ delta: { role: 'assistant', content: null, tool_calls: [{ index: 0, id: tc.id, type: 'function', function: tc.function }] } })
+      for (const [index, call] of message.tool_calls.entries()) {
+        send({ delta: { role: 'assistant', content: null, tool_calls: [{ index, id: call.id, type: 'function', function: call.function }] } })
+      }
       send({ delta: {}, finish_reason: 'tool_calls' })
     } else {
       send({ delta: { role: 'assistant', content: message.content } })
@@ -274,7 +332,7 @@ function respond(res, body) {
     res.write('data: [DONE]\n\n')
     res.end()
   }
-  if (delay) setTimeout(emit, TEXT_DELAY_MS)
+  if (delay) setTimeout(emit, typeof delay === 'number' ? delay : TEXT_DELAY_MS)
   else emit()
 }
 
