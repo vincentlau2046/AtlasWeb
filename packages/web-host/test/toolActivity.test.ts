@@ -78,3 +78,29 @@ test('scoped direct agents show distinct terminal and unconfirmed states', () =>
   expect(store.read(scope.workspaceId, scope.sessionId)?.agents?.map(agent => agent.status))
     .toEqual(['completed', 'failed', 'cancelled', 'unknown'])
 })
+
+test('direct stop writes once for the active scoped request and waits for the engine terminal event', () => {
+  const store = createToolActivityStore()
+  const scope = { workspaceId: 'local', sessionId: randomUUID(), turnId: randomUUID() }
+  const runId = randomUUID()
+  const writes: string[] = []
+  const activity = store.connect(scope, { ...scope, runId }, true, line => { writes.push(line) })
+  const frame = { type: 'system', v: 1, workspace_id: scope.workspaceId, session_id: scope.sessionId,
+    turn_id: scope.turnId, run_id: runId }
+  const agentId = 'agent-' + randomUUID()
+  const requestId = randomUUID()
+  const read = (fields: object) => activity.read(JSON.stringify({ ...frame, ...fields }))
+  const event = { subtype: 'direct_agent_event', parent_agent_id: null, name: 'Scoped agent', agent_id: agentId }
+  read({ subtype: 'direct_agents_ready', scope: 'direct_background' })
+  read({ ...event, status: 'running', sequence: 1 })
+  expect(store.stop({ ...scope, turnId: randomUUID() }, { agentId, requestId })).toBe('turn_settled')
+  expect(store.stop(scope, { agentId, requestId })).toBe('submitted')
+  expect(store.stop(scope, { agentId, requestId })).toBe('submitted')
+  expect(store.stop(scope, { agentId, requestId: randomUUID() })).toBe('in_flight')
+  expect(writes).toHaveLength(1)
+  expect(JSON.parse(writes[0])).toMatchObject({ run_id: runId, request_id: requestId, agent_id: agentId })
+  read({ subtype: 'direct_agent_receipt', action: 'stop', request_id: requestId, agent_id: agentId, status: 'accepted' })
+  expect(store.read(scope.workspaceId, scope.sessionId)?.agents?.[0]).toMatchObject({ status: 'running', canStop: false })
+  read({ ...event, status: 'cancelled', sequence: 2 })
+  expect(store.read(scope.workspaceId, scope.sessionId)?.agents?.[0]).toMatchObject({ status: 'cancelled', canStop: false })
+})

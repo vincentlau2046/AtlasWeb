@@ -112,6 +112,11 @@ function respond(res, body) {
     res.writeHead(400, { 'content-type': 'application/json' })
     res.end(JSON.stringify({ error: { message: 'The test agent could not finish', type: 'invalid_request_error' } }))
     return
+  } else if (userText.includes('child-run-proof-waiting')) {
+    kind = 'agent_proof_waiting'
+    message = { role: 'assistant', content: '代理停止后的晚到内容。' }
+    finish = 'stop'
+    delay = 45000
   } else if (userText.includes('child-run-proof-completed')) {
     kind = 'agent_proof_completed'
     message = { role: 'assistant', content: '子代理检查结束。' }
@@ -121,11 +126,12 @@ function respond(res, body) {
     if (toolResults) {
       message = { role: 'assistant', content: '后台检查已委派。' }
       finish = 'stop'
-      delay = true
+      delay = 9000
     } else {
       message = { role: 'assistant', content: null, tool_calls: [
         toolCall('call_agent_ok', 'Agent', { prompt: 'child-run-proof-completed', run_in_background: true }, '检查材料'),
         toolCall('call_agent_failure', 'Agent', { prompt: 'child-run-proof-failed', run_in_background: true }, '复核异常'),
+        toolCall('call_agent_wait', 'Agent', { prompt: 'child-run-proof-waiting', run_in_background: true }, '核对待处理材料'),
       ] }
       finish = 'tool_calls'
     }

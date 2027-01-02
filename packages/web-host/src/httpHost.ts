@@ -1,3 +1,4 @@
+import { directAgentId } from './execution/directAgentActivity'
 import { realpath as realReviewPath } from 'node:fs/promises'
 import { getProviderInput, type createProviderSettings } from './execution/providerSettings'
 import { validMcpId, type createMcpPanel } from './execution/mcpPanel'
@@ -388,6 +389,26 @@ export function createHttpHost(options: HttpHostOptions): Server {
             return
           }
           const sub = path.slice('/execution/'.length)
+          if (sub === 'agent-stop') {
+            res.setHeader('Cache-Control', 'no-store')
+            if (origin !== 'http://' + req.headers.host || !isLoopbackRequest({ host: req.headers.host, origin })) {
+              sendJson(res, 403, { state: 'localConfirmationRequired' })
+              return
+            }
+            const { workspaceId, sessionId, turnId, agentId, requestId } =
+              (await readJsonBody(req) ?? {}) as Record<string, unknown>
+            const { workspaceAuth, upstream } = options.execution!
+            if (typeof workspaceId !== 'string' || !workspaceAuth.isGranted(workspaceId) ||
+                typeof sessionId !== 'string' || typeof turnId !== 'string' ||
+                typeof agentId !== 'string' || !directAgentId.test(agentId) || typeof requestId !== 'string' ||
+                !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(requestId)) {
+              sendJson(res, 400, { state: 'invalid_request' })
+              return
+            }
+            const state = upstream.stopDirectAgent?.({ workspaceId, sessionId, turnId }, { agentId, requestId })
+            sendJson(res, 200, { state: state ?? 'turn_settled' })
+            return
+          }
           if (sub === 'reviews') {
             res.setHeader('Cache-Control', 'no-store')
             const body = await readJsonBody(req) as Record<string, unknown> | null

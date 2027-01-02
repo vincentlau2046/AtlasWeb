@@ -104,6 +104,7 @@ export interface ExecutionUpstream {
   turnEvidence?: (workspaceId: string, sessionId: string) => ReturnType<typeof readTurnEvidence>
   turnSteering?: ReturnType<typeof createTurnSteering>
   toolActivity?: ReturnType<typeof createToolActivityStore>['read']
+  stopDirectAgent?: ReturnType<typeof createToolActivityStore>['stop']
   turnAgentHistory?: (workspaceId: string, sessionId: string, userMessageId: string) => ReturnType<typeof queryTurnAgentHistory>
   steerAvailable?: (workspaceId: string) => Promise<boolean>
   forkAnchorAvailable?: (workspaceId: string) => Promise<boolean>
@@ -402,7 +403,10 @@ export function createSpawnCliTurnRunner(options: {
     )
     rider.register(child.pid)
     const work = (evidence?.toolActivity || evidence?.directAgents) && evidence.binding
-      ? options.toolActivities?.connect(deps.bind, evidence.binding, evidence.directAgents) : undefined
+      ? options.toolActivities?.connect(deps.bind, evidence.binding, evidence.directAgents, (line, failed) => {
+        if (!child.stdin) { failed(); return }
+        child.stdin.write(line, error => { if (error) failed() })
+      }) : undefined
     const steering = evidence?.steer && evidence.binding && child.stdin
       ? options.turnSteering?.connect(deps.bind, evidence.binding, (line, failed) => {
         child.stdin?.write(line, error => { if (error) failed() })
@@ -1430,6 +1434,7 @@ export function createExecutionUpstream(options: ExecutionUpstreamOptions): Exec
     },
     turnSteering,
     toolActivity: toolActivities.read,
+    stopDirectAgent: toolActivities.stop,
     async turnAgentHistory(workspaceId, sessionId, userMessageId) {
       const cwd = options.workspaceDir(workspaceId)
       const caps = cwd ? await permissionCapabilities(workspaceId) : undefined

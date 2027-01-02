@@ -40,7 +40,7 @@ test('运行中读取接续到同一会话的历史文件', async ({ page }, inf
   }
 })
 
-test('直属子代理完成与失败保留在原会话回合', async ({ page }, info) => {
+test('三个直属子代理的完成、失败和停止保留在原回合', async ({ page }, info) => {
   test.setTimeout(120_000)
   const env = await startW0138Env({
     webTgz: requireCandidateTgz(), codeTgz: requireAtlascodeTgz()!,
@@ -54,15 +54,21 @@ test('直属子代理完成与失败保留在原会话回合', async ({ page }, 
     await expect(transcript.getByText('ready', { exact: true })).toBeVisible({ timeout: 45_000 })
     await expect(page.locator('[data-exec-running]')).toHaveCount(0)
     const input = page.locator('[data-exec-input]')
-    await input.fill('parallel-agent-proof 请核对两份测试材料')
+    await input.fill('parallel-agent-proof 请核对三份测试材料')
     await input.press('Enter')
     const approve = page.locator('[data-exec-approve]').first()
-    for (let index = 0; index < 2; index++) {
+    for (let index = 0; index < 3; index++) {
       await expect(approve).toBeEnabled({ timeout: 25_000 })
       const approvalId = await approve.getAttribute('data-exec-approve')
       await approve.click()
       await expect(page.locator(`[data-exec-approve="${approvalId}"]`)).toHaveCount(0)
     }
+    const live = transcript.locator('[data-live-tool-trail]')
+    await expect(live.locator('[data-direct-agent]')).toHaveCount(3, { timeout: 20_000 })
+    await live.locator('summary').press('Enter')
+    const pending = live.locator('[data-direct-agent]').filter({ hasText: '核对待处理材料' })
+    await pending.getByRole('button', { name: '停止 核对待处理材料' }).click()
+    await expect(pending).toHaveAttribute('data-agent-status', 'cancelled')
     await expect(transcript.getByText('后台检查已委派。', { exact: true })).toBeVisible({ timeout: 45_000 })
     await page.reload()
     const tools = transcript.locator('[data-tool-trail]').filter({ hasText: '委派子任务' }).first()
@@ -70,6 +76,8 @@ test('直属子代理完成与失败保留在原会话回合', async ({ page }, 
     await tools.getByRole('button', { name: '查看子代理结果' }).click()
     await expect(tools.locator('[data-agent-status="completed"]')).toHaveCount(1, { timeout: 25_000 })
     await expect(tools.locator('[data-agent-status="failed"]')).toHaveCount(1)
+    await expect(tools.locator('[data-agent-status="cancelled"]')).toHaveCount(1)
+    await expect(transcript.getByText('代理停止后的晚到内容。')).toHaveCount(0)
     await page.screenshot({ path: info.outputPath('agent-history.png') })
   } finally { await env.close() }
 })

@@ -78,7 +78,7 @@ const liveStatuses = {
 const agentStatuses = {
   running: '进行中', stopping: '正在停止', completed: '完成', failed: '失败', cancelled: '已停止', unknown: '待核实',
 }
-type LiveTools = { turnId: string; agents?: Array<{ id: string; name: string; status: keyof typeof agentStatuses }>; tools: Array<{
+type LiveTools = { turnId: string; agents?: Array<{ id: string; name: string; status: keyof typeof agentStatuses; canStop?: boolean }>; tools: Array<{
   id: string; category: keyof typeof liveCategories; status: keyof typeof liveStatuses; path?: string
 }> }
 
@@ -86,6 +86,28 @@ export function LiveToolTrail({ workspaceId, sessionId, turnId }: {
   workspaceId: string; sessionId: string; turnId: string
 }) {
   const [snapshot, setSnapshot] = useState<LiveTools>()
+  const [stopPending, setStopPending] = useState<string>()
+  const [stopNotice, setStopNotice] = useState<{ agentId: string; message: string }>()
+  async function stopAgent(agentId: string) {
+    setStopPending(agentId)
+    setStopNotice(undefined)
+    try {
+      const response = await fetch('/execution/agent-stop', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ workspaceId, sessionId, turnId, agentId, requestId: crypto.randomUUID() }),
+        signal: AbortSignal.timeout(4000),
+      })
+      if (!response.ok) throw new Error('Agent stop unavailable')
+      const { state } = await response.json() as { state?: string }
+      const message = state === 'submitted' || state === 'accepted' || state === 'in_flight'
+        ? '已提交停止请求，等待引擎确认。' : '停止状态待核实。'
+      setStopNotice({ agentId, message })
+    } catch {
+      setStopNotice({ agentId, message: '停止状态待核实。' })
+    } finally {
+      setStopPending(undefined)
+    }
+  }
   useEffect(() => {
     const lifetime = new AbortController()
     const query = new URLSearchParams({ workspaceId, sessionId })
@@ -117,9 +139,14 @@ export function LiveToolTrail({ workspaceId, sessionId, turnId }: {
         <div>{liveCategories[tool.category]} {tool.path && <code>{tool.path}</code>}</div>
         <small>{liveStatuses[tool.status]}</small>
       </li>)}
-      {agents.map(agent => <li key={agent.id} data-direct-agent>
+      {agents.map(agent => <li key={agent.id} data-direct-agent={agent.id} data-agent-status={agent.status}>
         <div>{agent.name || '子代理'}</div>
         <small>{agentStatuses[agent.status]}</small>
+        {agent.canStop && <button type="button" className="conversation-work-path"
+          aria-label={`停止 ${agent.name || '子代理'}`} disabled={!!stopPending}
+          onClick={() => void stopAgent(agent.id)}>停止</button>}
+        {stopNotice?.agentId === agent.id && (agent.status === 'running' || agent.status === 'stopping') &&
+          <span role="status">{stopNotice.message}</span>}
       </li>)}
     </ul>
   </details>

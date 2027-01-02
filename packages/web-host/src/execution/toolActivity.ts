@@ -1,4 +1,4 @@
-import { observeDirectAgentActivity } from './directAgentActivity'
+import { observeDirectAgentActivity, type AgentControlWriter } from './directAgentActivity'
 import { deliveryPath } from './turnDiff'
 
 type Scope = { workspaceId: string; sessionId: string; turnId: string }
@@ -31,9 +31,13 @@ export function createToolActivityStore() {
       const activity = observed.get(scopeKey({ workspaceId, sessionId }))
       if (activity) return { turnId: activity.turnId, tools: [...activity.tools.values()], ...(activity.agents && { agents: activity.agents.snapshot() }) }
     },
-    connect(scope: Scope, binding: Binding, observeAgents = false) {
+    stop(scope: Scope, request: { agentId: string; requestId: string }) {
+      const activity = observed.get(scopeKey(scope))
+      return activity?.turnId === scope.turnId ? activity.agents?.stop(request) ?? 'turn_settled' : 'turn_settled'
+    },
+    connect(scope: Scope, binding: Binding, observeAgents = false, write?: AgentControlWriter) {
       const key = scopeKey(scope)
-      const agents = observeAgents ? observeDirectAgentActivity(binding) : undefined
+      const agents = observeAgents ? observeDirectAgentActivity(binding, write) : undefined
       const turn = { turnId: scope.turnId, tools: new Map<string, ToolActivity>(), agents }
       observed.set(key, turn)
       if (observed.size > 128) observed.delete(observed.keys().next().value!)
