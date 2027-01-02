@@ -1,3 +1,5 @@
+import { toolLabels } from './activityLabels'
+import { ConversationToolTrail, type ConversationTool } from './ConversationToolTrail'
 // T6-A Task 8: 会话主视图（纯展示层——SSR 可渲染）。ReplayView 与 LiveFollow
 // 共此一体：同一模型（replay 加载 → follow 收敛），status 徽标区分。
 // RF5：消息列表窗化只挂载可见窗（A2 起 = @tanstack/react-virtual 可测量
@@ -88,6 +90,8 @@ export interface ConversationViewProps {
    */
   sessionModelRef?: string
   observedModelRefs?: string[]
+  activityRecords?: ReadonlyMap<string, ConversationTool[]>
+  openActivityFile?: (path: string) => void
   /**
    * W-SHARE-1（F4 回票 §5-8）：markdown 远端图渲染开关，转发 MarkdownText
    * `remoteImages`。缺省 true（live 语义零变）；静态导出传 false——导出件
@@ -211,8 +215,9 @@ function EditButton({ text, onEditPrefill, historical }: EditAffordance) {
 }
 
 /** Meta + body content of one message row. */
-function MessageBody({ message, regenerate, edit, remoteImages, onQuoteDraft, messageLink, onSideDraft, onForkAt }: {
-  message: MessageVM; regenerate?: RegenerateAffordance; edit?: EditAffordance; remoteImages?: boolean; onQuoteDraft?: (text: string) => void; messageLink?: ConversationViewProps['messageLink']; onSideDraft?: ConversationViewProps['onSideDraft']; onForkAt?: ConversationViewProps['onForkAt']
+function MessageBody({ message, regenerate, edit, remoteImages, onQuoteDraft, messageLink, onSideDraft, onForkAt, tools, openActivityFile }: {
+  message: MessageVM; regenerate?: RegenerateAffordance; edit?: EditAffordance; remoteImages?: boolean; onQuoteDraft?: (text: string) => void; messageLink?: ConversationViewProps['messageLink']; onSideDraft?: ConversationViewProps['onSideDraft']; onForkAt?: ConversationViewProps['onForkAt'];
+  tools?: ConversationTool[]; openActivityFile?: ConversationViewProps['openActivityFile']
 }) {
   const body = useRef<HTMLDivElement>(null)
   const [linkState, setLinkState] = useState<'copied' | 'failed'>()
@@ -228,6 +233,9 @@ function MessageBody({ message, regenerate, edit, remoteImages, onQuoteDraft, me
     void writeClipboard(url.toString()).then(copied => setLinkState(copied ? 'copied' : 'failed'))
   }
   if (internalOnly(message)) return null
+  if (tools?.length && message.blocks.every(block => block.kind === 'thinking' || block.kind === 'activity')) {
+    return <ConversationToolTrail tools={tools} openFile={openActivityFile} />
+  }
   if (message.role === 'assistant' && message.blocks.some(b => b.kind === 'activity') &&
       message.blocks.every(b => b.kind === 'thinking' || (b.kind === 'activity' && !b.status))) {
     const activities = message.blocks.filter(b => b.kind === 'activity')
@@ -294,15 +302,18 @@ function MessageBody({ message, regenerate, edit, remoteImages, onQuoteDraft, me
         </div>
       </div>
       <div className='web-code-message-body' ref={body}>
-        {message.blocks.map((block, index) => <BlockRow key={index} block={block} remoteImages={remoteImages} />)}
+        {tools?.length ? <ConversationToolTrail tools={tools} openFile={openActivityFile} /> : null}
+        {message.blocks.map((block, index) => tools?.length && block.kind === 'activity'
+          ? null : <BlockRow key={index} block={block} remoteImages={remoteImages} />)}
       </div>
     </>
   )
 }
 
 /** One message row (plain-list path). */
-function MessageRow({ message, searchTarget = false, regenerate, edit, remoteImages, onQuoteDraft, messageLink, onSideDraft, onForkAt }: {
-  message: MessageVM; searchTarget?: boolean; regenerate?: RegenerateAffordance; edit?: EditAffordance; remoteImages?: boolean; onQuoteDraft?: (text: string) => void; messageLink?: ConversationViewProps['messageLink']; onSideDraft?: ConversationViewProps['onSideDraft']; onForkAt?: ConversationViewProps['onForkAt']
+function MessageRow({ message, searchTarget = false, regenerate, edit, remoteImages, onQuoteDraft, messageLink, onSideDraft, onForkAt, tools, openActivityFile }: {
+  message: MessageVM; searchTarget?: boolean; regenerate?: RegenerateAffordance; edit?: EditAffordance; remoteImages?: boolean; onQuoteDraft?: (text: string) => void; messageLink?: ConversationViewProps['messageLink']; onSideDraft?: ConversationViewProps['onSideDraft']; onForkAt?: ConversationViewProps['onForkAt'];
+  tools?: ConversationTool[]; openActivityFile?: ConversationViewProps['openActivityFile']
 }) {
   return (
     <div
@@ -312,7 +323,7 @@ function MessageRow({ message, searchTarget = false, regenerate, edit, remoteIma
       data-internal-marker={internalOnly(message) || undefined}
       data-search-target={searchTarget || undefined}
     >
-      <MessageBody message={message} regenerate={regenerate} edit={edit} remoteImages={remoteImages} onQuoteDraft={onQuoteDraft} messageLink={messageLink} onSideDraft={onSideDraft} onForkAt={onForkAt} />
+      <MessageBody message={message} regenerate={regenerate} edit={edit} remoteImages={remoteImages} onQuoteDraft={onQuoteDraft} messageLink={messageLink} onSideDraft={onSideDraft} onForkAt={onForkAt} tools={tools} openActivityFile={openActivityFile} />
     </div>
   )
 }
@@ -322,21 +333,13 @@ function internalOnly(message: MessageVM) {
 }
 
 /** One block row inside a message. */
-const toolLabels = new Map([
-  ['AskUserQuestion', '请求补充信息'], ['ExitPlanMode', '提交方案审阅'], ['EnterPlanMode', '开始规划'],
-  ['TaskCreate', '创建任务'], ['TaskUpdate', '更新任务'], ['TaskList', '查询任务'],
-  ['Agent', '委派子任务'], ['WebFetch', '读取网页'], ['MultiEdit', '批量编辑文件'],
-  ['Read', '读取文件'], ['Edit', '编辑文件'], ['Write', '写入文件'],
-  ['Bash', '终端命令'], ['WebSearch', '搜索网页'], ['Grep', '搜索内容'], ['Glob', '查找文件'],
-])
-
 // Keep message identity for search and reading anchors. Never merge across
 // user text, warnings or an explicit target.
-export function groupActivities(messages: MessageVM[], target?: string): MessageVM[] {
+export function groupActivities(messages: MessageVM[], target?: string, activityRecords?: ReadonlyMap<string, ConversationTool[]>): MessageVM[] {
   const rows: MessageVM[] = []
   let group: MessageVM | undefined
   for (const message of messages) {
-    if (message.id === target || message.role !== 'assistant' || !message.blocks.length ||
+    if (message.id === target || activityRecords?.has(message.id) || message.role !== 'assistant' || !message.blocks.length ||
         !message.blocks.every(b => b.kind === 'thinking' || (b.kind === 'activity' && !b.status))) {
       rows.push(message)
       group = undefined
@@ -427,8 +430,8 @@ function currentAnchor(container: HTMLElement): ReadingAnchor | null {
  * @returns the panel markup.
  */
 export function ConversationView(props: ConversationViewProps) {
-  const messages = useMemo(() => groupActivities(props.conversation.messages, props.targetMessageId),
-    [props.conversation.messages, props.targetMessageId])
+  const messages = useMemo(() => groupActivities(props.conversation.messages, props.targetMessageId, props.activityRecords),
+    [props.conversation.messages, props.targetMessageId, props.activityRecords])
   const conversation = { ...props.conversation, messages }
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const tailRef = useRef<HTMLDivElement | null>(null)
@@ -715,7 +718,7 @@ export function ConversationView(props: ConversationViewProps) {
                   data-search-target={message.id === props.targetMessageId || undefined}
                   style={{ position: 'absolute', top: 0, left: 0, right: 0, transform: `translateY(${item.start}px)` }}
                 >
-                  <MessageBody message={message} regenerate={regenerateFor(message)} edit={editFor(message)} remoteImages={props.remoteImages} onQuoteDraft={props.onQuoteDraft} messageLink={props.messageLink} onSideDraft={props.onSideDraft} onForkAt={props.onForkAt} />
+                  <MessageBody message={message} regenerate={regenerateFor(message)} edit={editFor(message)} remoteImages={props.remoteImages} onQuoteDraft={props.onQuoteDraft} messageLink={props.messageLink} onSideDraft={props.onSideDraft} onForkAt={props.onForkAt} tools={props.activityRecords?.get(message.id)} openActivityFile={props.openActivityFile} />
                 </div>
               )
             })}
@@ -723,7 +726,7 @@ export function ConversationView(props: ConversationViewProps) {
         )}
         {total > 0 && !virtualized && (
           conversation.messages.slice(range.start, range.end).map(message => (
-            <MessageRow key={message.id} message={message} searchTarget={message.id === props.targetMessageId} regenerate={regenerateFor(message)} edit={editFor(message)} remoteImages={props.remoteImages} onQuoteDraft={props.onQuoteDraft} messageLink={props.messageLink} onSideDraft={props.onSideDraft} onForkAt={props.onForkAt} />
+            <MessageRow key={message.id} message={message} searchTarget={message.id === props.targetMessageId} regenerate={regenerateFor(message)} edit={editFor(message)} remoteImages={props.remoteImages} onQuoteDraft={props.onQuoteDraft} messageLink={props.messageLink} onSideDraft={props.onSideDraft} onForkAt={props.onForkAt} tools={props.activityRecords?.get(message.id)} openActivityFile={props.openActivityFile} />
           ))
         )}
         {/* W-USE-2 T1（S1）：in-flight assistant 行——展示加速缓冲 + 光标。

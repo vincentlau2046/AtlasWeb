@@ -107,7 +107,18 @@ function respond(res, body) {
   let message
   let finish
   let delay = false
-  if (userText.includes('penguin-confirm')) {
+  if (userText.includes('work-trace-read-proof')) {
+    kind = toolResults ? 'public_trace_reply' : 'public_trace_tools'
+    if (toolResults) {
+      message = { role: 'assistant', content: '已核对项目说明。' }
+      finish = 'stop'
+    } else {
+      message = { role: 'assistant', content: null, tool_calls: [
+        toolCall('call_public_read', 'Read', { file_path: 'brief.md' }, 'read project brief'),
+      ] }
+      finish = 'tool_calls'
+    }
+  } else if (userText.includes('penguin-confirm')) {
     const last = messages.at(-1)?.role === 'tool' ? lastToolCallId(messages) : ''
     if (last === 'call_readme') {
       kind = 'penguin_end'

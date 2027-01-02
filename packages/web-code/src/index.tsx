@@ -36,6 +36,7 @@ import { displayStream, ExecutionController,
 import { NavigationColumnView } from './views/NavigationColumnView.tsx'
 import { SidebarColumnView } from './views/SidebarColumnView.tsx'
 import { ConversationView } from './views/ConversationView.tsx'
+import { useConversationActivity } from './views/ConversationToolTrail'
 import { Composer, type AttachmentUploader, type TaskDraft, approvalLabels } from './views/Composer.tsx'
 import { ComposerModel, useModelCatalog } from './views/ComposerModel'
 import { StatusStrip } from './views/StatusStrip.tsx'
@@ -793,6 +794,7 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
       return () => { active = false }
     }, [fileApiWsId, conversation.sessionId, draftKey, exec?.terminal?.id, exec?.queue?.runningTurnId])
     const running = exec?.queue.runningTurnId
+    const activityRecords = useConversationActivity(execution ? fileApiWsId : null, conversation.sessionId, exec?.terminal?.id, !!running)
     const permissions = usePermissionMode(fileApiWsId ?? undefined, conversation.sessionId, running ?? exec?.terminal?.turnId, !!running)
     const effectivePermission = permissions?.effective
     const permissionStatus = exec?.streamError ? undefined : permissions?.failure
@@ -1036,6 +1038,7 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
             纯文本（零回归）。 */}
         <MarkdownDelegateProvider fileImages={fileImages} openFile={openFile}>
           <ConversationView
+            activityRecords={activityRecords} openActivityFile={openFile}
             conversation={conversation}
             sessionModelRef={sessionModel?.status === 'resolved' ? sessionModel.ref
               : observed?.key === draftKey ? observed.models.at(-1) : undefined}

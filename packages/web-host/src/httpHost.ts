@@ -30,7 +30,7 @@ import { pumpFollowEvents, SlowConsumerError } from './followPump'
 import type { LaunchAuth } from './auth'
 import type { SessionHost } from './sessionHost'
 import { createExecutionRoutes, type ExecutionRoutesOptions } from './execution/executionRoutes'
-import { readDelivery } from './execution/delivery'
+import { readConversationActivity, readDelivery } from './execution/delivery'
 import { handleUpload } from './uploadRoute'
 import { serveWorkspaceFile } from './workspaceFile'
 
@@ -1099,7 +1099,7 @@ export function createHttpHost(options: HttpHostOptions): Server {
             } catch { sendJson(res, 404, { error: 'reviewUnavailable' }) }
             return
           }
-          if (sub === 'delivery' || sub === 'attachments') {
+          if (sub === 'delivery' || sub === 'attachments' || sub === 'conversation-activity') {
             res.setHeader('Cache-Control', 'no-store')
             const id = url.searchParams.get('sessionId') ?? ''
             const storage = options.execution!.deliveryStorage
@@ -1109,6 +1109,8 @@ export function createHttpHost(options: HttpHostOptions): Server {
                 && await options.execution!.forkTargetInDomain?.(ws, id)) {
                 if (sub === 'attachments') {
                   sendJson(res, 200, await readAttachments(storage, root, id))
+                } else if (sub === 'conversation-activity') {
+                  sendJson(res, 200, await readConversationActivity(storage, root, id))
                 } else {
                   const { upstream } = options.execution!
                   const [report, engineTurn] = await Promise.all([
