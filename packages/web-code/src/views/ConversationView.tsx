@@ -259,43 +259,42 @@ function MessageBody({ message, regenerate, edit, remoteImages, onQuoteDraft, me
         {time && Number.isFinite(time.getTime()) && (
           <time dateTime={time.toISOString()} title={time.toLocaleString()}>{time.toTimeString().slice(0, 5)}</time>
         )}
-        {messageLink && copyText.length > 0 && <Tooltip label="复制消息链接" side="top" delayMs={200}>
-          <button type="button" className="web-code-message-link" aria-label="复制消息链接" onClick={copyLink}>
-            <LinkSimple size={15} aria-hidden="true" />
-          </button>
-        </Tooltip>}
-        {message.role === 'assistant' && copyText.length > 0 && onSideDraft &&
-          <Tooltip label="在旁支会话提问" side="top" delayMs={200}>
-            <button type="button" className="web-code-message-link" aria-label="在旁支会话提问"
-              onMouseDown={event => event.preventDefault()}
-              onClick={event => onSideDraft(quotedText(), message.id, event.currentTarget)}>
-              <GitFork size={15} aria-hidden="true" />
+        <div className="web-code-message-actions">
+          {messageLink && copyText.length > 0 && <Tooltip label="复制消息链接" side="top" delayMs={200}>
+            <button type="button" className="web-code-message-link" aria-label="复制消息链接" onClick={copyLink}>
+              <LinkSimple size={15} aria-hidden="true" />
             </button>
           </Tooltip>}
-        {message.role === 'assistant' && copyText.length > 0 && onForkAt &&
-          message.blocks.every(block => block.kind === 'text' || block.kind === 'thinking') &&
-          /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(message.id) &&
-          <Tooltip label="从此回复派生会话" side="top" delayMs={200}>
-            <button type="button" className="web-code-message-link" aria-label="从此回复派生会话"
-              onClick={() => onForkAt(message.id)}><GitBranch size={15} aria-hidden="true" /></button>
+          {message.role === 'assistant' && copyText.length > 0 && onSideDraft &&
+            <Tooltip label="在旁支会话提问" side="top" delayMs={200}>
+              <button type="button" className="web-code-message-link" aria-label="在旁支会话提问"
+                onMouseDown={event => event.preventDefault()}
+                onClick={event => onSideDraft(quotedText(), message.id, event.currentTarget)}>
+                <GitFork size={15} aria-hidden="true" />
+              </button>
           </Tooltip>}
-        {linkState && <span role="status">{linkState === 'copied' ? '链接已复制' : '无法复制链接'}</span>}
+          {message.role === 'assistant' && copyText.length > 0 && onForkAt &&
+            message.blocks.every(block => block.kind === 'text' || block.kind === 'thinking') &&
+            /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(message.id) &&
+            <Tooltip label="从此回复派生会话" side="top" delayMs={200}>
+              <button type="button" className="web-code-message-link" aria-label="从此回复派生会话"
+                onClick={() => onForkAt(message.id)}><GitBranch size={15} aria-hidden="true" /></button>
+            </Tooltip>}
+          {linkState && <span role="status">{linkState === 'copied' ? '链接已复制' : '无法复制链接'}</span>}
+          {edit !== undefined && <EditButton {...edit} />}
+          {regenerate !== undefined && <RegenerateButton text={regenerate.text} disabled={regenerate.disabled} onRegenerate={regenerate.onRegenerate} />}
+          {quote && <Tooltip label="引用到输入草稿" side="top" delayMs={200}>
+            <button type="button" className="web-code-copy-btn web-code-quote-btn" aria-label="引用到输入草稿"
+              onMouseDown={event => event.preventDefault()} onClick={() => onQuoteDraft?.(quotedText())}>
+              <Quotes size={16} aria-hidden="true" />
+            </button>
+          </Tooltip>}
+          {copyText.length > 0 && <CopyButton text={copyText} />}
+        </div>
       </div>
       <div className='web-code-message-body' ref={body}>
         {message.blocks.map((block, index) => <BlockRow key={index} block={block} remoteImages={remoteImages} />)}
       </div>
-      {/* W-USE-3 T3（S3）/T4（S4）：重新生成/编辑钮（仅最后一条 user 消息行
-          获此 props）。W-USE-2 T3（S4）：hover/focus-visible 显隐归 CSS；
-          activity-only（原文空）零钮——无内容可复制不冒充可复制面。 */}
-      {edit !== undefined && <EditButton {...edit} />}
-      {regenerate !== undefined && <RegenerateButton text={regenerate.text} disabled={regenerate.disabled} onRegenerate={regenerate.onRegenerate} />}
-      {quote && <Tooltip label="引用到输入草稿" side="top" delayMs={200}>
-        <button type="button" className="web-code-copy-btn web-code-quote-btn" aria-label="引用到输入草稿"
-          onMouseDown={event => event.preventDefault()} onClick={() => onQuoteDraft?.(quotedText())}>
-          <Quotes size={16} aria-hidden="true" />
-        </button>
-      </Tooltip>}
-      {copyText.length > 0 && <CopyButton text={copyText} />}
     </>
   )
 }
