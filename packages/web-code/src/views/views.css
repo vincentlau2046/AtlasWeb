@@ -2649,3 +2649,9 @@ html[data-atlas-side-conversation] .webcode-steer-status { grid-row: 6; }
 @media (max-width: 640px) {
   .atlas-thread .web-code-conversation-header { padding-inline-start: 12px; }
 }
+
+.web-code-message[data-internal-marker] {
+  padding: 0;
+  border: 0;
+}
+.atlas-thread .web-code-transcript .web-code-message[data-internal-marker] { margin: 0; }

@@ -9,7 +9,7 @@
 import { ArrowClockwise, Copy, GitBranch, GitFork, LinkSimple, PencilSimple, Quotes } from '@phosphor-icons/react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { DisclosureRow, IconThinkOutlineRegular, MarkdownText, Pill, TextShimmer, Tooltip, writeClipboard } from '@atlasweb/web-primitives'
+import { MarkdownText, Pill, TextShimmer, Tooltip, writeClipboard } from '@atlasweb/web-primitives'
 import type { MarkdownLabels } from '@atlasweb/web-primitives'
 import type { PendingAskEntry } from '../controller.ts'
 import { AskCard } from './AskCard.tsx'
@@ -227,6 +227,7 @@ function MessageBody({ message, regenerate, edit, remoteImages, onQuoteDraft, me
     url.search = new URLSearchParams({ workspace: messageLink.workspaceId, session: messageLink.sessionId, message: message.id }).toString()
     void writeClipboard(url.toString()).then(copied => setLinkState(copied ? 'copied' : 'failed'))
   }
+  if (internalOnly(message)) return null
   if (message.role === 'assistant' && message.blocks.some(b => b.kind === 'activity') &&
       message.blocks.every(b => b.kind === 'thinking' || (b.kind === 'activity' && !b.status))) {
     const activities = message.blocks.filter(b => b.kind === 'activity')
@@ -308,6 +309,7 @@ function MessageRow({ message, searchTarget = false, regenerate, edit, remoteIma
       className='web-code-message'
       data-message-id={message.id}
       data-role={message.role}
+      data-internal-marker={internalOnly(message) || undefined}
       data-search-target={searchTarget || undefined}
     >
       <MessageBody message={message} regenerate={regenerate} edit={edit} remoteImages={remoteImages} onQuoteDraft={onQuoteDraft} messageLink={messageLink} onSideDraft={onSideDraft} onForkAt={onForkAt} />
@@ -315,29 +317,8 @@ function MessageRow({ message, searchTarget = false, regenerate, edit, remoteIma
   )
 }
 
-/**
- * W-USE-3 T1（S1 thinking-ready，工单 §2）：思考过程折叠面板——DisclosureRow
- * 形、默认收起、展开区逐字文本。thinking-ready 休眠面：carrier（≤0.1.140）
- * 不发 kind:'thinking' 投影块，缝位（AtlasCode 0.1.141 跨仓工单，映射钉
- * carrier 落）落地即点亮。defaultOpen = 受控默认形（live 完成面/测试驱动用，
- * replay 挂载恒缺省 = 默认收起）。
- */
-export function ThinkingPanel({ text, defaultOpen = false }: { text: string; defaultOpen?: boolean }) {
-  const [open, setOpen] = useState(defaultOpen)
-  return (
-    <div className='web-code-thinking' data-thinking-panel>
-      <DisclosureRow
-        icon={<IconThinkOutlineRegular />}
-        title='思考过程'
-        open={open}
-        expandable
-        expandOnRowClick
-        onToggle={() => setOpen(previous => !previous)}
-      >
-        <div className='web-code-thinking-body' role='region' aria-label='思考过程'>{text}</div>
-      </DisclosureRow>
-    </div>
-  )
+function internalOnly(message: MessageVM) {
+  return message.blocks.length > 0 && message.blocks.every(block => block.kind === 'thinking')
 }
 
 /** One block row inside a message. */
@@ -378,8 +359,7 @@ function BlockRow({ block, remoteImages }: { block: BlockVM; remoteImages?: bool
       </div>
     )
   }
-  // W-USE-3 T1：thinking 分支在 annotation 回退前（回退覆盖面收窄仅限 thinking）。
-  if (block.kind === 'thinking') return <ThinkingPanel text={block.text} />
+  if (block.kind === 'thinking') return null
   return (
     <div className='web-code-annotation' data-annotation role='note'>
       {block.reason}
@@ -731,6 +711,7 @@ export function ConversationView(props: ConversationViewProps) {
                   className='web-code-message'
                   data-message-id={message.id}
                   data-role={message.role}
+                  data-internal-marker={internalOnly(message) || undefined}
                   data-search-target={message.id === props.targetMessageId || undefined}
                   style={{ position: 'absolute', top: 0, left: 0, right: 0, transform: `translateY(${item.start}px)` }}
                 >

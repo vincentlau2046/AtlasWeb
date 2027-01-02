@@ -24,7 +24,7 @@ function seededConversation(): ConversationModel {
     {
       id: 'm2', role: 'assistant', createdAt: '2026-12-08T01:00:05Z',
       blocks: [
-        { kind: 'thinking', text: 'THINKING-SECRET-PLACEHOLDER: 先读 main 入口再追 httpHost。' },
+        { kind: 'thinking' },
         { kind: 'activity', label: 'Reading src/main.ts', status: 'done' },
         {
           kind: 'text', text: '启动流程如下：\n\n```python\nconst host = createHttpHost()\nhost.listen(8940)\n```\n\n即 main → createHttpHost → listen。',

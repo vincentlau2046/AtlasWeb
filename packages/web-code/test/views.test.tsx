@@ -4,7 +4,6 @@ import { describe, expect, test } from 'bun:test'
 import { renderToString } from 'react-dom/server'
 import { ConversationView } from '../src/views/ConversationView.tsx'
 import { messagePlainText } from '../src/views/ConversationView.tsx'
-import { ThinkingPanel } from '../src/views/ConversationView.tsx'
 import { Composer } from '../src/views/Composer.tsx'
 import { NavigationColumnView } from '../src/views/NavigationColumnView.tsx'
 import { emptyConversation, modelFromProjection, type ConversationModel, type MessageVM } from '../src/projection.ts'
@@ -432,14 +431,7 @@ describe('ConversationView — W-USE-2 T1 流式面', () => {
   })
 })
 
-// —— W-USE-3 T1（S1 thinking-ready 面，F4 裁定 (b) 范围 2026-12-03）：思考面板。
-// 缝位勘定：carrier projectBlocks 全版本（≤0.1.140）丢 thinking 块（F4 独立点核
-// 采讫），carrier 投影分支 + BlockSchema 第三型 = AtlasCode 0.1.141 跨仓工单
-// （映射钉 carrier 落：{kind:'thinking', text: block.thinking}，signature 不出
-// carrier）——本组腿 = web-code 侧义务（缝位落地即点亮，真实会话零行为变化）。
-// §2 规格：DisclosureRow 形默认收起、标签「思考过程」、region aria-label、
-// 展开逐字；复制面排除 thinking（messagePlainText 既有 text-only 过滤钉）。
-describe('ConversationView — W-USE-3 T1 思考面板 (thinking-ready)', () => {
+describe('ConversationView — public responses', () => {
   const thinkingSeeded = {
     sessionId: 's1', productId: 'atlascode', scopeId: 'main',
     semantics: 'persisted-effective-conversation',
@@ -455,28 +447,17 @@ describe('ConversationView — W-USE-3 T1 思考面板 (thinking-ready)', () => 
     truncated: false,
   }
 
-  test('thinking block renders the disclosure panel, default collapsed (工单 §2)', () => {
-    const model = modelFromProjection({ projection: thinkingSeeded })
+  test('renders public responses and keeps internal-only rows as silent anchors', () => {
+    const model = modelFromProjection({ projection: { ...thinkingSeeded, messages: [
+      ...thinkingSeeded.messages,
+      { id: 'internal', role: 'assistant', createdAt: null, blocks: [{ kind: 'thinking', text: 'REASONING-CANARY' }] },
+    ] } })
     const html = renderToString(<ConversationView conversation={model} />)
-    expect(html).toContain('data-thinking-panel')
-    expect(html).toContain('思考过程')
-    // 默认收起：开态 aria-expanded=false，展开内容不在场。
-    expect(html).toContain('aria-expanded="false"')
+    expect(html).toContain('满足条件的三位数是 145 与 405。')
+    expect(html).toContain('data-message-id="internal"')
+    expect(html).toContain('data-internal-marker')
+    expect(html).not.toContain('REASONING-CANARY')
     expect(html).not.toContain('145 = 1! + 4! + 5!')
-  })
-
-  test('open panel renders verbatim thinking in the labelled region (§2 a11y + 逐字保真)', () => {
-    const html = renderToString(<ThinkingPanel text='第一步：枚举 a,b,c ∈ 0..9；145 = 1! + 4! + 5! = 1 + 24 + 120 成立。' defaultOpen />)
-    expect(html).toContain('145 = 1! + 4! + 5! = 1 + 24 + 120 成立。')
-    expect(html).toMatch(/role="region"[^>]*aria-label="思考过程"|aria-label="思考过程"[^>]*role="region"/)
-    expect(html).toContain('aria-expanded="true"')
-  })
-
-  test('no-thinking message renders zero panel (无 thinking 零 panel)', () => {
-    const model = modelFromProjection({ projection: { ...thinkingSeeded, messages: thinkingSeeded.messages.slice(0, 1) } })
-    const html = renderToString(<ConversationView conversation={model} />)
-    expect(html).not.toContain('data-thinking-panel')
-    expect(html).not.toContain('思考过程')
   })
 
   test('copy face excludes thinking text (messagePlainText text-only 钉，S4 复用面同禁)', () => {

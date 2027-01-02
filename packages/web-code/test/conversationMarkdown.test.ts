@@ -58,7 +58,7 @@ describe('W-SHARE-1 T2 conversationToMarkdown', () => {
       ...emptyConversation(),
       messages: [
         msg('m1', 'assistant', [
-          { kind: 'thinking' as const, text: 'MD-THINKING-SECRET: 内部推理不导出' },
+          { kind: 'thinking' as const },
           { kind: 'text' as const, text: '可见正文' },
         ]),
       ],
