@@ -38,3 +38,37 @@ test('运行中读取接续到同一会话的历史文件', async ({ page }, inf
     await env.close()
   }
 })
+
+test('直属子代理完成与失败保留在原会话回合', async ({ page }, info) => {
+  test.setTimeout(120_000)
+  const env = await startW0138Env({
+    webTgz: requireCandidateTgz(), codeTgz: requireAtlascodeTgz()!,
+    trustSeed: true, markerPath: info.outputPath('marker'),
+  })
+  try {
+    await page.goto(env.redeemUrl)
+    await page.locator('[data-new-session-input]').fill('Respond with a single word ready')
+    await page.locator('[data-new-session-submit]').click()
+    const transcript = page.locator('[data-transcript]')
+    await expect(transcript.getByText('ready', { exact: true })).toBeVisible({ timeout: 45_000 })
+    await expect(page.locator('[data-exec-running]')).toHaveCount(0)
+    const input = page.locator('[data-exec-input]')
+    await input.fill('parallel-agent-proof 请核对两份测试材料')
+    await input.press('Enter')
+    const approve = page.locator('[data-exec-approve]').first()
+    for (let index = 0; index < 2; index++) {
+      await expect(approve).toBeEnabled({ timeout: 25_000 })
+      const approvalId = await approve.getAttribute('data-exec-approve')
+      await approve.click()
+      await expect(page.locator(`[data-exec-approve="${approvalId}"]`)).toHaveCount(0)
+    }
+    await expect(transcript.getByText('后台检查已委派。', { exact: true })).toBeVisible({ timeout: 45_000 })
+    await page.reload()
+    const tools = transcript.locator('[data-tool-trail]').filter({ hasText: '委派子任务' }).first()
+    await tools.locator('summary').click()
+    await tools.getByRole('button', { name: '查看子代理结果' }).click()
+    await expect(tools.locator('[data-agent-status="completed"]')).toHaveCount(1, { timeout: 25_000 })
+    await expect(tools.locator('[data-agent-status="failed"]')).toHaveCount(1)
+    await page.screenshot({ path: info.outputPath('agent-history.png') })
+  } finally { await env.close() }
+})

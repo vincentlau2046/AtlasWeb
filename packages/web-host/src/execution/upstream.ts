@@ -84,10 +84,10 @@ import { randomUUID } from 'node:crypto'
 import { refreshPersonalConfig } from '../personalMode'
 import { checkCli, startupIssue } from './cliHealth'
 import { readPermissionReceipt, queryPermissionCapabilities, permissionCommand, supportsPermissionRules, type PermissionCapabilities, type PermissionMode } from './permissionMode'
-import { readApprovalPreview, readRuleOffer, type ApprovalPreview, type RuleScope, type RuleResult } from './approvalPreview'
+import { readAgentPreview, readApprovalPreview, readRuleOffer, type ApprovalPreview, type RuleScope, type RuleResult } from './approvalPreview'
 import { readTaskSnapshot, supportsAskChannel, supportsTaskAndApprovalWire, taskSessionId } from './taskSnapshot'
 import { observedModels, queryModels, supportsModelContract } from './modelChoices'
-import { bindTurnEvidence, queryTurnEvidenceCapabilities, supportsHistoryNodeFork, readTurnEvidence, saveTurnBinding, type AskEngineReceipt } from './webTurnEvidence'
+import { queryTurnAgentHistory, bindTurnEvidence, queryTurnEvidenceCapabilities, supportsHistoryNodeFork, readTurnEvidence, saveTurnBinding, type AskEngineReceipt } from './webTurnEvidence'
 
 import { createTurnSteering } from './turnSteering'
 import { createReviewStore, readReviewFile, readReviewReceipt, supportsReviewReceipt, type Review } from './reviews'
@@ -104,6 +104,7 @@ export interface ExecutionUpstream {
   turnEvidence?: (workspaceId: string, sessionId: string) => ReturnType<typeof readTurnEvidence>
   turnSteering?: ReturnType<typeof createTurnSteering>
   toolActivity?: ReturnType<typeof createToolActivityStore>['read']
+  turnAgentHistory?: (workspaceId: string, sessionId: string, userMessageId: string) => ReturnType<typeof queryTurnAgentHistory>
   steerAvailable?: (workspaceId: string) => Promise<boolean>
   forkAnchorAvailable?: (workspaceId: string) => Promise<boolean>
   startSession?(workspaceId: string, text: string, model?: string, mode?: PermissionMode, forkFromSessionId?: string, forkAtMessageId?: string): Promise<{ sessionId: string }>
@@ -323,6 +324,7 @@ export function createSpawnCliTurnRunner(options: {
       // Review receipts attribute edits to one versioned review instruction.
       toolActivity: !!options.toolActivities && evidenceCaps.toolActivity === true,
       textDelta: evidenceCaps.textDelta === true,
+      agentPreview: evidenceCaps.agentPreview === true,
       directAgents: !!options.toolActivities && evidenceCaps.directAgents === true,
       steer: !review && !!options.turnSteering && evidenceCaps.steer === true,
     }, caps?.workspaceId, deps.bind.sessionId, launchRecord?.turnId)
@@ -331,6 +333,9 @@ export function createSpawnCliTurnRunner(options: {
         ...evidence.binding, instance: options.evidenceStorage.instance, kernelTurnId: deps.bind.turnId,
       })
     }
+    const trackActivity = evidenceCaps?.activityHistory && evidence?.directAgents && evidence.toolActivity &&
+      !review && !taskExecution && !forkFrom
+    const activityMessageId = trackActivity ? randomUUID() : undefined
     const reviewContract = review && await supportsReviewReceipt(cliPath, dir)
     if (deps.signal.aborted) return 'cancelled'
     if (review && (await realpath(dir) !== review.root || !await options.reviewStore?.versionMatches(review.root, review.entry))) {
@@ -367,6 +372,7 @@ export function createSpawnCliTurnRunner(options: {
         // W-0140 卡 1：AC-06 答案通道（版本门降级兼容——0.1.162 起有此 flag，
         // 旧引擎 unknown arg 语法错；supportsAskChannel 同族形 cliHealth）。
         ...(askChannel ? ['--ask-channel', 'stream-json'] : []),
+        ...(activityMessageId ? ['--web-user-message-id', activityMessageId, '--turn-activity-history-version', '1'] : []),
         ...(evidence?.args ?? []),
         ...(reviewContract ? ['--web-review-request', JSON.stringify({
           v: 1, review_id: review.entry.id, session_id: deps.bind.sessionId,
@@ -421,7 +427,13 @@ export function createSpawnCliTurnRunner(options: {
       const modern = supportsTaskAndApprovalWire(version)
       const ref = modern && req.v2?.session === deps.bind.sessionId && options.livePreviews ? randomUUID() : undefined
       const key = ref ? JSON.stringify([deps.bind.workspaceId, deps.bind.sessionId, deps.bind.turnId, ref]) : undefined
-      const preview = key && req.v2 ? readApprovalPreview(req.toolName, req.v2.kind, req.inputDigest, req.v2.purpose, req.reason, req.v2.plan, req.filePreview) : undefined
+      const agent = key && req.v2?.kind === 'agent' && req.toolName === 'Agent' &&
+        taskSessionId.test(req.approvalId) && taskSessionId.test(req.v2.operation) && evidence?.agentPreview && evidence.binding
+        ? readAgentPreview(req.agentPreview, evidence.binding, req.inputDigest, req.reason)
+        : undefined
+      const preview = agent?.preview ?? (key && req.v2
+        ? readApprovalPreview(req.toolName, req.v2.kind, req.inputDigest, req.v2.purpose, req.reason, req.v2.plan, req.filePreview)
+        : undefined)
       const offer = selectedPermission === 'default' && caps?.rules && preview?.canApprove && req.toolName === 'WebSearch'
         ? readRuleOffer(req.v2?.ruleOffer) : undefined
       if (key && preview) {
@@ -470,6 +482,9 @@ export function createSpawnCliTurnRunner(options: {
         type: 'approval_response',
         approval_id: req.approvalId,
         decision: modern && decision === 'approved' && !preview?.canApprove ? 'denied' : decision,
+        ...(decision === 'approved' && agent && req.v2 ? {
+          session_id: req.v2.session, operation_id: req.v2.operation, input_sha256: agent.digest,
+        } : {}),
       })
       child.stdin?.write(`${decisionLine}\n`)
     }
@@ -731,6 +746,7 @@ export interface StreamJsonApprovalRequest {
   /** W47 T2：CD0 file_preview 臂（engine 0.1.177 在役 wire 顶层 additive 键
    *  ——Write/Edit 形；形校验归 approvalPreview.readFilePreviewArm）。 */
   filePreview?: unknown
+  agentPreview?: unknown
 }
 
 const APPROVAL_REASONS: ReadonlySet<string> = new Set(['ordinary_ask', 'explicit_ask', 'safety_check', 'unknown'])
@@ -884,6 +900,7 @@ export function streamJsonApprovalRequest(line: string): StreamJsonApprovalReque
     // W47 T2：CD0 file_preview 臂（wire 顶层 additive 键——plan 同位；
     // 形校验归 approvalPreview 域 readFilePreviewArm，此处原样透传）。
     ...(rec.file_preview !== undefined ? { filePreview: rec.file_preview } : {}),
+    ...(rec.agent_preview !== undefined ? { agentPreview: rec.agent_preview } : {}),
     ...(typeof rec.operation_id === 'string' && rec.operation_id.length > 0 && typeof rec.session_id === 'string'
       ? { v2: { session: rec.session_id, operation: rec.operation_id, kind: rec.kind, purpose: rec.purpose, ruleOffer: rec.rule_offer, ...(rec.plan !== undefined ? { plan: rec.plan } : {}) } } : {}),
   }
@@ -1413,6 +1430,11 @@ export function createExecutionUpstream(options: ExecutionUpstreamOptions): Exec
     },
     turnSteering,
     toolActivity: toolActivities.read,
+    async turnAgentHistory(workspaceId, sessionId, userMessageId) {
+      const cwd = options.workspaceDir(workspaceId)
+      const caps = cwd ? await permissionCapabilities(workspaceId) : undefined
+      if (cwd && caps) return queryTurnAgentHistory(options.cliPath ?? 'atlas', cwd, caps.workspaceId, sessionId, userMessageId)
+    },
     async steerAvailable(workspaceId) {
       const cwd = options.workspaceDir(workspaceId)
       return !!cwd && (await queryTurnEvidenceCapabilities(options.cliPath ?? 'atlas', cwd))?.steer === true

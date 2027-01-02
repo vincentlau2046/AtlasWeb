@@ -24,9 +24,12 @@ export function useConversationActivity(workspaceId: string | null, sessionId: s
   return report?.key === key ? report.records : undefined
 }
 
-export function ConversationToolTrail({ tools, openFile }: {
+export type AgentHistoryAddress = { workspaceId: string; sessionId: string; userMessageId: string }
+
+export function ConversationToolTrail({ tools, openFile, history }: {
   tools: ConversationTool[]
   openFile?: (path: string) => void
+  history?: AgentHistoryAddress
 }) {
   const labels = [...new Set(tools.map(tool => toolLabels.get(tool.name) ?? '工具操作'))]
   const preview = labels.slice(0, 2).join(' · ') + (labels.length > 2 ? '等' : '')
@@ -45,6 +48,7 @@ export function ConversationToolTrail({ tools, openFile }: {
         <small>{outcomes[outcome]}</small>
       </li>)}
     </ul>
+    {history && tools.some(tool => tool.name === 'Agent') && <AgentHistory address={history} />}
   </details>
 }
 
@@ -105,4 +109,29 @@ export function LiveToolTrail({ workspaceId, sessionId, turnId }: {
       </li>)}
     </ul>
   </details>
+}
+
+
+function AgentHistory({ address }: { address: AgentHistoryAddress }) {
+  const [result, setResult] = useState<'idle' | 'loading' | 'unavailable' | Array<{
+    id: string; name: string; status: keyof typeof agentStatuses
+  }>>('idle')
+  async function load() {
+    setResult('loading')
+    try {
+      const response = await fetch('/execution/turn-agent-history?' + new URLSearchParams(address),
+        { signal: AbortSignal.timeout(6500) })
+      if (!response.ok) throw new Error('agent history unavailable')
+      const data = await response.json()
+      setResult(data.agents)
+    } catch { setResult('unavailable') }
+  }
+  if (Array.isArray(result)) return result.length ? <ul aria-label="历史子代理">
+    {result.map(agent => <li key={agent.id} data-history-agent data-agent-status={agent.status}>
+      <span>{agent.name || '子代理'}</span><small>{agentStatuses[agent.status]}</small>
+    </li>)}
+  </ul> : <p role="status">这轮没有可核实的子代理结果。</p>
+  return <button className="conversation-work-path" type="button" onClick={() => void load()} disabled={result === 'loading'}>
+    {result === 'loading' ? '正在读取子代理记录…' : result === 'unavailable' ? '重试读取子代理记录' : '查看子代理结果'}
+  </button>
 }

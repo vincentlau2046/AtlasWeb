@@ -5,10 +5,10 @@ import { readSidecarJson, writeSidecarJson } from '../sessionSidecar'
 
 export type AskEngineReceipt = 'consumed' | 'eof' | 'channelError' | 'cancelled' | 'unconfirmed'
 
-function cliQuery(cli: string, cwd: string, args: string[]) {
+function cliQuery(cli: string, cwd: string, args: string[], maxBuffer = 16 * 1024) {
   return new Promise<Record<string, unknown> | undefined>(resolve => {
     execFile(cli, args,
-      { cwd, timeout: 5000, killSignal: 'SIGKILL', maxBuffer: 16 * 1024 }, (error, stdout) => {
+      { cwd, timeout: 5000, killSignal: 'SIGKILL', maxBuffer }, (error, stdout) => {
         if (!error) {
           try { resolve(JSON.parse(stdout)); return } catch { /* Unrecognized CLI. */ }
         }
@@ -25,6 +25,8 @@ export async function queryTurnEvidenceCapabilities(cli: string, cwd: string) {
     end: data.ask_end === 1,
     consumed: data.ask_consumed === 1,
     record: data.turn_record === 1,
+    ...(data.turn_activity_history === 1 && data.user_message_id === 1 && data.turn_record === 1 ? { activityHistory: true } : {}),
+    ...(data.agent_approval_preview === 1 && data.turn_record === 1 ? { agentPreview: true } : {}),
     ...(data.direct_agent_control === 1 && data.turn_record === 1 ? { directAgents: true } : {}),
     ...(data.turn_text_delta === 1 && data.turn_record === 1 ? { textDelta: true } : {}),
     ...(data.tool_activity === 1 && data.turn_record === 1 ? { toolActivity: true } : {}),
@@ -48,6 +50,7 @@ export function bindTurnEvidence(
   if (!workspaceId || !sessionId || !capabilities || !Object.values(capabilities).some(Boolean)) return
   if (!uuid.test(sessionId) || !uuid.test(turnId)) return
   const runId = randomUUID()
+  const agentPreview = capabilities.agentPreview === true && capabilities.record
   const directAgents = capabilities.directAgents === true && capabilities.record
   const textDelta = capabilities.textDelta === true && capabilities.record
   const toolActivity = capabilities.toolActivity === true && capabilities.record
@@ -57,6 +60,7 @@ export function bindTurnEvidence(
     ...(capabilities.end ? ['--ask-end-version', '1'] : []),
     ...(capabilities.consumed ? ['--ask-consumed-version', '1'] : []),
     ...(capabilities.record ? ['--turn-record-version', '1'] : []),
+    ...(agentPreview ? ['--agent-approval-preview-version', '1'] : []),
     ...(directAgents ? ['--direct-agent-control-version', '1'] : []),
     ...(textDelta ? ['--turn-text-delta-version', '1'] : []),
     ...(toolActivity ? ['--tool-activity-version', '1'] : []),
@@ -68,6 +72,7 @@ export function bindTurnEvidence(
     args,
     toolActivity,
     directAgents,
+    agentPreview,
     textDelta,
     steer: capabilities.steer === true && capabilities.record,
     consumed: capabilities.consumed,
@@ -134,4 +139,28 @@ export async function readTurnEvidence(cli: string, cwd: string, storage: string
       (data.status === 'completed' || data.status === 'failed')) state = data.status
   const turnId = instance && binding.instance === instance ? binding.kernelTurnId : undefined
   return { state, turnId }
+}
+
+
+const archivedAgentStatus = new Set(['completed', 'failed', 'cancelled', 'unknown'])
+
+export async function queryTurnAgentHistory(cli: string, cwd: string, workspaceId: string,
+  sessionId: string, userMessageId: string) {
+  if (!uuid.test(sessionId) || !uuid.test(userMessageId)) return
+  const data = await cliQuery(cli, cwd, ['turns', 'activity', '--json', '--version-contract', '1',
+    '--session-id', sessionId, '--user-message-id', userMessageId], 256 * 1024)
+  if (data?.v !== 1 || data.workspace_id !== workspaceId || data.session_id !== sessionId ||
+      data.user_message_id !== userMessageId) return
+  if (data.status === 'unavailable') return { agents: [] }
+  if (data.status !== 'available' || typeof data.turn_id !== 'string' || !uuid.test(data.turn_id) ||
+      typeof data.run_id !== 'string' || !uuid.test(data.run_id) || !Array.isArray(data.agents)) return
+  const ids = new Set<string>()
+  const agents = data.agents.slice(0, 128).flatMap(agent => {
+    if (!agent || typeof agent.agent_id !== 'string' || !agent.agent_id.startsWith('agent-') ||
+        !uuid.test(agent.agent_id.slice(6)) || ids.has(agent.agent_id) ||
+        typeof agent.name !== 'string' || !archivedAgentStatus.has(agent.status)) return []
+    ids.add(agent.agent_id)
+    return [{ id: agent.agent_id, name: agent.name.replace(/[\p{Cc}\p{Cf}]/gu, ' ').slice(0, 160), status: agent.status as string }]
+  })
+  return { agents }
 }

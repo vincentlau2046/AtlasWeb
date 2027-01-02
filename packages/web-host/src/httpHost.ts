@@ -1099,6 +1099,19 @@ export function createHttpHost(options: HttpHostOptions): Server {
             } catch { sendJson(res, 404, { error: 'reviewUnavailable' }) }
             return
           }
+          if (sub === 'turn-agent-history') {
+            res.setHeader('Cache-Control', 'no-store')
+            const sessionId = url.searchParams.get('sessionId') ?? ''
+            const userMessageId = url.searchParams.get('userMessageId') ?? ''
+            if (!isLoopbackRequest({ host: req.headers.host, origin }) ||
+                !workspaceAuth.isGranted(ws) || !await options.execution!.forkTargetInDomain?.(ws, sessionId)) {
+              sendJson(res, 404, { error: 'agentHistoryUnavailable' })
+              return
+            }
+            const history = await options.execution!.upstream.turnAgentHistory?.(ws, sessionId, userMessageId)
+            sendJson(res, history ? 200 : 404, history ?? { error: 'agentHistoryUnavailable' })
+            return
+          }
           if (sub === 'tool-activity') {
             res.setHeader('Cache-Control', 'no-store')
             const sessionId = url.searchParams.get('sessionId') ?? ''

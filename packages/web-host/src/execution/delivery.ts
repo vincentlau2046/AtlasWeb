@@ -5,7 +5,7 @@ import { deliveryPath, readDeliveryTurns } from './turnDiff'
 
 type Change = { path: string; before: string; after: string; truncated: boolean }
 type Check = { command: string; exitCode: number }
-const toolNames = new Set(['Read', 'Write', 'Edit', 'MultiEdit', 'Bash', 'Glob', 'Grep', 'WebSearch', 'WebFetch'])
+const toolNames = new Set(['Agent', 'Read', 'Write', 'Edit', 'MultiEdit', 'Bash', 'Glob', 'Grep', 'WebSearch', 'WebFetch'])
 type ToolRecord = { name: string; outcome: 'reported' | 'error' | 'unknown' }
 const testCommand = /^(?:node --test|bun test|npm test|pnpm test|yarn test|pytest|python3? -m pytest|go test|cargo test|npx (?:vitest run|jest))(?: [\w./-]+)*$/
 
