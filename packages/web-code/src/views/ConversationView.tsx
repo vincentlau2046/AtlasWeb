@@ -93,7 +93,7 @@ export interface ConversationViewProps {
   observedModelRefs?: string[]
   liveActivity?: ReactNode
   activityRecords?: ReadonlyMap<string, ConversationTool[]>
-  openActivityFile?: (path: string) => void
+  openActivityFile?: (path: string, options?: { line?: number }) => void
   /**
    * W-SHARE-1（F4 回票 §5-8）：markdown 远端图渲染开关，转发 MarkdownText
    * `remoteImages`。缺省 true（live 语义零变）；静态导出传 false——导出件
@@ -235,8 +235,11 @@ function MessageBody({ message, regenerate, edit, remoteImages, onQuoteDraft, me
     void writeClipboard(url.toString()).then(copied => setLinkState(copied ? 'copied' : 'failed'))
   }
   if (internalOnly(message)) return null
-  if (tools?.length && message.blocks.every(block => block.kind === 'thinking' || block.kind === 'activity')) {
-    return <ConversationToolTrail tools={tools} openFile={openActivityFile} history={agentHistory} />
+  const toolTrail = tools?.length ? <ConversationToolTrail
+    tools={tools} openFile={openActivityFile} history={agentHistory}
+    commandAddress={messageLink && { ...messageLink, messageId: message.id }} /> : null
+  if (toolTrail && message.blocks.every(block => block.kind === 'thinking' || block.kind === 'activity')) {
+    return toolTrail
   }
   if (message.role === 'assistant' && message.blocks.some(b => b.kind === 'activity') &&
       message.blocks.every(b => b.kind === 'thinking' || (b.kind === 'activity' && !b.status))) {
@@ -304,7 +307,7 @@ function MessageBody({ message, regenerate, edit, remoteImages, onQuoteDraft, me
         </div>
       </div>
       <div className='web-code-message-body' ref={body}>
-        {tools?.length ? <ConversationToolTrail tools={tools} openFile={openActivityFile} history={agentHistory} /> : null}
+        {toolTrail}
         {message.blocks.map((block, index) => tools?.length && block.kind === 'activity'
           ? null : <BlockRow key={index} block={block} remoteImages={remoteImages} />)}
       </div>

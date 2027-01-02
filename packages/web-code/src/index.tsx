@@ -1078,6 +1078,8 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
                 <strong>{exec.terminal?.type === 'turn.completed' ? '本轮已完成'
                   : exec.terminal?.type === 'turn.failed' ? '执行失败'
                   : exec.terminal?.type === 'turn.cancelled' ? '本轮已停止'
+                  : history?.outcome === 'cancelled' ? '历史记录 · 最近回合已停止'
+                  : history?.outcome === 'failed' ? '历史记录 · 最近回合失败'
                   : engineTurn?.state === 'completed' ? '引擎记录 · 最近登记回合已完成'
                   : engineTurn?.state === 'failed' ? '引擎记录 · 最近登记回合失败'
                   : '历史记录 · 当前执行状态未确认'}</strong>

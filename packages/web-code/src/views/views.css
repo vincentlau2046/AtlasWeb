@@ -2674,6 +2674,7 @@ html[data-atlas-side-conversation] .webcode-steer-status { grid-row: 6; }
   list-style: none;
   border-inline-start: 1px solid var(--border);
 }
+.conversation-work-details li > div { min-width: 0; }
 .conversation-work-details li {
   display: flex;
   flex-wrap: wrap;
@@ -2692,4 +2693,17 @@ html[data-atlas-side-conversation] .webcode-steer-status { grid-row: 6; }
   font: inherit;
   text-align: start;
   cursor: pointer;
+}
+
+.conversation-search-files { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; margin-block-start: 4px; }
+.conversation-command-output { margin-block-start: 6px; min-width: 0; }
+.conversation-command-output pre {
+  max-height: 200px;
+  max-width: 100%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: auto;
+  background: var(--surface-raised);
+  border-radius: var(--radius-sm);
+  padding: 8px;
 }

@@ -30,7 +30,7 @@ import { pumpFollowEvents, SlowConsumerError } from './followPump'
 import type { LaunchAuth } from './auth'
 import type { SessionHost } from './sessionHost'
 import { createExecutionRoutes, type ExecutionRoutesOptions } from './execution/executionRoutes'
-import { readConversationActivity, readDelivery } from './execution/delivery'
+import { readCommandOutput, readConversationActivity, readDelivery } from './execution/delivery'
 import { handleUpload } from './uploadRoute'
 import { serveWorkspaceFile } from './workspaceFile'
 
@@ -1122,7 +1122,7 @@ export function createHttpHost(options: HttpHostOptions): Server {
             }
             return
           }
-          if (sub === 'delivery' || sub === 'attachments' || sub === 'conversation-activity') {
+          if (sub === 'delivery' || sub === 'attachments' || sub === 'conversation-activity' || sub === 'command-output') {
             res.setHeader('Cache-Control', 'no-store')
             const id = url.searchParams.get('sessionId') ?? ''
             const storage = options.execution!.deliveryStorage
@@ -1132,6 +1132,13 @@ export function createHttpHost(options: HttpHostOptions): Server {
                 && await options.execution!.forkTargetInDomain?.(ws, id)) {
                 if (sub === 'attachments') {
                   sendJson(res, 200, await readAttachments(storage, root, id))
+                } else if (sub === 'command-output') {
+                  const messageId = url.searchParams.get('messageId') ?? ''
+                  const toolId = url.searchParams.get('toolId') ?? ''
+                  const valid = /^[\w-]{1,128}$/
+                  const output = isLoopbackRequest({ host: req.headers.host, origin }) && valid.test(messageId) && valid.test(toolId)
+                    ? await readCommandOutput(storage, root, id, messageId, toolId) : undefined
+                  sendJson(res, output ? 200 : 404, output ?? { error: 'commandOutputUnavailable' })
                 } else if (sub === 'conversation-activity') {
                   sendJson(res, 200, await readConversationActivity(storage, root, id))
                 } else {

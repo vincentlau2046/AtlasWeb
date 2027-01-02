@@ -129,6 +129,18 @@ function respond(res, body) {
       ] }
       finish = 'tool_calls'
     }
+  } else if (userText.includes('work-trace-search-command-proof')) {
+    kind = toolResults ? 'search_command_reply' : 'search_command_tools'
+    if (toolResults) {
+      message = { role: 'assistant', content: '检索和命令核对完成。' }
+      finish = 'stop'
+    } else {
+      message = { role: 'assistant', content: null, tool_calls: [
+        toolCall('call_search_match', 'Grep', { path: 'notes', output_mode: 'files_with_matches', pattern: 'MATCH-DETAIL-CANARY' }, 'find matching files'),
+        toolCall('call_print_result', 'Bash', { command: 'printf PHASE12-COMMAND-PROOF' }, 'print a local test marker'),
+      ] }
+      finish = 'tool_calls'
+    }
   } else if (userText.includes('work-trace-read-proof')) {
     kind = toolResults ? 'public_trace_reply' : 'public_trace_tools'
     if (toolResults) {
@@ -137,10 +149,15 @@ function respond(res, body) {
       delay = 1800
     } else {
       message = { role: 'assistant', content: null, tool_calls: [
-        toolCall('call_public_read', 'Read', { file_path: 'brief.md' }, 'read project brief'),
+        toolCall('call_public_read', 'Read', { file_path: 'brief.md', offset: 2, limit: 1 }, 'read project brief'),
       ] }
       finish = 'tool_calls'
     }
+  } else if (userText.includes('phase12-stop-proof')) {
+    kind = 'phase12_stop'
+    message = { role: 'assistant', content: 'STOP-LATE-CANARY' }
+    finish = 'stop'
+    delay = 8000
   } else if (userText.includes('penguin-confirm')) {
     const last = messages.at(-1)?.role === 'tool' ? lastToolCallId(messages) : ''
     if (last === 'call_readme') {
@@ -309,7 +326,7 @@ function respond(res, body) {
     res.write('data: [DONE]\n\n')
     res.end()
   }
-  if (delay) setTimeout(emit, TEXT_DELAY_MS)
+  if (delay) setTimeout(emit, typeof delay === 'number' ? delay : TEXT_DELAY_MS)
   else emit()
 }
 

@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import { toolLabels } from './activityLabels'
 
 const outcomes = { reported: '已返回', error: '失败', unknown: '未收到结果' }
-export type ConversationTool = { id: string; name: string; outcome: keyof typeof outcomes; path?: string; file?: true }
+export type ConversationTool = { id: string; name: string; outcome: keyof typeof outcomes; path?: string; file?: true
+  searchFiles?: { paths: string[]; partial?: true }; outputAvailable?: true; readLines?: { first: number; last: number } }
 type ActivityReport = { messages: Array<{ messageId: string; tools: ConversationTool[] }> }
 
 export function useConversationActivity(workspaceId: string | null, sessionId: string | null, revision: string | undefined, running: boolean) {
@@ -26,10 +27,13 @@ export function useConversationActivity(workspaceId: string | null, sessionId: s
 
 export type AgentHistoryAddress = { workspaceId: string; sessionId: string; userMessageId: string }
 
-export function ConversationToolTrail({ tools, openFile, history }: {
+type CommandAddress = { workspaceId: string; sessionId: string; messageId: string }
+
+export function ConversationToolTrail({ tools, openFile, history, commandAddress }: {
   tools: ConversationTool[]
-  openFile?: (path: string) => void
+  openFile?: (path: string, options?: { line?: number }) => void
   history?: AgentHistoryAddress
+  commandAddress?: CommandAddress
 }) {
   const labels = [...new Set(tools.map(tool => toolLabels.get(tool.name) ?? '工具操作'))]
   const preview = labels.slice(0, 2).join(' · ') + (labels.length > 2 ? '等' : '')
@@ -37,18 +41,28 @@ export function ConversationToolTrail({ tools, openFile, history }: {
   return <details className="conversation-work-details" data-tool-trail>
     <summary><span>{preview}</span><small>{onlyPath ?? `${tools.length} 项`}</small></summary>
     <ul aria-label="Atlas 的工具操作">
-      {tools.map(({ id, name, path, file, outcome }) => <li key={id} data-work-tool={name}>
+      {tools.map(({ id, name, path, file, outcome, searchFiles, outputAvailable, readLines }) => <li key={id} data-work-tool={name}>
         <div>
           <span>{toolLabels.get(name) ?? '工具操作'}</span>
           {path && (file && outcome === 'reported' && openFile
             ? <button type="button" className="conversation-work-path" aria-label={`查看 ${path}`}
-                onClick={() => openFile(path)}>{path}</button>
+                onClick={() => openFile(path, { line: readLines?.first })}>{path}</button>
             : <code>{path}</code>)}
+          {readLines && <small>读取时第 {readLines.first}{readLines.last !== readLines.first && `–${readLines.last}`} 行</small>}
+          {searchFiles && <div className="conversation-search-files" role="group" aria-label="匹配文件">
+            {searchFiles.paths.map(match => openFile
+              ? <button key={match} type="button" className="conversation-work-path" aria-label={`查看 ${match}`}
+                  onClick={() => openFile(match)}>{match}</button>
+              : <code key={match}>{match}</code>)}
+            {searchFiles.partial ? <small>仅展示部分结果</small>
+              : searchFiles.paths.length === 0 && <small>没有匹配文件</small>}
+          </div>}
+          {commandAddress && outputAvailable && <CommandOutput key={JSON.stringify([commandAddress, id])} address={commandAddress} toolId={id} />}
         </div>
         <small>{outcomes[outcome]}</small>
       </li>)}
     </ul>
-    {history && tools.some(tool => tool.name === 'Agent') && <AgentHistory address={history} />}
+    {history && tools.some(tool => tool.name === 'Agent') && <AgentHistory key={JSON.stringify(history)} address={history} />}
   </details>
 }
 
@@ -134,4 +148,32 @@ function AgentHistory({ address }: { address: AgentHistoryAddress }) {
   return <button className="conversation-work-path" type="button" onClick={() => void load()} disabled={result === 'loading'}>
     {result === 'loading' ? '正在读取子代理记录…' : result === 'unavailable' ? '重试读取子代理记录' : '查看子代理结果'}
   </button>
+}
+
+
+type Output = { stdout: string; stderr: string; exitCode?: number; interrupted: boolean; truncated: boolean }
+
+function CommandOutput({ address, toolId }: { address: CommandAddress; toolId: string }) {
+  const [state, setState] = useState<'idle' | 'loading' | 'unavailable' | Output>('idle')
+  async function load() {
+    setState('loading')
+    try {
+      const response = await fetch('/execution/command-output?' + new URLSearchParams({ ...address, toolId }),
+        { signal: AbortSignal.timeout(4500) })
+      if (!response.ok) throw new Error('command output unavailable')
+      setState(await response.json())
+    } catch { setState('unavailable') }
+  }
+  if (typeof state !== 'object') return <button type="button" className="conversation-work-path"
+    onClick={() => void load()} disabled={state === 'loading'}>
+    {state === 'idle' ? '查看命令输出' : state === 'loading' ? '正在读取命令输出…' : '重试读取命令输出'}
+  </button>
+  return <section className="conversation-command-output" aria-label="命令输出">
+    <button type="button" className="conversation-work-path" onClick={() => setState('idle')}>收起命令输出</button>
+    {state.interrupted ? <small>已中断</small> : state.exitCode !== undefined && <small>退出码 {state.exitCode}</small>}
+    {state.stdout && <pre aria-label="标准输出">{state.stdout}</pre>}
+    {state.stderr && <pre aria-label="标准错误">{state.stderr}</pre>}
+    {!state.stdout && !state.stderr && <p>命令未返回输出。</p>}
+    {state.truncated && <small>输出过长，仅展示开头。</small>}
+  </section>
 }
