@@ -343,9 +343,6 @@ export async function main(argv: string[]): Promise<void> {
   const controlToken = randomBytes(32).toString('base64url')
   if (personal) {
     delete process.env.ATLASWEB_PERSONAL
-    process.on('message', (msg: { mint?: string }) => {
-      if (msg?.mint) process.send?.({ id: msg.mint, token: auth.issueLaunchToken() })
-    })
     process.once('disconnect', () => process.kill(process.pid, 'SIGTERM'))
   }
   // W1 目录选择与信任（04 工单 v1.3）：选择引用暂存（纯宿主态，TTL 5min 自
@@ -386,6 +383,17 @@ export async function main(argv: string[]): Promise<void> {
       },
     } : {}),
   })
+  if (personal) {
+    process.on('message', (msg: { mint?: string; readActivity?: string }) => {
+      if (msg?.mint) process.send?.({ id: msg.mint, token: auth.issueLaunchToken() })
+      if (!msg?.readActivity) return
+      const id = msg.readActivity
+      void server.readProjectActivity().then(
+        sessions => { if (process.connected) process.send?.({ id, sessions }) },
+        () => { if (process.connected) process.send?.({ id }) },
+      )
+    })
+  }
   await sessionHost.start()
   await new Promise<void>(resolve => server.listen(args.port, args.host ?? '127.0.0.1', resolve))
   const addr = server.address()

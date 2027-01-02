@@ -1,3 +1,4 @@
+import type { ProjectActivity } from './projectActions'
 import { ProjectRegistry, directory, available, projectKey } from './projectRegistry'
 /**
  * W-START-1 个人模式监督器——`atlasweb` 裸跑（argv 严格空 / 恰一 --no-open）
@@ -361,6 +362,8 @@ export interface PersonalModeOptions {
   /** 隔离 HOME（审计必改 5）：默认 env.HOME → os.homedir()；贯通监督器及其子。 */
   workdir?: string
   supervise?: (path: string) => Promise<string>
+  collectActivity?: () => Promise<ProjectActivity[]>
+  resumeProject?: (path: string) => Promise<string | undefined>
   home?: string
   /** 子入口（默认本模块文件所在入口 = bundle server/atlasweb.js 自 respawn；测试注假子）。 */
   entryPath?: string
@@ -379,11 +382,18 @@ export interface PersonalModeOptions {
 export interface PersonalRun {
   child: ChildProcess
   ready: ReadyInfo
+  workspaceIdentity: string
   url: string
   dataDir: string
   paths: ReturnType<typeof personalPaths>
   shutdown(): Promise<number>
   exitPromise(): Promise<number>
+}
+
+function workspaceIdentity(path: string): string {
+  const info = statSync(path, { bigint: true })
+  if (!info.isDirectory()) throw new Error('Unavailable')
+  return `${info.dev}:${info.ino}`
 }
 
 /** 个人模式监督器主流程（§T1 自举序 → spawn → ready → 友好打印 → 开浏览器 → 透传）。 */
@@ -421,6 +431,8 @@ export async function runPersonalMode(options: PersonalModeOptions = {}): Promis
   const workdir = options.workdir !== undefined ? directory(options.workdir) : last && available(last) ? last : undefined
   if (!workdir && last) streams.err.write('Previous workspace unavailable: ' + last + '\n')
   const { warnings, paths } = bootstrapPersonalData(dataDir, home, workdir)
+  const workspace = directory(paths.wsDir)
+  const identity = workspaceIdentity(workspace)
   for (const w of warnings) streams.err.write(`warning: ${w}\n`)
 
   const port = await probePort()
@@ -457,18 +469,41 @@ export async function runPersonalMode(options: PersonalModeOptions = {}): Promis
   try { registry.update(paths.wsDir, 'visit') }
   catch (error) { await reapChild(child, options.graceMs); throw error }
   const projects = new Map<string, PersonalRun>()
+  const collectActivity = options.collectActivity ?? (async () => {
+    const { recent } = registry.list(paths.wsDir)
+    const activity = await Promise.all(recent.filter(project => project.available).map(async ({ path, name }) => {
+      const instance = path === workspace ? { child, workspaceIdentity: identity } : projects.get(path)
+      if (!instance) return { path, name, sessions: [] }
+      let sessions: ProjectActivity['sessions'] | undefined
+      try {
+        if (workspaceIdentity(path) === instance.workspaceIdentity) sessions = await readActivity(instance.child)
+      } catch { /* This project may disappear while its activity is being collected. */ }
+      return { path, name, sessions: sessions ?? [], ...(sessions ? {} : { unavailable: true as const }) }
+    }))
+    return activity.filter(project => 'unavailable' in project || project.sessions.length)
+  })
   let opening = false
+  async function openRunning(path: string, recentOnly: boolean) {
+    const active = path === workspace ? { child, ready, workspaceIdentity: identity } : projects.get(path)
+    if (!active) return
+    const canResume = () => active.child.connected && available(path) &&
+      workspaceIdentity(path) === active.workspaceIdentity &&
+      (!recentOnly || registry.read().some(row => row.path === path))
+    if (!canResume()) throw new Error('Unavailable')
+    const token = await mint(active.child)
+    if (!canResume()) throw new Error('Unavailable')
+    registry.update(path, 'visit')
+    return 'http://127.0.0.1:' + active.ready.port + '/auth/redeem?token=' + token
+  }
+  const resumeProject = options.resumeProject ?? ((path: string) => openRunning(path, true))
   const supervise: (path: string) => Promise<string> = options.supervise ?? (async path => {
     if (opening || !available(path) || !child.connected) throw new Error('Unavailable')
     opening = true
     try {
-      const active = path === paths.wsDir ? {child, ready} : projects.get(path)
-      if (active) {
-        const token = await mint(active.child)
-        registry.update(path, 'visit')
-        return 'http://127.0.0.1:' + active.ready.port + '/auth/redeem?token=' + token
-      }
-      const next = await runPersonalMode({ ...options, workdir: path, supervise, openBrowser: false,
+      // Explicit folder confirmation also supports a folder removed from recents.
+      const url = await openRunning(path, false)
+      if (url) return url
+      const next = await runPersonalMode({ ...options, workdir: path, supervise, resumeProject, collectActivity, openBrowser: false,
         installSignals: false, out: {write() {}} })
       if (!child.connected) { await next.shutdown(); throw new Error('Closing') }
       projects.set(path, next)
@@ -476,10 +511,21 @@ export async function runPersonalMode(options: PersonalModeOptions = {}): Promis
       return next.url
     } finally { opening = false }
   })
-  child.on('message', (msg: {open?: string; id?: string}) => {
-    if (!msg?.open) return
-    const reply = (url?: string) => { if (child.connected) child.send({id: msg.id, url}) }
-    void supervise(msg.open).then(reply, () => reply())
+  child.on('message', (msg: {open?: string; resumeProject?: string; id?: string; activityRequest?: string}) => {
+    if (!msg) return
+    if (msg.activityRequest) {
+      const id = msg.activityRequest
+      void collectActivity().then(
+        projects => { if (child.connected) child.send({ id, projects }) },
+        () => { if (child.connected) child.send({ id }) },
+      )
+      return
+    }
+    const reply = (url?: string, unavailable?: true) => {
+      if (child.connected) child.send({ id: msg.id, url, unavailable })
+    }
+    if (msg.resumeProject) void resumeProject(msg.resumeProject).then(reply, () => reply(undefined, true))
+    else if (msg.open) void supervise(msg.open).then(reply, () => reply(undefined, true))
   })
   streams.out.write('Workspace: ' + paths.wsDir + '\n')
   streams.out.write(`AtlasWeb is running — open this link to start:\n  ${url}\n`)
@@ -495,6 +541,7 @@ export async function runPersonalMode(options: PersonalModeOptions = {}): Promis
   return {
     child,
     ready,
+    workspaceIdentity: identity,
     url,
     dataDir,
     paths,
@@ -511,14 +558,36 @@ function entrySelf(): string {
 function mint(child: ChildProcess): Promise<string> {
   return new Promise((resolve, reject) => {
     const id = randomBytes(16).toString('hex')
-    const timer = setTimeout(() => { child.off('message', receive); reject(new Error('timeout')) }, 5000)
-    function receive(msg: {id: string; token: string}) {
-      if (msg.id !== id) return
+    const timer = setTimeout(() => finish(), 5000)
+    function finish(token?: string) {
       clearTimeout(timer)
       child.off('message', receive)
-      resolve(msg.token)
+      if (token) resolve(token)
+      else reject(new Error('Unavailable'))
+    }
+    function receive(msg: {id: string; token?: string}) {
+      if (msg.id !== id) return
+      finish(msg.token)
     }
     child.on('message', receive)
-    child.send({ mint: id })
+    child.send({ mint: id }, error => { if (error) finish() })
+  })
+}
+
+function readActivity(child: ChildProcess): Promise<ProjectActivity['sessions'] | undefined> {
+  if (!child.connected) return Promise.resolve(undefined)
+  return new Promise(resolve => {
+    const id = randomBytes(16).toString('hex')
+    const timer = setTimeout(() => finish(undefined), 1500)
+    function finish(sessions: ProjectActivity['sessions'] | undefined) {
+      clearTimeout(timer)
+      child.off('message', receive)
+      resolve(sessions)
+    }
+    function receive(msg: { id?: string; sessions?: ProjectActivity['sessions'] }) {
+      if (msg?.id === id) finish(msg.sessions)
+    }
+    child.on('message', receive)
+    child.send({ readActivity: id }, error => { if (error) finish(undefined) })
   })
 }

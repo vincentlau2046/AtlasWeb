@@ -22,7 +22,7 @@
  * 判别力：信任面 UI/宿主全链对 0.1.37 锚件（无 trust 对话框）RED；对本波
  * 候选件 GREEN；trust 文件断言对任何伪造写（缺真实 CLI 落盘）RED。
  */
-import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { basename, dirname, join } from 'node:path'
 import { test, expect, type Page } from '@playwright/test'
@@ -126,22 +126,92 @@ test('长会话定位、跨项目往返与刷新保留原阅读位置', async ({
     await transcript.evaluate(node => { node.scrollTop += 12 })
     await expect.poll(() => page.evaluate(id => sessionStorage.getItem('atlasweb:anchor:v1:main:' + id), long))
       .toContain(long + '-90')
-    const openProjectSession = async (id: string, name: string) => {
+    const input = page.locator('[data-exec-input]')
+    await input.fill('甲项目未发出的补充说明')
+    const openProjectSession = async (id: string, name: string, firstOpen = false) => {
       const project = page.locator('[data-project-group="recent"]').filter({ hasText: name })
-      await project.locator('summary').click()
+      if (await project.getAttribute('open') === null) await project.locator('summary').click()
       await project.locator(`[data-project-session="${id}"]`).click()
-      await page.locator('[data-trust-open-only]').click()
+      if (firstOpen) await page.locator('[data-trust-open-only]').click()
       await expect.poll(() => new URL(page.url()).searchParams.get('session')).toBe(id)
+      await expect(page.locator('[data-trust-dialog]')).toHaveCount(0)
     }
-    await openProjectSession(other, basename(env.canonical))
+    await openProjectSession(other, basename(env.canonical), true)
     await expect(transcript).toContainText('PHASE12-OTHER-PROJECT')
     await expect(transcript).not.toContainText('PHASE12-READING-NEEDLE')
+    await expect(input).toHaveValue('')
+    await input.fill('乙项目单独保存的内容')
     await openProjectSession(long, basename(env.decoy))
     await expect(anchor).toBeInViewport()
+    await expect(input).toHaveValue('甲项目未发出的补充说明')
+    const otherGroup = page.locator('[data-project-group="recent"]').filter({ hasText: basename(env.canonical) })
+    await expect(otherGroup).toHaveAttribute('open', '')
+    await openProjectSession(other, basename(env.canonical))
+    await expect(input).toHaveValue('乙项目单独保存的内容')
+    await openProjectSession(long, basename(env.decoy))
     await page.reload()
     await expect(anchor).toBeInViewport()
+    await expect(input).toHaveValue('甲项目未发出的补充说明')
     await expect(transcript).not.toContainText('PHASE12-OTHER-PROJECT')
     await page.screenshot({ path: test.info().outputPath('cross-project-reading.png'), animations: 'disabled' })
+    const priorUrl = page.url()
+    const target = otherGroup.locator(`[data-project-session="${other}"]`)
+    await expect(target).toBeVisible()
+    renameSync(env.canonical, join(env.home, 'previous-project'))
+    mkdirSync(env.canonical)
+    await target.press('Enter')
+    await expect(page.getByRole('status').filter({ hasText: '操作失败，请检查目录是否存在或重新打开项目。' })).toBeVisible()
+    await expect(page).toHaveURL(priorUrl)
+    await expect(input).toHaveValue('甲项目未发出的补充说明')
+
+  } finally {
+    await env.handle.close()
+    rmSync(env.home, { recursive: true, force: true })
+  }
+})
+
+test('项目待办：两个项目的待回答与待审批聚合并直达原会话', async ({ page }) => {
+  const env = await personalTrustEnv()
+  const newSession = async (text: string) => {
+    await page.locator('[data-new-session-input]').fill(text)
+    await page.locator('[data-new-session-submit]').click()
+    await expect.poll(() => new URL(page.url()).searchParams.get('session')).not.toBeNull()
+    return new URL(page.url()).searchParams.get('session')!
+  }
+  try {
+    await page.setViewportSize({ width: 1440, height: 860 })
+    await page.goto(env.handle.redeemUrl)
+    const first = await newSession('请用 Bash 工具创建标记文件 marker-inbox-first')
+    await expect(page.locator('[data-exec-approval]')).toBeVisible({ timeout: 45_000 })
+    const pending = page.locator('[data-project-activity]')
+    await expect(pending).toBeVisible()
+
+    const recent = page.locator('[data-project-group="recent"]').filter({ hasText: basename(env.canonical) })
+    await recent.locator('summary').click()
+    await recent.getByRole('button', { name: '在此项目新建会话' }).click()
+    await page.locator('[data-trust-open-only]').click()
+    const second = await newSession('ask-proof 请问我先处理哪项任务')
+    await expect(pending).toBeVisible()
+    await pending.locator('summary').click()
+    await expect(pending.locator(`[data-activity-session="${first}"]`)).toContainText('待审批 1', { timeout: 30_000 })
+    await expect(pending.locator(`[data-activity-session="${second}"]`)).toContainText('待回答 1', { timeout: 45_000 })
+    await page.locator('[data-ask-option="甲方案"] input').check()
+    await page.locator('[data-ask-submit]').click()
+    await expect(page.locator('[data-ask-card]')).toHaveCount(0)
+    await expect(page.locator('[data-exec-input]')).toBeEditable()
+    await page.locator('[data-exec-input]').fill('请用 Bash 工具创建标记文件 marker-inbox-second')
+    await page.locator('[data-exec-submit]').click()
+    await expect(pending.locator(`[data-activity-session="${second}"]`)).toContainText('待审批 1', { timeout: 45_000 })
+    await expect(pending.locator(`[data-activity-session="${first}"]`)).toContainText('待审批 1')
+    await pending.locator(`[data-activity-session="${first}"]`).press('Enter')
+    await expect.poll(() => new URL(page.url()).searchParams.get('session')).toBe(first)
+    await expect(page.locator('[data-exec-approval]')).toBeVisible()
+    await page.locator('[data-exec-deny]').click()
+    await expect(page.locator('[data-exec-approval]')).toHaveCount(0)
+    await expect(pending.locator('summary')).toBeVisible()
+    await pending.locator('summary').click()
+    await expect(pending.locator(`[data-activity-session="${first}"]`)).toHaveCount(0, { timeout: 45_000 })
+    await expect(pending.locator(`[data-activity-session="${second}"]`)).toContainText('待审批 1')
   } finally {
     await env.handle.close()
     rmSync(env.home, { recursive: true, force: true })

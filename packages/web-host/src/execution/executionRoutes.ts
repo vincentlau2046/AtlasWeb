@@ -103,6 +103,7 @@ export interface ExecutionRoutes {
   /** B2 队列读投影（纯投影，零执法）。 */
   terminalSnapshot: (ws: string, session: string) => WebExecutionEvent | undefined
   pendingSnapshot: (ws: string, session: string) => WebExecutionEvent[]
+  activitySnapshot: (ws: string) => ProjectSessionActivity[]
   queueSnapshot: (workspaceId: string, sessionId: string) => ExecutionQueueSnapshot
   queuedDrafts: (workspaceId: string, sessionId: string) => ReturnType<NonNullable<ExecutionUpstream['queuedDrafts']>>
   editQueuedDraft(body: unknown): { status: number; body: unknown }
@@ -130,6 +131,14 @@ export interface ExecutionRoutes {
   permissionAuthorization(actor: string, workspaceId: string, sessionKey: string): { revision: number; bypassAuthorized: boolean } | undefined
   /** 释放 kernel tap（host 生命周期内零调用；测试收尾用）。 */
   dispose: () => void
+}
+
+export type ProjectSessionActivity = {
+  sessionId: string
+  title?: string | null
+  running: boolean
+  awaitingDecision: number
+  questions: number
 }
 
 type AskReceiptState = 'submitted' | 'closed' | AskEngineReceipt
@@ -161,6 +170,7 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
 
   const queue = options.queue ?? createQueueProjection()
   const evidence = options.evidence ?? createApprovalEvidenceStore()
+  const activeSessions = new Map<string, Set<string>>()
   const terminals = new Map<string, WebExecutionEvent>()
   const pending = new Map<string, WebExecutionEvent>()
   // Keep question content only while its input channel is live.
@@ -198,6 +208,18 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
     const wasWaiting = event.type === 'turn.cancelled' && turnId &&
       queue.snapshot(workspaceId, sessionId).queuedTurnIds.includes(turnId)
     queue.apply(event)
+    if (['turn.accepted', 'turn.started', 'turn.completed', 'turn.failed', 'turn.cancelled'].includes(event.type)) {
+      const snapshot = queue.snapshot(workspaceId, sessionId)
+      if (snapshot.runningTurnId || snapshot.queuedTurnIds.length) {
+        let sessions = activeSessions.get(workspaceId)
+        if (!sessions) activeSessions.set(workspaceId, sessions = new Set())
+        sessions.add(sessionId)
+      } else {
+        const sessions = activeSessions.get(workspaceId)
+        sessions?.delete(sessionId)
+        if (!sessions?.size) activeSessions.delete(workspaceId)
+      }
+    }
     const key = JSON.stringify([workspaceId, sessionId])
     if (event.type === 'turn.started') terminals.delete(key)
     if (!wasWaiting && ['turn.completed', 'turn.cancelled', 'turn.failed'].includes(event.type) && !queue.snapshot(workspaceId, sessionId).runningTurnId) {
@@ -707,6 +729,26 @@ export function createExecutionRoutes(options: ExecutionRoutesOptions): Executio
       }
     },
     terminalSnapshot: (ws, session) => terminals.get(JSON.stringify([ws, session])),
+    activitySnapshot(ws) {
+      if (!options.workspaceAuth.isGranted(ws)) return []
+      const rows = new Map<string, ProjectSessionActivity>()
+      function row(sessionId: string) {
+        let entry = rows.get(sessionId)
+        if (!entry) rows.set(sessionId, entry = { sessionId, running: false, awaitingDecision: 0, questions: 0 })
+        return entry
+      }
+      for (const sessionId of activeSessions.get(ws) ?? []) {
+        row(sessionId).running = !!queue.snapshot(ws, sessionId).runningTurnId
+      }
+      for (const event of pending.values()) {
+        if (event.bind.workspaceId === ws) row(event.bind.sessionId).awaitingDecision++
+      }
+      const prefix = ws + '\u0000'
+      for (const [key, questions] of pendingAskView) {
+        if (key.startsWith(prefix) && questions.size) row(key.slice(prefix.length)).questions = questions.size
+      }
+      return [...rows.values()].sort((a, b) => b.awaitingDecision + b.questions - a.awaitingDecision - a.questions).slice(0, 24)
+    },
     pendingSnapshot: (ws, session) => [...pending.values()].filter(e => e.bind.workspaceId === ws && e.bind.sessionId === session),
     queueSnapshot: (workspaceId, sessionId) => queue.snapshot(workspaceId, sessionId),
     queuedDrafts(workspaceId, sessionId) {

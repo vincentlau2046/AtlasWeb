@@ -452,7 +452,10 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
         {(!config.execution?.projectId || config.side) && <div ref={workspaceSlot.set} className="workspace-slot" />}
         <NavigationColumnView
           renderProjects={config.execution?.projectId && !config.side ? children => (
-            <ProjectMenu onCurrent={projectName.set} controls={<div ref={workspaceSlot.set} className="workspace-slot" />}>{children}</ProjectMenu>
+            <ProjectMenu onCurrent={projectName.set} onOpenCurrent={sessionId => {
+              const anchor = readAnchor(config.anchorStorage ?? null, 'main', sessionId)
+              void controller.openTarget({ sessionId, ...anchor })
+            }} controls={<div ref={workspaceSlot.set} className="workspace-slot" />}>{children}</ProjectMenu>
           ) : config.execution?.workspaces?.length ? children => (
             <section className="project-session-group" data-project-group="current">
               <h2 className="project-group-label">项目会话</h2>

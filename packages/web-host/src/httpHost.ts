@@ -1,3 +1,4 @@
+import type { ProjectActivity } from './projectActions'
 import { directAgentId } from './execution/directAgentActivity'
 import { realpath as realReviewPath } from 'node:fs/promises'
 import { getProviderInput, type createProviderSettings } from './execution/providerSettings'
@@ -283,7 +284,9 @@ function tryServeStatic(res: ServerResponse, pathname: string, staticRoot: strin
   return true
 }
 
-export function createHttpHost(options: HttpHostOptions): Server {
+export function createHttpHost(options: HttpHostOptions): Server & {
+  readProjectActivity(): Promise<ProjectActivity['sessions']>
+} {
   const { sessionHost, auth } = options
   const productId = options.productId ?? 'atlascode'
   // 静态面 root 预解析（fail-closed：非绝对/不存在/非目录 → 零部分启动 throw；
@@ -304,7 +307,7 @@ export function createHttpHost(options: HttpHostOptions): Server {
   const controlToken = typeof options.controlToken === 'string' ? options.controlToken : null
   const project = options.personal && options.execution?.workspaceAuth.workspaceDir('main')
   const cookieName = project ? SESSION_COOKIE + '_' + projectKey(project).slice(0, 20) : SESSION_COOKIE
-  return createServer((req, res) => {
+  const server = createServer((req, res) => {
     void (async () => {
       try {
         // 1. fence（fail-closed：缺 Host/非 loopback/跨源 一律拒；--host
@@ -861,7 +864,16 @@ export function createHttpHost(options: HttpHostOptions): Server {
           // 或 Bearer 同源派生，无凭据 403 零 anonymous；body actor 一律忽略）。
           const trustActor = credentialActor(req, cookieName)
           if (trustActor === undefined) { sendJson(res, 403, { error: 'local browser required' }); return }
-          try { sendJson(res, 200, await projectAction(project, await readJsonBody(req), options.trust, trustActor)) }
+          try {
+            const body = await readJsonBody(req) as Record<string, unknown> | null
+            if (body?.action === 'activity' && !isLoopbackRequest({ host: req.headers.host, origin })) {
+              sendJson(res, 403, { error: 'local browser required' })
+              return
+            }
+            const input = body?.action === 'resumeSession' && !isLoopbackRequest({ host: req.headers.host, origin })
+              ? { ...body, action: 'switch' } : body
+            sendJson(res, 200, await projectAction(project, input, options.trust, trustActor))
+          }
           catch { sendJson(res, 400, { error: 'operation unavailable' }) }
           return
         }
@@ -1699,5 +1711,15 @@ export function createHttpHost(options: HttpHostOptions): Server {
         sendJson(res, 500, { error: 'internal', detail: String((error as Error).message ?? '') })
       }
     })()
+  })
+  return Object.assign(server, {
+    async readProjectActivity() {
+      if (!project || !executionRoutes) return []
+      const activity = executionRoutes.activitySnapshot('main')
+      if (!activity.length) return []
+      const { sessions } = await sessionHost.listSessions({ scopeId: 'main' })
+      const titles = new Map(sessions.map(row => [row.sessionId, row.title]))
+      return activity.map(row => ({ ...row, title: titles.get(row.sessionId) ?? null }))
+    },
   })
 }
