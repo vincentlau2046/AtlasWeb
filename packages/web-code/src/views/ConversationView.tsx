@@ -16,6 +16,7 @@ import { MarkdownText, Pill, TextShimmer, Tooltip, writeClipboard } from '@atlas
 import type { MarkdownLabels } from '@atlasweb/web-primitives'
 import type { PendingAskEntry } from '../controller.ts'
 import { AskCard } from './AskCard.tsx'
+import { askDraftKey, forgetAskDraft } from './askDraft'
 import type { BlockVM, ConversationModel, MessageVM } from '../projection.ts'
 import { readAnchor, writeAnchor, type ReadingAnchor } from '../readingAnchor.ts'
 import { computeVisibleRange, REPLAY_OVERSCAN, REPLAY_WINDOW_SIZE, type WindowRange } from '../windowing.ts'
@@ -32,6 +33,7 @@ const MARKDOWN_LABELS: MarkdownLabels = {
 export interface ConversationViewProps {
   sessionTitle?: string
   pendingAsks?: PendingAskEntry[]
+  askDraftScope?: string
   askFeedback?: ReturnType<import('../controller').WebCodeController['askFeedback']['getSnapshot']>
   onContinueAsk?: () => void
   onAskAnswer?: (id: string, answers: Record<string, string>, annotations?: Record<string, Record<string, unknown>>) => void
@@ -434,7 +436,16 @@ function currentAnchor(container: HTMLElement): ReadingAnchor | null {
  * @param props - the conversation model + optional explicit window + target.
  * @returns the panel markup.
  */
+const retiredAskStates = new Set(['consumed', 'closed', 'eof', 'channelError', 'cancelled', 'unconfirmed'])
+
 export function ConversationView(props: ConversationViewProps) {
+  const askReceipt = props.askFeedback
+  const { anchorStorage: askStorage, askDraftScope } = props
+  useEffect(() => {
+    if (askReceipt?.id && askReceipt.status && retiredAskStates.has(askReceipt.status)) {
+      forgetAskDraft(askStorage, askDraftKey(askDraftScope, askReceipt.id))
+    }
+  }, [askDraftScope, askStorage, askReceipt?.id, askReceipt?.status])
   const messages = useMemo(() => groupActivities(props.conversation.messages, props.targetMessageId, props.activityRecords),
     [props.conversation.messages, props.targetMessageId, props.activityRecords])
   const agentTurns = useMemo(() => {
@@ -791,6 +802,7 @@ export function ConversationView(props: ConversationViewProps) {
         <div data-ask-cards>
           {props.pendingAsks!.map(entry => (
             <AskCard key={entry.askId} entry={entry}
+              draftKey={askDraftKey(askDraftScope, entry.askId)} draftStorage={askStorage}
               disabled={props.askFeedback?.offline || props.askFeedback?.status === 'sending' ||
                 (props.askFeedback?.id === entry.askId && props.askFeedback.status !== 'invalid')} onAnswer={(answers, annotations) => props.onAskAnswer?.(entry.askId, answers, annotations)} />
           ))}

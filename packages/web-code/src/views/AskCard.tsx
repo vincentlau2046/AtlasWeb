@@ -8,8 +8,9 @@
 // - annotations[q]：选中项 option.preview → preview（选项预览回填——引擎
 //   mapToolResult selected preview 消费契约）；自由补充文本 → notes
 // - 脱敏（红线转述）：questions/answers/annotations 禁入日志/导出/诊断。
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { PendingAskEntry } from '../controller.ts'
+import { askDraftShape, readAskDraft, saveAskDraft, type AskDraft } from './askDraft'
 /** 选项 duck 型（引擎 AskUserQuestionOption 转写——preview 选项预览可选）。 */
 export interface AskOption {
   label: string
@@ -51,6 +52,8 @@ export interface AskCardProps {
   entry: PendingAskEntry
   onAnswer?: (answers: Record<string, string>, annotations?: Record<string, { preview?: string; notes?: string }>) => void
   disabled?: boolean
+  draftKey?: string
+  draftStorage?: Storage | null
 }
 
 /** 选项勾选 reducer（纯——pw 活体交互后端；组件 useState 消费）：
@@ -73,11 +76,21 @@ export function applyNote(prev: Map<string, string>, text: string, value: string
   return next
 }
 
-/** 单题受控态（useState + reducer——pw 活体交互链：勾选 → 受控态 → submit
- *  enabled → onAnswer；SSR 初态零选 = submit disabled）。 */
 export function AskCard(props: AskCardProps) {
-  const [selections, setSelections] = useState<Map<string, string[]>>(() => new Map())
-  const [notes, setNotes] = useState<Map<string, string>>(() => new Map())
+  const shape = askDraftShape(props.entry)
+  return <AskForm key={JSON.stringify([props.draftKey, props.entry.askId, shape])} {...props} shape={shape} />
+}
+
+function AskForm(props: AskCardProps & { shape: string }) {
+  const [draft, setDraft] = useState(() => readAskDraft(props.draftStorage, props.draftKey, props.shape))
+  const currentDraft = useRef(draft)
+  function updateDraft(change: (current: AskDraft) => AskDraft) {
+    const next = change(currentDraft.current)
+    currentDraft.current = next
+    setDraft(next)
+    saveAskDraft(props.draftStorage, props.draftKey, props.shape, next)
+  }
+  const { selections, notes } = draft
   const { answers, annotations } = buildAskAnswer(props.entry, selections, notes)
   return (
     <div tabIndex={-1} role='group' aria-label='待回答的问题' className='web-code-ask-card' data-ask-card data-ask-id={props.entry.askId}>
@@ -99,7 +112,9 @@ export function AskCard(props: AskCardProps) {
                     name={`ask-${props.entry.askId}-${text}`}
                     disabled={props.disabled}
                     checked={(selections.get(text) ?? []).includes(o.label)}
-                    onChange={() => setSelections(prev => applySelection(prev, text, o.label, multiSelect))}
+                    onChange={() => updateDraft(prev => ({
+                      ...prev, selections: applySelection(prev.selections, text, o.label, multiSelect),
+                    }))}
                   />
                   <span data-ask-option-label={o.label}>{o.label}</span>
                   {o.description !== undefined && <small data-ask-option-description={o.description}>{o.description}</small>}
@@ -110,20 +125,25 @@ export function AskCard(props: AskCardProps) {
             <input
               type='text' data-ask-notes={text} placeholder={options.length ? '自由补充（可空）' : '输入回答'} disabled={props.disabled}
               aria-label={`补充说明：${text}`} value={notes.get(text) ?? ''}
-              onChange={e => setNotes(prev => applyNote(prev, text, e.target.value))}
+              onChange={event => {
+                const value = event.currentTarget.value
+                updateDraft(prev => ({ ...prev, notes: applyNote(prev.notes, text, value) }))
+              }}
             />
           </div>
         )
       })}
-      <button
-        type='button'
-        data-ask-submit={props.entry.askId}
-        disabled={props.disabled || Object.values(answers).some(v => !v.trim())}
-        onClick={() => props.onAnswer?.(answers, Object.keys(annotations).length > 0 ? annotations : undefined)}
-      >
-        提交答案
-      </button>
-      <small data-ask-once-hint>请回答所有问题。提交后不可更改。</small>
+      <div className='web-code-ask-actions'>
+        <button
+          type='button'
+          data-ask-submit={props.entry.askId}
+          disabled={props.disabled || Object.values(answers).some(v => !v.trim())}
+          onClick={() => props.onAnswer?.(answers, Object.keys(annotations).length > 0 ? annotations : undefined)}
+        >
+          提交答案
+        </button>
+        <small data-ask-once-hint>请回答所有问题。提交后不可更改。</small>
+      </div>
     </div>
   )
 }

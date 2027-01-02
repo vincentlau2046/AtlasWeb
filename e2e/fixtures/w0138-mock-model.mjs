@@ -268,6 +268,22 @@ function respond(res, body) {
     kind = 'write_proof'
     message = { role: 'assistant', content: null, tool_calls: [toolCall('call_mk2', 'Bash', { command: PROOF_COMMAND }, 'create approval proof file')] }
     finish = 'tool_calls'
+  } else if (userText.includes('ask-draft-proof')) {
+    kind = 'ask_draft_recovery'
+    message = {
+      role: 'assistant',
+      content: null,
+      tool_calls: [{ id: 'call_ask_draft', type: 'function', function: {
+        name: 'AskUserQuestion',
+        arguments: JSON.stringify({ questions: [
+          { question: '交付采用哪种格式？', header: '格式', multiSelect: false,
+            options: ['概要', '明细'].map(label => ({ label, description: '输出' + label })) },
+          { question: '需要复查哪些内容？', header: '范围', multiSelect: true,
+            options: ['主流程', '文件', '配置'].map(label => ({ label, description: '核对' + label })) },
+        ] }),
+      } }],
+    }
+    finish = 'tool_calls'
   } else if (userText.includes('ask-proof')) {
     // W-0140 卡 1：AskUserQuestion 结构化 ask 臂（宿主答案通道活体——wire
     // ask_user_request questions 全量结构化载荷经宿主臂透传 → 卡片 → 答案

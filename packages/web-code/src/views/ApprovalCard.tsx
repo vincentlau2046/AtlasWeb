@@ -288,6 +288,13 @@ export function PlanCard({ approvalId, turnId, workspaceId, sessionId, planArm, 
 }
 
 type AgentPreview = { type: string; description: string; prompt: string; modelRole: string; modelSource: string }
+type ApprovalPreview = {
+  command?: string; target?: string; purpose?: string; reason?: string; canApprove: boolean
+  offer?: { preview: string; scopes: string[] }; filePreview?: FilePreviewCardView; agent?: AgentPreview
+}
+type ApprovalPreviewResult = {
+  url: string; attempt: number
+} & ({ status: 'ready'; preview: ApprovalPreview } | { status: 'unavailable' })
 
 export function ApprovalCard({ approvalId, turnId, toolName, path, previewUrl, ruleBusy, onSaveRule, disabled, planArm, planDecision, settledDecision, modeLabel, onLoadPlanArm, workspaceId, sessionId, onDecide }: ApprovalCardProps) {
   // W43 卡 3：kind=plan 分流计划卡（ExitPlanMode → PlanCard——按请求身份
@@ -298,24 +305,27 @@ export function ApprovalCard({ approvalId, turnId, toolName, path, previewUrl, r
   const inFlight = planDecision?.state === 'sending' || planDecision?.state === 'verifying'
   const named = typeof toolName === 'string' && toolName.length > 0 && toolName !== 'unknown'
   const action = named ? approvalActions.get(toolName) ?? '使用 ' + toolName : '执行操作'
-  const [detail, setDetail] = useState<{ url: string; command?: string; target?: string; purpose?: string; reason?: string; canApprove: boolean; offer?: { preview: string; scopes: string[] }; filePreview?: FilePreviewCardView; agent?: AgentPreview }>()
+  const [detail, setDetail] = useState<ApprovalPreviewResult>()
+  const [previewAttempt, setPreviewAttempt] = useState(0)
   const [confirmWorkspace, setConfirmWorkspace] = useState(false)
   useEffect(() => {
     setDetail(undefined)
     if (!previewUrl || disabled) return
     const abort = new AbortController()
-    void fetch(previewUrl, { signal: abort.signal, cache: 'no-store' })
+    void fetch(previewUrl, {
+      signal: AbortSignal.any([abort.signal, AbortSignal.timeout(8000)]), cache: 'no-store',
+    })
       .then(async res => {
-        if (!res.ok) return
+        if (!res.ok) throw new Error('操作详情读取失败')
         const data = await res.json()
         const candidate = data.agent
         const agent: AgentPreview | undefined = toolName === 'Agent' && candidate &&
           typeof candidate.type === 'string' && typeof candidate.description === 'string' &&
           typeof candidate.prompt === 'string' && !!candidate.prompt.trim() &&
-          typeof candidate.modelRole === 'string' && typeof candidate.modelSource === 'string'
+          typeof candidate.modelRole === 'string' && ['requested', 'agent_default', 'inherited'].includes(candidate.modelSource)
           ? candidate : undefined
-        if (!abort.signal.aborted) setDetail({
-          url: previewUrl,
+        const filePreview = readFilePreviewCardView(data.filePreview)
+        if (!abort.signal.aborted) setDetail({ url: previewUrl, attempt: previewAttempt, status: 'ready', preview: {
           command: typeof data.command === 'string' ? data.command : undefined,
           purpose: typeof data.purpose === 'string' ? data.purpose : undefined,
           // W4-S1：四值 enum-gated（enum 外/缺席 → undefined = 未报告）。
@@ -324,21 +334,28 @@ export function ApprovalCard({ approvalId, turnId, toolName, path, previewUrl, r
           offer: data.offer && Array.isArray(data.offer.scopes) && typeof data.offer.preview === 'string' ? data.offer : undefined,
           // W47 T2：CD0 file_preview 臂视图（宿主 readFilePreviewArm 校验族
           // 输出透传——客户端形状门镜像，违形零渲染）。
-          filePreview: readFilePreviewCardView(data.filePreview),
-          canApprove: data.canApprove === true && (typeof data.command === 'string' || typeof data.target === 'string'
-            || data.filePreview?.canApprove === true || agent !== undefined),
+          filePreview,
           agent,
-        })
-      }).catch(() => {})
+          canApprove: data.canApprove === true && (typeof data.command === 'string' || typeof data.target === 'string'
+            || filePreview?.canApprove === true || agent !== undefined),
+        } })
+      }).catch(() => {
+        if (!abort.signal.aborted) setDetail({ url: previewUrl, attempt: previewAttempt, status: 'unavailable' })
+      })
     return () => abort.abort()
-  }, [previewUrl, disabled, toolName])
-  const preview = !disabled && detail?.url === previewUrl ? detail : undefined
+  }, [previewUrl, disabled, toolName, previewAttempt])
+  const observed = !disabled && detail?.url === previewUrl && detail?.attempt === previewAttempt ? detail : undefined
+  const preview = observed?.status === 'ready' ? observed.preview : undefined
+  const previewLoading = !!previewUrl && !disabled && observed === undefined
+  const previewUnavailable = observed?.status === 'unavailable'
   const canApprove = previewUrl ? preview?.canApprove === true : toolName === 'Read' && !!path
-  const explanation = canApprove
-    ? toolName === 'Read' ? '仅允许本次读取。' : '仅允许本次执行。'
-    : toolName === 'Bash' || toolName === 'PowerShell'
-      ? '无法核对完整命令，已禁用批准。请拒绝后让 Atlas 提供可审阅的命令。'
-      : '无法核对操作目标，已禁用批准。请拒绝并要求补充操作详情。'
+  const explanation = previewLoading ? '正在核对操作详情…'
+    : previewUnavailable ? '暂时无法读取操作详情。你可以重新加载或拒绝。'
+    : disabled ? '重新连接后可核对这项操作。'
+    : canApprove ? toolName === 'Read' ? '仅允许本次读取。' : '仅允许本次执行。'
+      : toolName === 'Bash' || toolName === 'PowerShell'
+        ? '无法核对完整命令，已禁用批准。请拒绝后让 Atlas 提供可审阅的命令。'
+        : '无法核对操作目标，已禁用批准。请拒绝并要求补充操作详情。'
   return (
     <div tabIndex={-1} role='group' aria-label='操作审批' className='webcode-exec-approval' data-exec-approval={approvalId} data-exec-approval-turn={turnId}>
       <span
@@ -353,12 +370,15 @@ export function ApprovalCard({ approvalId, turnId, toolName, path, previewUrl, r
       {preview?.filePreview && <FilePreviewSection view={preview.filePreview} />}
       {preview?.agent && <div data-agent-task-preview>
         <strong>{preview.agent.description}</strong>
-        <p>后台子代理 · {preview.agent.type} · {preview.agent.modelRole}</p>
+        <p>后台子代理 · {preview.agent.type} · {preview.agent.modelRole}
+          {preview.agent.modelSource === 'inherited' ? '（继承）' : preview.agent.modelSource === 'agent_default' ? '（代理默认）' : '（本次指定）'}</p>
         <pre className="webcode-approval-command">{preview.agent.prompt}</pre>
       </div>}
       <div className="webcode-approval-note" role="status">
-        <div>{preview?.purpose ? '模型提供的用途（未经验证） · ' + preview.purpose : '申请理由未提供'}</div>
-        <ApprovalReasonLine reason={preview?.reason} />
+        {!previewLoading && !previewUnavailable && !disabled && <>
+          {!preview?.agent && <div>{preview?.purpose ? '模型提供的用途（未经验证） · ' + preview.purpose : '申请理由未提供'}</div>}
+          <ApprovalReasonLine reason={preview?.reason} />
+        </>}
         {explanation}
       </div>
       {inFlight && <p role="status">{planDecision?.state === 'sending' ? '正在提交授权决定…' : '正在核实授权结果，请勿重复提交。'}</p>}
@@ -376,6 +396,10 @@ export function ApprovalCard({ approvalId, turnId, toolName, path, previewUrl, r
         </fieldset>}
       </div>}
       <div className="webcode-approval-actions">
+        {previewUnavailable && <button type="button" disabled={inFlight || ruleBusy} onClick={event => {
+          event.currentTarget.closest<HTMLElement>('[data-exec-approval]')?.focus({ preventScroll: true })
+          setPreviewAttempt(attempt => attempt + 1)
+        }}>重新加载操作详情</button>}
         <button disabled={disabled || inFlight || ruleBusy} type="button" data-exec-deny={approvalId} onClick={() => onDecide(approvalId, 'denied')}>拒绝</button>
         <button disabled={disabled || inFlight || ruleBusy || !canApprove} type="button" data-exec-approve={approvalId} onClick={() => onDecide(approvalId, 'approved')}>仅允许本次</button>
       </div>

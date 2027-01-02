@@ -1,21 +1,4 @@
-// W-SHARE-1 T3: header share 入口（自足零 handler 形——组件内自持
-// conversation，非 handler-optional 注入形；与 W-USE-3 差异在案）。弹出
-// 菜单两菜单项：导出 HTML 快照（T1 renderSessionSnapshotHtml +
-// downloadSnapshot）/ 复制 Markdown（T2 conversationToMarkdown + primitives
-// writeClipboard）。a11y（W-USE-2 dialog 语义先例族）：aria-haspopup='menu'
-// + aria-expanded 双态 + role=menu/menuitem + Esc/外点收合（browser-only
-// effect，SSR 零副作用）。
-// 禁用形（诚实显面，工单 §5-3 + F4 回票阻发范围 ②）：空会话 ∥
-// paging-walk ∥ replay ∥ paging.complete=false 残账（controller 失败
-// spread 保留旧 paging——部分历史不冒充全量）→ disabled + title 提示；
-// 并集同时罩 toggle 与两菜单项（disabled 项 + 回调早退双防），且 disable
-// 或切会话即收合菜单 + 重置反馈面（开菜单跨会话残留面收口）。
-// 复制反馈（F4 回票阻发范围 ①，§5-10）：单 feedback 状态双面——成功
-// '已复制' / 失败 '复制失败'（data-copy-error 标记），2s 窗自复位；失败
-// 覆盖旧成功（单状态语义，无 stale '已复制' 面）；writeClipboard 恒
-// false 返回不 throw，rejection 分支仅纵深兜底。
-// 词表纪律：data-share-* 选择器零词表字（工单 §0-9 预清）。
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { writeClipboard } from '@atlasweb/web-primitives'
 import type { ConversationModel } from '../projection.ts'
 import { conversationToMarkdown } from '../export/conversationMarkdown.ts'
@@ -35,6 +18,12 @@ export function ShareMenu({ conversation }: { conversation: ConversationModel })
   const [open, setOpen] = useState(false)
   const [feedback, setFeedback] = useState<CopyFeedback>(null)
   const rootRef = useRef<HTMLDivElement | null>(null)
+  const menuRef = useRef<HTMLDivElement | null>(null)
+  const trigger = useRef<HTMLButtonElement | null>(null)
+  const focusLast = useRef(false)
+  const menuId = useId()
+  const copyAttempt = useRef(0)
+  const copyPending = useRef<number>()
 
   const empty = conversation.messages.length === 0
   // F4 §5-3：paging 对象在场且 complete 非 true 即不完整——含 controller
@@ -51,62 +40,95 @@ export function ShareMenu({ conversation }: { conversation: ConversationModel })
     return () => clearTimeout(timer)
   }, [feedback])
 
-  // F4 §5-3：禁用（含状态翻转/paging 残账浮现）或切会话即收合菜单 + 重置
-  // 反馈——开菜单与 copied/error 面不跨会话/跨禁用沿残留。挂载首跑仅重置
-  // 初态（本就 null/false），零可见面。
   useEffect(() => {
-    if (disabled) setOpen(false)
+    setOpen(false)
     setFeedback(null)
+    copyAttempt.current++
+    copyPending.current = undefined
   }, [disabled, conversation.sessionId])
 
-  // Esc / outside-click collapse — browser-only listeners (SSR no-op).
+  const closeWithFocus = useCallback(() => {
+    setOpen(false)
+    trigger.current?.focus({ preventScroll: true })
+  }, [])
+
   useEffect(() => {
     if (!open) return
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false)
+    const choices = menuRef.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')
+    if (choices?.length) choices[focusLast.current ? choices.length - 1 : 0]?.focus({ preventScroll: true })
+    const closeOutside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !rootRef.current?.contains(event.target)) setOpen(false)
     }
-    const onPointerDown = (event: MouseEvent) => {
-      const root = rootRef.current
-      if (root !== null && event.target instanceof Node && !root.contains(event.target)) setOpen(false)
-    }
-    window.addEventListener('keydown', onKeyDown)
-    document.addEventListener('mousedown', onPointerDown)
-    return () => {
-      window.removeEventListener('keydown', onKeyDown)
-      document.removeEventListener('mousedown', onPointerDown)
-    }
+    document.addEventListener('pointerdown', closeOutside)
+    return () => document.removeEventListener('pointerdown', closeOutside)
   }, [open])
+
+  function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
+    if (!open || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey) return
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      event.stopPropagation()
+      closeWithFocus()
+      return
+    }
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
+    const choices = [...(menuRef.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? [])]
+    if (!choices.length) return
+    const current = choices.findIndex(choice => choice === event.target)
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? choices.length - 1
+      : event.key === 'ArrowUp' ? (current < 0 ? choices.length - 1 : (current - 1 + choices.length) % choices.length)
+      : (current + 1) % choices.length
+    event.preventDefault()
+    choices[next]?.focus({ preventScroll: true })
+  }
 
   const onExportHtml = useCallback(() => {
     if (disabled) return
     downloadSnapshot(renderSessionSnapshotHtml(conversation), snapshotFileName(conversation))
-    setOpen(false)
-  }, [conversation, disabled])
+    closeWithFocus()
+  }, [conversation, disabled, closeWithFocus])
 
   const onCopyMd = useCallback(() => {
     if (disabled) return
-    void writeClipboard(conversationToMarkdown(conversation)).then(
-      ok => { setFeedback(ok ? 'copied' : 'error') },
-      () => { setFeedback('error') },
-    )
+    const attempt = ++copyAttempt.current
+    copyPending.current = attempt
+    function finish(ok: boolean) {
+      if (copyAttempt.current !== attempt) return
+      copyPending.current = undefined
+      setFeedback(ok ? 'copied' : 'error')
+      if (document.activeElement === document.body) {
+        menuRef.current?.querySelector<HTMLButtonElement>('[data-share-copy-md]')?.focus({ preventScroll: true })
+      }
+    }
+    void writeClipboard(conversationToMarkdown(conversation)).then(finish, () => finish(false))
   }, [conversation, disabled])
 
   return (
-    <div className='web-code-share' ref={rootRef}>
+    <div className='web-code-share' ref={rootRef} onKeyDown={moveFocus} onBlur={event => {
+      if (copyPending.current === undefined && !event.currentTarget.contains(event.relatedTarget)) setOpen(false)
+    }}>
       <button
         type='button'
+        ref={trigger}
         className='web-code-share-toggle'
         data-share-toggle
         aria-haspopup='menu'
         aria-expanded={open}
+        aria-controls={open ? menuId : undefined}
         disabled={disabled || undefined}
         title={disabled ? disabledTitle : '分享'}
-        onClick={() => { setOpen(previous => !previous) }}
+        onClick={() => { focusLast.current = false; setOpen(previous => !previous) }}
+        onKeyDown={event => {
+          if (open || event.nativeEvent.isComposing || !['ArrowDown', 'ArrowUp'].includes(event.key)) return
+          event.preventDefault()
+          focusLast.current = event.key === 'ArrowUp'
+          setOpen(true)
+        }}
       >
         分享
       </button>
       {open && (
-        <div className='web-code-share-menu' data-share-menu role='menu' aria-label='分享会话'>
+        <div className='web-code-share-menu' id={menuId} ref={menuRef} data-share-menu role='menu' aria-label='分享会话'>
           <button
             type='button'
             className='web-code-share-item'
@@ -127,7 +149,7 @@ export function ShareMenu({ conversation }: { conversation: ConversationModel })
             disabled={disabled || undefined}
             onClick={onCopyMd}
           >
-            {feedback === 'copied' ? '已复制' : feedback === 'error' ? '复制失败' : '复制 Markdown'}
+            <span aria-live='polite'>{feedback === 'copied' ? '已复制' : feedback === 'error' ? '复制失败' : '复制 Markdown'}</span>
           </button>
         </div>
       )}

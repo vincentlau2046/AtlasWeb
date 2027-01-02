@@ -19,7 +19,20 @@ for (const approve of [true, false]) {
       webTgz: requireCandidateTgz(), codeTgz: codeTgz!, trustSeed: true,
       markerPath: testInfo.outputPath('marker'),
     })
+    let releasePreview: (() => void) | undefined
     try {
+      let previewRequests = 0
+      if (approve) {
+        const firstPreview = new Promise<void>(resolve => { releasePreview = resolve })
+        await page.route('**/execution/approval-preview?*', async route => {
+          previewRequests++
+          if (previewRequests === 1) {
+            await firstPreview
+            return route.fulfill({ status: 503 })
+          }
+          return route.continue()
+        })
+      }
       execFileSync('git', ['init', '-q'], { cwd: env.workspaceDir })
       const result = join(env.workspaceDir, 'hello-w47.txt')
       const longName = 'test-' + '文'.repeat(64) + '.md'
@@ -31,7 +44,25 @@ for (const approve of [true, false]) {
       const jump = page.locator('[data-pending-jump]')
       await expect(jump).toBeVisible({ timeout: 60_000 })
       await jump.press('Enter')
-      await expect(page.locator('[data-exec-approval]')).toBeFocused()
+      const approval = page.locator('[data-exec-approval]')
+      await expect(approval).toBeFocused()
+      if (approve) {
+        await expect(approval.getByRole('status')).toContainText('正在核对操作详情')
+        await expect(approval.getByRole('button', { name: '仅允许本次' })).toBeDisabled()
+        await expect(approval.getByRole('button', { name: '拒绝' })).toBeEnabled()
+        await expect(approval.getByText('已禁用批准', { exact: false })).toHaveCount(0)
+        expect(existsSync(result)).toBe(false)
+        await approval.screenshot({ path: testInfo.outputPath('approval-preview-loading.png') })
+        releasePreview?.()
+        await expect(approval.getByRole('status')).toContainText('暂时无法读取操作详情')
+        await expect(approval.getByRole('button', { name: '仅允许本次' })).toBeDisabled()
+        await expect(approval.getByRole('button', { name: '拒绝' })).toBeEnabled()
+        await approval.screenshot({ path: testInfo.outputPath('approval-preview-retry.png') })
+        await approval.getByRole('button', { name: '重新加载操作详情' }).press('Enter')
+        await expect(approval).toBeFocused()
+        await expect(approval.getByRole('button', { name: '仅允许本次' })).toBeEnabled()
+        expect(previewRequests).toBe(2)
+      }
       await page.locator('[data-file-diff] summary').press('Enter')
       await expect(page.locator('[data-file-diff] pre')).toContainText('+wui1-liveness')
       expect(existsSync(result)).toBe(false)
@@ -41,11 +72,16 @@ for (const approve of [true, false]) {
       expect(existsSync(result)).toBe(approve)
       if (approve) expect(readFileSync(result, 'utf8')).toBe('wui1-liveness')
 
+      await expect(page.locator('[data-exec-running]')).toHaveCount(0, { timeout: 45_000 })
       const input = page.locator('[data-exec-input]')
       await input.fill('草稿保留')
+      await expect(page.locator('[data-exec-submit]')).toBeEnabled()
       await input.press('Shift+Tab')
       await page.keyboard.press('Tab')
-      for (const selector of ['[data-exec-input]', '[data-exec-attach]', '[aria-label="本轮权限"]', '[data-exec-submit]']) {
+      const composerOrder = ['[data-exec-input]', '[data-exec-attach]', '[aria-label="本轮权限"]']
+      if (await page.locator('[data-input-model]').isEnabled()) composerOrder.push('[data-input-model]')
+      composerOrder.push('[data-exec-submit]')
+      for (const selector of composerOrder) {
         await expect(page.locator(selector)).toBeFocused()
         const focusRing = selector === '[data-exec-input]'
           ? page.locator('.webcode-exec-composer-input:has([data-exec-input]:focus-visible)')
@@ -63,10 +99,13 @@ for (const approve of [true, false]) {
       await expect(panel.locator('.delivery-turn')).toContainText(approve ? 'hello-w47.txt' : '本轮未检测到')
       if (approve) {
         await panel.locator('[data-delivery-kind="added"] > summary').click()
-        await panel.getByText('查看当前文件').click()
-        await expect(page.locator('.workspace-preview')).toContainText('wui1-liveness')
+        const openPreview = panel.getByRole('button', { name: '查看当前文件' })
+        await openPreview.press('Enter')
+        await expect(page.getByRole('dialog', { name: '文件预览' })).toContainText('wui1-liveness')
         await page.keyboard.press('Escape')
+        await expect(page.getByRole('dialog', { name: '文件预览' })).toHaveCount(0)
         await expect(panel).toBeVisible()
+        await expect(openPreview).toBeFocused()
       }
       await panel.locator('[data-panel-tab="tasks"]').click()
       await panel.locator('[data-project-new]').click()
@@ -160,6 +199,7 @@ for (const approve of [true, false]) {
       await expect(page.locator('[data-new-session-input]')).toBeVisible()
       expect(readFileSync(env.mockCountFile, 'utf8').trim().split('\n')).toHaveLength(approve ? 3 : 2)
     } finally {
+      releasePreview?.()
       await env.close()
     }
   })
