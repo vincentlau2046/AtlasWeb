@@ -325,8 +325,9 @@ export function createSpawnCliTurnRunner(options: {
       // Review receipts attribute edits to one versioned review instruction.
       toolActivity: !!options.toolActivities && evidenceCaps.toolActivity === true,
       textDelta: evidenceCaps.textDelta === true,
-      agentPreview: evidenceCaps.agentPreview === true,
-      directAgents: !!options.toolActivities && evidenceCaps.directAgents === true,
+      // Versioned review runs keep their own edit and approval contract.
+      agentPreview: !review && evidenceCaps.agentPreview === true,
+      directAgents: !review && !!options.toolActivities && evidenceCaps.directAgents === true,
       steer: !review && !!options.turnSteering && evidenceCaps.steer === true,
     }, caps?.workspaceId, deps.bind.sessionId, launchRecord?.turnId)
     if (evidence?.binding && options.evidenceStorage) {

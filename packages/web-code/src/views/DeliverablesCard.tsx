@@ -3,7 +3,7 @@ import { ChangesPanel, SessionContextPanel } from './ProjectContextPanels'
 import { LineReviews, useLineReviews, type LineReview } from './LineReviews'
 import { PatchView, type ReviewSelection } from './PatchView'
 import { WorkspaceFiles, WorkspaceGit } from './WorkspaceFiles'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ConversationModel } from '../projection.ts'
 
 export interface DeliverablesCardProps {
@@ -92,6 +92,7 @@ export function detailLayout(available: number, preferred: number, wide: boolean
 
 export function DeliverablesCard({ onReport, onReviewDraft, onUseReview, conversation, workspace, revision, reconnecting, openFile, request, onClose, tasks, contextRevision }: DeliverablesCardProps) {
   const panel = useRef<HTMLDialogElement>(null)
+  const layoutFocus = useRef<{ request: DeliverablesCardProps['request']; control: HTMLElement }>()
   const [available, setAvailable] = useState(0)
   const expanded = !!request
   const [tab, setTab] = useState<'tasks' | 'files' | 'delivery' | 'git' | 'attachments'>('delivery')
@@ -121,13 +122,22 @@ export function DeliverablesCard({ onReport, onReviewDraft, onUseReview, convers
     }
     if (!request) setWide(false)
   }, [request])
-  useEffect(() => {
+  useLayoutEffect(() => {
     const element = panel.current
+    const previous = layoutFocus.current
+    layoutFocus.current = undefined
     if (!element || !request || !available) return
     if (overlay) element.showModal()
     else element.show()
-    element.querySelector<HTMLButtonElement>('[data-details-close]')?.focus({ preventScroll: true })
+    const control = previous?.request === request && element.contains(previous.control)
+      && previous.control.getClientRects().length ? previous.control
+      : element.querySelector<HTMLElement>('[data-details-close]')
+    control?.focus({ preventScroll: true })
     return () => {
+      const focused = element.ownerDocument.activeElement
+      if (focused instanceof HTMLElement && element.contains(focused)) {
+        layoutFocus.current = { request, control: focused }
+      }
       element.close()
       if (request.source.isConnected) request.source.focus({ preventScroll: true })
     }
