@@ -30,6 +30,7 @@ export function TrustDialog({info, onClose}: {
   onClose: () => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
+  const openOnlyButton = useRef<HTMLButtonElement>(null)
   // 同一对话框确认重试共用一个 operationId（幂等重放零二次信任写——review 条
   // 件 2）；逐对话框独立生成（安全复审核 1：禁共享源码串/伪随机）。
   const operationId = useRef(randomId())
@@ -39,7 +40,12 @@ export function TrustDialog({info, onClose}: {
   const [notice, setNotice] = useState('')
   const [trustNotice, setTrustNotice] = useState('')
   const [expired, setExpired] = useState(false)
-  useEffect(() => { dialog.current?.showModal(); return () => dialog.current?.close() }, [])
+  useEffect(() => {
+    const element = dialog.current
+    element?.showModal()
+    openOnlyButton.current?.focus({ preventScroll: true })
+    return () => element?.close()
+  }, [])
   useEffect(() => {
     void (async () => {
       try {
@@ -108,7 +114,7 @@ export function TrustDialog({info, onClose}: {
           {trust?.trustAvailable === false && <p role="alert" data-trust-unavailable>
             当前 AtlasCode（{trust.version ?? '未知版本'}）不支持目录信任管理，可仅打开。</p>}
           <div className="project-actions">
-            <button data-trust-open-only autoFocus onClick={() => void confirm('openOnly')}>仅打开</button>
+            <button data-trust-open-only ref={openOnlyButton} onClick={() => void confirm('openOnly')}>仅打开</button>
             {trust?.trustAvailable === true && <button data-trust-grant onClick={() => void confirm('trustAndOpen')}>信任并打开</button>}
             <button data-trust-cancel onClick={() => { dialog.current?.close(); onClose() }}>取消</button>
           </div>
@@ -123,12 +129,20 @@ export function TrustDialog({info, onClose}: {
   </dialog>
 }
 
+type ProjectActivity = { path: string; name: string; unavailable?: true; sessions: Array<{
+  sessionId: string; title: string | null; running: boolean; awaitingDecision: number; questions: number
+}> }
+
 type ProjectSession = { sessionId: string; title: string | null }
 
 function RecentProject({ project, onOpen }: { project: Project; onOpen: (sessionId?: string) => void }) {
   const [rows, setRows] = useState<ProjectSession[]>()
   const [failed, setFailed] = useState(false)
-  const [open, setOpen] = useState(false)
+  const expansionKey = 'atlasweb.project.expanded.' + project.path
+  const [open, setOpen] = useState(() => {
+    try { return sessionStorage.getItem(expansionKey) === '1' }
+    catch { return false }
+  })
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     if (!open || !project.available) return
@@ -144,7 +158,14 @@ function RecentProject({ project, onOpen }: { project: Project; onOpen: (session
     }).catch(() => { if (!abort.signal.aborted) setFailed(true) })
     return () => abort.abort()
   }, [open, project.path, project.available, attempt])
-  return <details className="project-session-group" data-project-group="recent" onToggle={event => setOpen(event.currentTarget.open)}>
+  return <details className="project-session-group" data-project-group="recent" open={open} onToggle={event => {
+    const expanded = event.currentTarget.open
+    setOpen(expanded)
+    try {
+      if (expanded) sessionStorage.setItem(expansionKey, '1')
+      else sessionStorage.removeItem(expansionKey)
+    } catch { /* The disclosure remains usable without browser storage. */ }
+  }}>
     <summary title={project.path}><FolderSimple size={16} aria-hidden="true" /><span>{project.name}</span></summary>
     {!project.available ? <small>目录不可用</small> : <div className="project-session-rows" aria-busy={rows === undefined && !failed}>
       {failed ? <button type="button" onClick={() => setAttempt(value => value + 1)}>重试加载会话</button>
@@ -157,10 +178,14 @@ function RecentProject({ project, onOpen }: { project: Project; onOpen: (session
   </details>
 }
 
-export function ProjectMenu({ onNew, fallback, children, controls, onCurrent }: {
+export function ProjectMenu({ onNew, fallback, children, controls, onCurrent, onOpenCurrent }: {
   onNew?: () => void; fallback?: React.ReactNode; children?: React.ReactNode; controls?: React.ReactNode
   onCurrent?: (name: string) => void
+  onOpenCurrent?: (sessionId: string) => void
 }) {
+  const grouped = children !== undefined
+  const [activity, setActivity] = useState<ProjectActivity[]>([])
+  const [activityUnavailable, setActivityUnavailable] = useState(false)
   const [data, setData] = useState<Projects>()
   const [busy, setBusy] = useState('')
   const [notice, setNotice] = useState('')
@@ -178,7 +203,12 @@ export function ProjectMenu({ onNew, fallback, children, controls, onCurrent }: 
         body: JSON.stringify({action, path, alias})})
       if (!result.ok) throw new Error()
       const value = await result.json()
-      if (value.url) { window.location.assign(value.url); return }
+      if (typeof value.url === 'string') {
+        const target = new URL(value.url)
+        if (sessionId) target.searchParams.set('session', sessionId)
+        window.location.assign(target.href)
+        return
+      }
       if (value.selectionRef !== undefined) {
         // W1 两步：候选已暂存 → 三选对话框（宿主零切换）。
         setSelection({ ref: value.selectionRef, candidate: value.candidate, sessionId })
@@ -193,6 +223,36 @@ export function ProjectMenu({ onNew, fallback, children, controls, onCurrent }: 
     finally { setBusy('') }
   }
   useEffect(() => { void action('list') }, [])
+  useEffect(() => {
+    if (!grouped) return
+    const lifetime = new AbortController()
+    let timer: ReturnType<typeof setTimeout>
+    async function refresh() {
+      if (!document.hidden) {
+        try {
+          const response = await fetch('/api/projects', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'activity' }),
+            signal: AbortSignal.any([lifetime.signal, AbortSignal.timeout(4000)]),
+          })
+          if (!response.ok) throw new Error('Project activity unavailable')
+          const { projects } = await response.json() as { projects: ProjectActivity[] }
+          if (!lifetime.signal.aborted) {
+            setActivity(projects)
+            setActivityUnavailable(false)
+          }
+        } catch {
+          if (!lifetime.signal.aborted) {
+            setActivity([])
+            setActivityUnavailable(true)
+          }
+        }
+      }
+      if (!lifetime.signal.aborted) timer = setTimeout(refresh, 2500)
+    }
+    void refresh()
+    return () => { lifetime.abort(); clearTimeout(timer) }
+  }, [grouped])
   const current = data?.current
   useEffect(() => { if (current) onCurrent?.(current.name) }, [onCurrent, current?.name])
   const recent = data?.recent ?? []
@@ -200,6 +260,26 @@ export function ProjectMenu({ onNew, fallback, children, controls, onCurrent }: 
   function show() { dialog.current?.showModal(); if (!busy) void action('list') }
   return <>
     {children !== undefined ? <>
+      {(activity.length > 0 || activityUnavailable) && <details className="project-session-group project-activity" data-project-activity>
+        <summary>项目待办{activity.some(project => project.sessions.length > 0) &&
+          ` · ${activity.reduce((total, project) => total + project.sessions.length, 0)}`}</summary>
+        {activityUnavailable && <small role="status">项目活动暂不可查</small>}
+        {activity.map(project => <div key={project.path} className="project-session-rows" data-activity-project={project.name}>
+          <strong>{project.name}</strong>
+          {project.unavailable && <small>活动状态待核实</small>}
+          {project.sessions.map(row => <button key={row.sessionId} type="button" data-activity-session={row.sessionId}
+            data-close-sidebar={project.path === current?.path || undefined}
+            disabled={!!busy} onClick={() => {
+              if (project.path === current?.path) onOpenCurrent?.(row.sessionId)
+              else void action('resumeSession', project.path, undefined, row.sessionId)
+            }}>
+            <span>{row.title || '当前任务'}</span>
+            <small>{[row.questions ? `待回答 ${row.questions}` : '',
+              row.awaitingDecision ? `待审批 ${row.awaitingDecision}` : '',
+              !row.questions && !row.awaitingDecision ? (row.running ? '执行中' : '等待执行') : ''].filter(Boolean).join(' · ')}</small>
+          </button>)}
+        </div>)}
+      </details>}
       <section className="project-session-group" data-project-group="current" aria-label={current?.name ?? '当前项目'}>
         <div className="project-group-header">
           <button type="button" className="project-group-toggle" aria-expanded={expanded}
@@ -213,7 +293,7 @@ export function ProjectMenu({ onNew, fallback, children, controls, onCurrent }: 
         <div hidden={!expanded}>{controls}{children}</div>
       </section>
       {recent.filter(row => !row.isCurrent).map(project => <RecentProject key={project.path} project={project}
-        onOpen={sessionId => { if (!busy) void action('switch', project.path, undefined, sessionId) }} />)}
+        onOpen={sessionId => { if (!busy) void action(sessionId ? 'resumeSession' : 'switch', project.path, undefined, sessionId) }} />)}
     </> : current
       ? <button type="button" className="project-trigger web-code-workspaces-option" data-workspace-option="main"
         title={current.path} aria-haspopup="dialog" onClick={show} onContextMenu={e => {e.preventDefault(); show()}}>

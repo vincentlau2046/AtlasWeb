@@ -1,3 +1,4 @@
+import type { ProjectSessionActivity } from './execution/executionRoutes'
 import { randomUUID } from 'node:crypto'
 import { existsSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
@@ -8,20 +9,70 @@ import { personalPaths } from './personalMode'
 import { createSessionHost } from './sessionHost'
 import { readArchivedSessions } from './sessionSidecar'
 
-function switchProject(open: string) {
-  return new Promise<string>((resolve, reject) => {
+export type ProjectActivity = {
+  path: string
+  name: string
+  sessions: ProjectSessionActivity[]
+  unavailable?: true
+}
+
+function readProjectActivity(): Promise<{ projects: ProjectActivity[] }> {
+  return new Promise((resolve, reject) => {
     const id = randomUUID()
-    const timer = setTimeout(() => { process.off('message', receive); reject(new Error('timeout')) }, 35000)
-    function receive(msg: {id: string; url?: string}) {
+    const timer = setTimeout(() => {
+      process.off('message', receive)
+      reject(new Error('Project activity unavailable'))
+    }, 3000)
+    function receive(msg: { id?: string; projects?: ProjectActivity[] }) {
       if (msg.id !== id) return
       clearTimeout(timer)
       process.off('message', receive)
-      if (msg.url) resolve(msg.url)
-      else reject(new Error('Unavailable'))
+      if (msg.projects) resolve({ projects: msg.projects })
+      else reject(new Error('Project activity unavailable'))
+    }
+    if (!process.connected || !process.send) {
+      clearTimeout(timer)
+      reject(new Error('Project activity unavailable'))
+      return
     }
     process.on('message', receive)
-    process.send!({id, open})
+    process.send({ activityRequest: id }, error => {
+      if (!error) return
+      clearTimeout(timer)
+      process.off('message', receive)
+      reject(error)
+    })
   })
+}
+
+function openProject(path: string, existingOnly: boolean) {
+  return new Promise<string | undefined>((resolve, reject) => {
+    const id = randomUUID()
+    const timer = setTimeout(() => finish(undefined, new Error('Timeout opening workspace')), existingOnly ? 6000 : 35000)
+    function finish(url?: string, error?: Error) {
+      clearTimeout(timer)
+      process.off('message', receive)
+      if (error) reject(error)
+      else resolve(url)
+    }
+    function receive(msg: {id: string; url?: string; unavailable?: true}) {
+      if (msg.id === id) finish(msg.url, msg.unavailable ? new Error('Unavailable') : undefined)
+    }
+    if (!process.connected || !process.send) {
+      finish(undefined, new Error('Unavailable'))
+      return
+    }
+    process.on('message', receive)
+    process.send(existingOnly ? { id, resumeProject: path } : { id, open: path }, error => {
+      if (error) finish(undefined, error)
+    })
+  })
+}
+
+async function switchProject(path: string) {
+  const url = await openProject(path, false)
+  if (!url) throw new Error('Unavailable')
+  return url
 }
 
 let picking = false
@@ -78,14 +129,21 @@ export async function projectAction(root: string, input: unknown, trust?: TrustS
           selectionRef: ref, candidate }
       }
     } finally { picking = false }
-  } else if (action === 'switch' || action === 'remove') {
+  } else if (action === 'activity') {
+    requireActor()
+    return readProjectActivity()
+  } else if (action === 'switch' || action === 'resumeSession' || action === 'remove') {
     if (!path || !registry.read().some(row => row.path === path)) throw new Error('Unknown workspace')
-    if (action === 'switch') {
+    if (action !== 'remove') {
       if (!available(path)) throw new Error('Missing directory')
       // W1 两步：最近项选择同样走引用（确认对话框决策信任）。
       const surface = requireTrust()
       const dir = realpathSync(path)
       const actorId = requireActor()
+      if (action === 'resumeSession') {
+        const url = await openProject(dir, true)
+        if (url) return { url }
+      }
       const { ref, candidate } = surface.stash.stash(dir, 'recent', actorId)
       return { ...registry.list(root), platform: process.platform,
         picker: !!caps.picker, manager: !!caps.manager, vscode: !!caps.vscode, terminal: !!caps.terminal,
