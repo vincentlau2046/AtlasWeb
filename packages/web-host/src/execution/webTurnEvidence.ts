@@ -25,6 +25,9 @@ export async function queryTurnEvidenceCapabilities(cli: string, cwd: string) {
     end: data.ask_end === 1,
     consumed: data.ask_consumed === 1,
     record: data.turn_record === 1,
+    ...(data.direct_agent_control === 1 && data.turn_record === 1 ? { directAgents: true } : {}),
+    ...(data.turn_text_delta === 1 && data.turn_record === 1 ? { textDelta: true } : {}),
+    ...(data.tool_activity === 1 && data.turn_record === 1 ? { toolActivity: true } : {}),
     ...(data.turn_steer === 1 && data.turn_record === 1 ? { steer: true } : {}),
   }
 }
@@ -45,21 +48,42 @@ export function bindTurnEvidence(
   if (!workspaceId || !sessionId || !capabilities || !Object.values(capabilities).some(Boolean)) return
   if (!uuid.test(sessionId) || !uuid.test(turnId)) return
   const runId = randomUUID()
+  const directAgents = capabilities.directAgents === true && capabilities.record
+  const textDelta = capabilities.textDelta === true && capabilities.record
+  const toolActivity = capabilities.toolActivity === true && capabilities.record
   const args = [
     '--web-turn-id', turnId, '--web-run-id', runId,
     ...(capabilities.diagnostic ? ['--ask-diagnostic-version', '1'] : []),
     ...(capabilities.end ? ['--ask-end-version', '1'] : []),
     ...(capabilities.consumed ? ['--ask-consumed-version', '1'] : []),
     ...(capabilities.record ? ['--turn-record-version', '1'] : []),
+    ...(directAgents ? ['--direct-agent-control-version', '1'] : []),
+    ...(textDelta ? ['--turn-text-delta-version', '1'] : []),
+    ...(toolActivity ? ['--tool-activity-version', '1'] : []),
     ...(capabilities.steer && capabilities.record ? ['--turn-steer-version', '1'] : []),
   ]
   let sequence = 0
+  let textSequence = 0
   return {
     args,
+    toolActivity,
+    directAgents,
+    textDelta,
     steer: capabilities.steer === true && capabilities.record,
     consumed: capabilities.consumed,
     reportsAskState: capabilities.end || capabilities.consumed,
     binding: capabilities.record ? { workspaceId, sessionId, turnId, runId } : undefined,
+    readTextDelta(line: string): string | undefined {
+      if (!textDelta || !line.includes('"turn_text_delta"')) return
+      let event
+      try { event = JSON.parse(line) } catch { return }
+      if (event?.type !== 'system' || event.subtype !== 'turn_text_delta' || event.v !== 1 ||
+          event.workspace_id !== workspaceId || event.session_id !== sessionId ||
+          event.turn_id !== turnId || event.run_id !== runId || event.sequence !== textSequence + 1 ||
+          typeof event.text !== 'string' || event.text.length === 0) return
+      textSequence = event.sequence
+      return event.text
+    },
     readAsk(line: string, accept: (askId: string, state: AskEngineReceipt) => boolean): boolean {
       if (!line.includes('"ask_user_settled"')) return false
       let event

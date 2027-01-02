@@ -47,3 +47,62 @@ export function ConversationToolTrail({ tools, openFile }: {
     </ul>
   </details>
 }
+
+
+const liveCategories = {
+  read: '读取文件', search: '搜索', list: '查找文件', write: '写入文件',
+  edit: '编辑文件', shell: '运行命令', agent: '委派子任务',
+}
+const liveStatuses = {
+  requested: '已请求', started: '进行中', succeeded: '完成', failed: '失败',
+  not_started: '未开始', deferred: '已延后', unknown: '待核实',
+}
+const agentStatuses = {
+  running: '进行中', stopping: '正在停止', completed: '完成', failed: '失败', cancelled: '已停止', unknown: '待核实',
+}
+type LiveTools = { turnId: string; agents?: Array<{ id: string; name: string; status: keyof typeof agentStatuses }>; tools: Array<{
+  id: string; category: keyof typeof liveCategories; status: keyof typeof liveStatuses; path?: string
+}> }
+
+export function LiveToolTrail({ workspaceId, sessionId, turnId }: {
+  workspaceId: string; sessionId: string; turnId: string
+}) {
+  const [snapshot, setSnapshot] = useState<LiveTools>()
+  useEffect(() => {
+    const lifetime = new AbortController()
+    const query = new URLSearchParams({ workspaceId, sessionId })
+    let timer: ReturnType<typeof setTimeout>
+    async function refresh() {
+      try {
+        const response = await fetch('/execution/tool-activity?' + query, {
+          signal: AbortSignal.any([lifetime.signal, AbortSignal.timeout(4000)]),
+        })
+        if (response.ok) {
+          const data = await response.json() as LiveTools
+          if (!lifetime.signal.aborted && data.turnId === turnId) setSnapshot(data)
+        }
+      } catch { /* Keep the most recent verified activity until the next read. */ }
+      if (!lifetime.signal.aborted) timer = setTimeout(refresh, 750)
+    }
+    void refresh()
+    return () => { lifetime.abort(); clearTimeout(timer) }
+  }, [workspaceId, sessionId, turnId])
+
+  if (snapshot?.turnId !== turnId) return null
+  const agents = snapshot.agents ?? []
+  if (!snapshot.tools.length && !agents.length) return null
+  const latest = snapshot.tools.at(-1)
+  return <details className="conversation-work-details" data-live-tool-trail>
+    <summary>执行活动 <small>{snapshot.tools.length ? `${snapshot.tools.length} 项 · ${liveCategories[latest!.category]}` : ''}{agents.length ? ` · ${agents.length} 个子代理` : ''}</small></summary>
+    <ul aria-label="本轮执行活动">
+      {snapshot.tools.map(tool => <li key={tool.id}>
+        <div>{liveCategories[tool.category]} {tool.path && <code>{tool.path}</code>}</div>
+        <small>{liveStatuses[tool.status]}</small>
+      </li>)}
+      {agents.map(agent => <li key={agent.id} data-direct-agent>
+        <div>{agent.name || '子代理'}</div>
+        <small>{agentStatuses[agent.status]}</small>
+      </li>)}
+    </ul>
+  </details>
+}

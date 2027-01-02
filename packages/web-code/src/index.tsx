@@ -36,7 +36,7 @@ import { displayStream, ExecutionController,
 import { NavigationColumnView } from './views/NavigationColumnView.tsx'
 import { SidebarColumnView } from './views/SidebarColumnView.tsx'
 import { ConversationView } from './views/ConversationView.tsx'
-import { useConversationActivity } from './views/ConversationToolTrail'
+import { LiveToolTrail, useConversationActivity } from './views/ConversationToolTrail'
 import { Composer, type AttachmentUploader, type TaskDraft, approvalLabels } from './views/Composer.tsx'
 import { ComposerModel, useModelCatalog } from './views/ComposerModel'
 import { StatusStrip } from './views/StatusStrip.tsx'
@@ -1039,6 +1039,8 @@ export async function apply(ctx: WebCodeContext, config: WebCodeConfig): Promise
         <MarkdownDelegateProvider fileImages={fileImages} openFile={openFile}>
           <ConversationView
             activityRecords={activityRecords} openActivityFile={openFile}
+            liveActivity={running && fileApiWsId && conversation.sessionId &&
+              <LiveToolTrail key={draftKey + running} workspaceId={fileApiWsId} sessionId={conversation.sessionId} turnId={running} />}
             conversation={conversation}
             sessionModelRef={sessionModel?.status === 'resolved' ? sessionModel.ref
               : observed?.key === draftKey ? observed.models.at(-1) : undefined}

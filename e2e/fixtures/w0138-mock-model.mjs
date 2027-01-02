@@ -112,6 +112,7 @@ function respond(res, body) {
     if (toolResults) {
       message = { role: 'assistant', content: '已核对项目说明。' }
       finish = 'stop'
+      delay = 1800
     } else {
       message = { role: 'assistant', content: null, tool_calls: [
         toolCall('call_public_read', 'Read', { file_path: 'brief.md' }, 'read project brief'),

@@ -1099,6 +1099,16 @@ export function createHttpHost(options: HttpHostOptions): Server {
             } catch { sendJson(res, 404, { error: 'reviewUnavailable' }) }
             return
           }
+          if (sub === 'tool-activity') {
+            res.setHeader('Cache-Control', 'no-store')
+            const sessionId = url.searchParams.get('sessionId') ?? ''
+            if (workspaceAuth.isGranted(ws) && await options.execution!.forkTargetInDomain?.(ws, sessionId)) {
+              sendJson(res, 200, options.execution!.upstream.toolActivity?.(ws, sessionId) ?? { tools: [] })
+            } else {
+              sendJson(res, 404, { error: 'activityUnavailable' })
+            }
+            return
+          }
           if (sub === 'delivery' || sub === 'attachments' || sub === 'conversation-activity') {
             res.setHeader('Cache-Control', 'no-store')
             const id = url.searchParams.get('sessionId') ?? ''

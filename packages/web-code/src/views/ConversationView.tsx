@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { toolLabels } from './activityLabels'
 import { ConversationToolTrail, type ConversationTool } from './ConversationToolTrail'
 // T6-A Task 8: 会话主视图（纯展示层——SSR 可渲染）。ReplayView 与 LiveFollow
@@ -90,6 +91,7 @@ export interface ConversationViewProps {
    */
   sessionModelRef?: string
   observedModelRefs?: string[]
+  liveActivity?: ReactNode
   activityRecords?: ReadonlyMap<string, ConversationTool[]>
   openActivityFile?: (path: string) => void
   /**
@@ -742,6 +744,7 @@ export function ConversationView(props: ConversationViewProps) {
               {props.onRetry && <button type="button" onClick={props.onRetry}>重新同步</button>}
             </div>}
           </div>}
+          {props.liveActivity}
           {shownLive && (
             <div className="web-code-message web-code-stream-row" data-stream-row="true" data-role="assistant">
               <div className="web-code-message-body">
