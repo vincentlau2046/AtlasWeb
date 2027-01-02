@@ -30,6 +30,7 @@ export function TrustDialog({info, onClose}: {
   onClose: () => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
+  const openOnlyButton = useRef<HTMLButtonElement>(null)
   // 同一对话框确认重试共用一个 operationId（幂等重放零二次信任写——review 条
   // 件 2）；逐对话框独立生成（安全复审核 1：禁共享源码串/伪随机）。
   const operationId = useRef(randomId())
@@ -39,7 +40,12 @@ export function TrustDialog({info, onClose}: {
   const [notice, setNotice] = useState('')
   const [trustNotice, setTrustNotice] = useState('')
   const [expired, setExpired] = useState(false)
-  useEffect(() => { dialog.current?.showModal(); return () => dialog.current?.close() }, [])
+  useEffect(() => {
+    const element = dialog.current
+    element?.showModal()
+    openOnlyButton.current?.focus({ preventScroll: true })
+    return () => element?.close()
+  }, [])
   useEffect(() => {
     void (async () => {
       try {
@@ -108,7 +114,7 @@ export function TrustDialog({info, onClose}: {
           {trust?.trustAvailable === false && <p role="alert" data-trust-unavailable>
             当前 AtlasCode（{trust.version ?? '未知版本'}）不支持目录信任管理，可仅打开。</p>}
           <div className="project-actions">
-            <button data-trust-open-only autoFocus onClick={() => void confirm('openOnly')}>仅打开</button>
+            <button data-trust-open-only ref={openOnlyButton} onClick={() => void confirm('openOnly')}>仅打开</button>
             {trust?.trustAvailable === true && <button data-trust-grant onClick={() => void confirm('trustAndOpen')}>信任并打开</button>}
             <button data-trust-cancel onClick={() => { dialog.current?.close(); onClose() }}>取消</button>
           </div>

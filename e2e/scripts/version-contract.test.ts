@@ -29,6 +29,6 @@ describe('W-MAINT-3 T3 版本四点契约', () => {
     expect(rootVersion, '根 package.json').toBe(appVersion)
     expect(captureVersion, 'capture-golden.ts VERSION（golden 路径锚）').toBe(appVersion)
     expect(exportVersion, 'sessionSnapshot.tsx EXPORT_VERSION（footer 面）').toBe(appVersion)
-    expect(appVersion, '本波四点 bump 目标(桌面会话回合活动 → 0.1.60)').toBe('0.1.60')
+    expect(appVersion, '本波四点 bump 目标(项目切换与输入 → 0.1.61)').toBe('0.1.61')
   })
 })
